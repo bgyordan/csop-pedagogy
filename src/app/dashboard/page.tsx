@@ -88,6 +88,7 @@ export default async function DashboardPage() {
   const isDirector = profile.role === 'director'
   const isSpecialist = ['psychologist', 'speech_therapist', 'rehabilitator'].includes(profile.role)
   const isSecretary = profile.role === 'secretary'
+  const dutyTop = isAdmin || isDirector || isSecretary
   // втора, терапевтична роля (напр. ЗДУД + логопед) — показва се и таблото на специалиста
   const therapyRole = !isSpecialist && ['psychologist', 'speech_therapist', 'rehabilitator'].includes(profile.therapy_role || '') ? profile.therapy_role as string : null
   const roleLabel = profile.position || ROLE_LABELS[profile.role] || profile.role
@@ -167,6 +168,9 @@ export default async function DashboardPage() {
       {/* Помощници: „Сложи EIS на телефона“ — докато не е инсталирана като приложение */}
       {profile.role === 'support' && !viewing && <InstallCard />}
 
+      {/* Дежурни — при управата и деловодството най-горе (иначе остава под големия панел и се пропуска) */}
+      {!viewing && dutyTop && show('duty') && <DutyStrip staffId={profile.id} role={profile.role} />}
+
       {/* Управата: първо това, което чака решение („Изисква внимание“, днес, ИУП), после лентите */}
       {isAdmin && <AdminDashboard profile={profile} currentYearId={currentYear.id} />}
 
@@ -196,7 +200,7 @@ export default async function DashboardPage() {
         {!viewing && show('control') && <div style={ord('control')} className="dash-strips empty:hidden"><ControlStrip profile={profile} /></div>}
 
         {/* Дежурни тази седмица */}
-        {!viewing && show('duty') && <div style={ord('duty')} className="dash-strips empty:hidden"><DutyStrip staffId={profile.id} role={profile.role} /></div>}
+        {!viewing && !dutyTop && show('duty') && <div style={ord('duty')} className="dash-strips empty:hidden"><DutyStrip staffId={profile.id} role={profile.role} /></div>}
 
         {/* За съгласуване — материали за предстоящ съвет, с които още не съм се запознал */}
         {!viewing && show('council') && <div style={ord('council')} className="dash-strips empty:hidden"><CouncilStrip staffId={profile.id} /></div>}

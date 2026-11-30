@@ -21,7 +21,16 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
   const { data, error } = await supabase.from('duty_slots')
     .select('staff_id, start_date, p:staff_profiles(first_name, last_name)')
     .gte('start_date', isoOf(mon)).lte('start_date', isoOf(fri))
-  if (error || !data || data.length === 0) return null
+  if (error) return null
+  const label = weekend ? 'Следващата седмица дежурни' : 'Тази седмица дежурни'
+  // без дежурни — лентата не изчезва, а казва това (управата и деловодството — с път към графика)
+  if (!data || data.length === 0) return (
+    <div className="rounded-2xl border border-slate-200/70 bg-white shadow-sm px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <ShieldCheck size={15} className="text-slate-400" />
+      <span className="text-sm text-slate-500">{weekend ? 'Следващата седмица' : 'Тази седмица'} няма определени дежурни.</span>
+      {MANAGERS.includes(role || '') && <Link href="/duties" className="ml-auto text-[13px] text-[#0f2240] hover:underline">→ Дежурства</Link>}
+    </div>
+  )
 
   // кой от дежурните отсъства днес и кой го замества днес
   const cover: Record<string, { ids: string[]; names: string[] }> = {}
@@ -51,7 +60,6 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
   })
   const mineRow = rows.find(r => r.mine)
   const uncovered = rows.filter(r => r.uncovered)
-  const label = weekend ? 'Следващата седмица дежурни' : 'Тази седмица дежурни'
 
   return (
     <div className={`rounded-2xl border px-5 py-3 ${mineRow ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/70 bg-white shadow-sm'}`}>
