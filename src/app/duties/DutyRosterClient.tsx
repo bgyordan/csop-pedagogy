@@ -3,14 +3,14 @@ import { useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { smartMatch } from '@/lib/search'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
-import { Plus, X, Search, Loader2, FileText, Wand2, Users, ChevronDown, Settings2, Plane } from 'lucide-react'
+import { Plus, X, Search, Loader2, FileText, Wand2, Users, ChevronDown, Settings2, Plane, ArrowLeftRight, AlertTriangle } from 'lucide-react'
 import { generateDutyRoster } from '@/lib/docx-generator'
 import { mondayOf, isoOf, type DutyWeek } from '@/lib/duty-weeks'
 
 export interface DutyStaff {
   id: string; name: string; role: string; label: string
   inPool: boolean
-  absences: { from: string; to: string }[]
+  absences: { from: string; to: string; by: string[] }[]   // by — кой замества часовете (поема и дежурството)
 }
 interface Duty { id: string; staff_id: string; start_date: string; end_date: string }
 
@@ -34,6 +34,8 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
   const [perWeek, setPerWeek] = useState(2)
   const [busy, setBusy] = useState(false)
   const [word, setWord] = useState(false)
+  const [swapFrom, setSwapFrom] = useState<Duty | null>(null)    // дежурство, което се разменя
+  const [swapQ, setSwapQ] = useState('')
 
   // днешната седмица (в събота/неделя — следващата)
   const today = isoOf(new Date())
@@ -53,6 +55,8 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
   }, [duties])
   const poolStaff = staff.filter(s => pool[s.id])
   const absentIn = (s: DutyStaff, w: DutyWeek) => s.absences.some(a => a.from <= w.end && a.to >= w.start)
+  const absencesIn = (s: DutyStaff | undefined, w: DutyWeek) => s ? s.absences.filter(a => a.from <= w.end && a.to >= w.start) : []
+  const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
   const weekIdx = Object.fromEntries(weeks.map((w, i) => [w.key, i]))
   const neighbours = (staffId: string, w: DutyWeek) => {
     const i = weekIdx[w.key]
@@ -62,6 +66,8 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
   const past = weeks.filter(w => w.key < nowKey)
   const shown = showPast ? weeks : weeks.filter(w => w.key >= nowKey)
   const emptyAhead = weeks.filter(w => w.key >= nowKey && !(byWeek[w.key] || []).length).length
+  // седмици напред с дежурен, който отсъства и няма заместник на часовете (който да поеме и дежурството)
+  const uncoveredAhead = weeks.filter(w => w.key >= nowKey && (byWeek[w.key] || []).some(d => absencesIn(byId[d.staff_id], w).some(a => !a.by.length))).length
   const groups = useMemo(() => {
     const g: { month: string; list: DutyWeek[] }[] = []
     shown.forEach(w => {
@@ -88,6 +94,29 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
     if (error) { toast(error.message, 'error'); return }
     setDuties(p => p.filter(x => x.id !== d.id))
   }
+  // Размяна: двамата си разменят седмиците (нови редове, после махаме старите — ако нещо се провали, нищо не се губи)
+  async function swap(a: Duty, b: Duty) {
+    const na = byId[a.staff_id]?.name || '', nb = byId[b.staff_id]?.name || ''
+    const wa = weeks.find(w => w.key === mondayOf(a.start_date))?.label || a.start_date
+    const wb = weeks.find(w => w.key === mondayOf(b.start_date))?.label || b.start_date
+    if (!await confirmDialog(`${short(nb)} поема ${wa}, а ${short(na)} — ${wb}. Разменяме ли?`)) return
+    setBusy(true)
+    const { data, error } = await supabase.from('duty_slots').insert([
+      { staff_id: b.staff_id, start_date: a.start_date, end_date: a.end_date, academic_year_id: academicYearId },
+      { staff_id: a.staff_id, start_date: b.start_date, end_date: b.end_date, academic_year_id: academicYearId },
+    ]).select()
+    if (error || !data || data.length !== 2) { setBusy(false); toast(error?.message || 'Грешка при размяната', 'error'); return }
+    const { error: delErr } = await supabase.from('duty_slots').delete().in('id', [a.id, b.id])
+    if (delErr) {
+      await supabase.from('duty_slots').delete().in('id', data.map((d: any) => d.id))
+      setBusy(false); toast(delErr.message, 'error'); return
+    }
+    setBusy(false)
+    setDuties(p => [...p.filter(x => x.id !== a.id && x.id !== b.id), ...(data as Duty[])])
+    setSwapFrom(null); setSwapQ('')
+    toast('Дежурствата са разменени')
+  }
+
   async function togglePool(s: DutyStaff) {
     const next = !pool[s.id]
     setPool(p => ({ ...p, [s.id]: next }))
@@ -149,6 +178,11 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
           <span className={`text-[12px] px-2.5 py-1 rounded-full border ${emptyAhead ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}>
             {emptyAhead ? `${emptyAhead} седмици напред без дежурен` : 'Всички седмици напред имат дежурни'}
           </span>
+          {uncoveredAhead > 0 && (
+            <span className="inline-flex items-center gap-1 text-[12px] px-2.5 py-1 rounded-full border bg-amber-50 border-amber-200 text-amber-800">
+              <AlertTriangle size={12} /> {uncoveredAhead === 1 ? '1 седмица' : `${uncoveredAhead} седмици`} с отсъстващ дежурен без заместник
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-2">
             {canManage && (
               <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
@@ -196,21 +230,71 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
                         {list.length === 0 && !isPast && <span className="text-[12px] text-amber-700/80 font-light">няма дежурен</span>}
                         {list.map(d => {
                           const s = byId[d.staff_id]
+                          const away = absencesIn(s, w).length > 0
                           return (
-                            <span key={d.id} className={`inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg text-[12px] border ${sel === d.staff_id ? 'bg-sky-100 border-sky-300 text-sky-900' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                            <span key={d.id} className={`inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg text-[12px] border ${sel === d.staff_id ? 'bg-sky-100 border-sky-300 text-sky-900' : away ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
                               <button onClick={() => setSel(sel === d.staff_id ? null : d.staff_id)}>{s ? short(s.name) : '—'}</button>
+                              {canManage && !isPast && (
+                                <button onClick={() => { setSwapFrom(swapFrom?.id === d.id ? null : d); setSwapQ(''); setPicker(null) }} disabled={busy} title="Размени с друг колега"
+                                  className={`p-0.5 ${swapFrom?.id === d.id ? 'text-[#0f2240]' : 'text-slate-400 hover:text-[#0f2240]'}`}><ArrowLeftRight size={12} /></button>
+                              )}
                               {canManage && <button onClick={() => remove(d)} disabled={busy} title="Махни" className="p-0.5 text-slate-400 hover:text-rose-600"><X size={12} /></button>}
                             </span>
                           )
                         })}
                       </div>
                       {canManage && (
-                        <button onClick={() => { setPicker(picker === w.key ? null : w.key); setPickQ(''); setPickAll(false) }}
+                        <button onClick={() => { setPicker(picker === w.key ? null : w.key); setPickQ(''); setPickAll(false); setSwapFrom(null) }}
                           className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[12px] ${picker === w.key ? 'border-[#0f2240] text-[#0f2240] bg-white' : 'border-slate-200 text-slate-600 hover:border-[#0f2240]'}`}>
                           <Plus size={13} /> добави
                         </button>
                       )}
                     </div>
+
+                    {/* отсъстващ дежурен: заместникът на часовете поема и дежурството */}
+                    {list.map(d => absencesIn(byId[d.staff_id], w).map((a, i) => (
+                      <div key={d.id + i} className={`mt-1 ml-0 sm:ml-36 text-[11px] ${a.by.length ? 'text-slate-500' : 'text-amber-700'}`}>
+                        {short(byId[d.staff_id]?.name || '')} отсъства {a.from === a.to ? dm(a.from) : `${dm(a.from)}–${dm(a.to)}`}
+                        {a.by.length ? <> · дежурството поема <span className="text-slate-700">{a.by.map(short).join(', ')}</span></> : ' · няма заместник — размени или добави друг'}
+                      </div>
+                    )))}
+
+                    {swapFrom && mondayOf(swapFrom.start_date) === w.key && canManage && (() => {
+                      const me = swapFrom.staff_id
+                      const options = duties
+                        .filter(o => o.staff_id !== me && mondayOf(o.start_date) !== w.key && mondayOf(o.start_date) >= nowKey)
+                        .filter(o => !list.some(x => x.staff_id === o.staff_id))                                  // другият не е вече дежурен тази седмица
+                        .filter(o => !(byWeek[mondayOf(o.start_date)] || []).some(x => x.staff_id === me))       // аз не съм вече дежурен в неговата
+                        .filter(o => !swapQ || smartMatch(byId[o.staff_id]?.name || '', swapQ))
+                        .sort((a, b) => a.start_date.localeCompare(b.start_date))
+                      return (
+                        <div className="mt-2.5 ml-0 sm:ml-36 p-2.5 rounded-xl border border-slate-200 bg-white shadow-sm">
+                          <div className="text-[12px] text-slate-500 mb-2">
+                            Размяна: <span className="text-slate-800">{short(byId[me]?.name || '')}</span> дава тази седмица и поема седмицата на избрания колега
+                          </div>
+                          <div className="relative mb-2">
+                            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input value={swapQ} onChange={e => setSwapQ(e.target.value)} autoFocus placeholder="Търси колега…"
+                              className="w-full pl-8 pr-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
+                          </div>
+                          <div className="max-h-64 overflow-y-auto divide-y divide-slate-50">
+                            {options.map(o => {
+                              const ow = weeks.find(x => x.key === mondayOf(o.start_date))
+                              const meAway = ow ? absentIn(byId[me], ow) : false
+                              return (
+                                <button key={o.id} onClick={() => swap(swapFrom, o)} disabled={busy}
+                                  className="w-full flex items-center gap-2 px-2 py-1.5 text-left rounded-lg hover:bg-slate-50 disabled:opacity-50">
+                                  <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{byId[o.staff_id]?.name || '—'}</span>
+                                  {meAway && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700">и тогава отсъства</span>}
+                                  <span className="text-[12px] text-slate-500 tabular-nums shrink-0">{ow?.label || o.start_date}</span>
+                                </button>
+                              )
+                            })}
+                            {options.length === 0 && <p className="px-2 py-4 text-center text-[12px] text-slate-400">Няма седмици за размяна</p>}
+                          </div>
+                        </div>
+                      )
+                    })()}
 
                     {picker === w.key && canManage && (
                       <div className="mt-2.5 ml-0 sm:ml-36 p-2.5 rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -237,7 +321,7 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
                                     <span className={`block text-sm truncate ${away ? 'text-slate-400' : 'text-slate-800'}`}>{s.name}</span>
                                     <span className="block text-[11px] text-slate-400 truncate">{s.label}</span>
                                   </span>
-                                  {away && <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700"><Plane size={10} /> в отпуск</span>}
+                                  {away && <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700"><Plane size={10} /> отсъства</span>}
                                   {near && !away && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">съседна седмица</span>}
                                   <span className={`text-[11px] tabular-nums w-7 text-right ${count[s.id] ? 'text-slate-500' : 'text-emerald-600'}`}>{count[s.id] || 0}</span>
                                 </button>

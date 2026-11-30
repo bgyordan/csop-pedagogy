@@ -196,7 +196,7 @@ export default async function DashboardPage() {
         {!viewing && show('control') && <div style={ord('control')} className="dash-strips empty:hidden"><ControlStrip profile={profile} /></div>}
 
         {/* Дежурни тази седмица */}
-        {!viewing && show('duty') && <div style={ord('duty')} className="dash-strips empty:hidden"><DutyStrip staffId={profile.id} /></div>}
+        {!viewing && show('duty') && <div style={ord('duty')} className="dash-strips empty:hidden"><DutyStrip staffId={profile.id} role={profile.role} /></div>}
 
         {/* За съгласуване — материали за предстоящ съвет, с които още не съм се запознал */}
         {!viewing && show('council') && <div style={ord('council')} className="dash-strips empty:hidden"><CouncilStrip staffId={profile.id} /></div>}

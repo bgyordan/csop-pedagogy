@@ -37,13 +37,28 @@ export default async function DutyPage() {
   const classByStaff: Record<string, string> = {}
   ;(assignments || []).forEach((a: any) => { if (a.class?.name) classByStaff[a.staff_id] = a.class.name })
 
-  // отсъствия (отпуск/болничен) в годината — за „в отпуск“ при избора
+  // отсъствия (отпуск/болничен) в годината — „отсъства“ при избора и при вече дадено дежурство;
+  // заместникът на часовете поема и дежурството
   const first = weeks[0]?.start, last = weeks[weeks.length - 1]?.end
   const { data: abs } = first && last
-    ? await supabase.from('substitutions').select('absent_staff_id, date_from, date_to').lte('date_from', last).gte('date_to', first)
+    ? await supabase.from('substitutions')
+        .select('id, absent_staff_id, date_from, date_to, substitute_staff_id, sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)')
+        .lte('date_from', last).gte('date_to', first)
     : { data: [] as any[] }
-  const absences: Record<string, { from: string; to: string }[]> = {}
-  ;(abs || []).forEach((a: any) => { if (a.absent_staff_id) (absences[a.absent_staff_id] ||= []).push({ from: a.date_from, to: a.date_to }) })
+  const absIds = (abs || []).map((a: any) => a.id)
+  const { data: assigns } = absIds.length
+    ? await supabase.from('substitution_assignments')
+        .select('substitution_id, sub:staff_profiles!substitution_assignments_substitute_staff_id_fkey(first_name, last_name)')
+        .in('substitution_id', absIds)
+    : { data: [] as any[] }
+  const nm = (p: any) => p ? `${p.first_name} ${p.last_name}` : ''
+  const absences: Record<string, DutyStaff['absences']> = {}
+  ;(abs || []).forEach((a: any) => {
+    if (!a.absent_staff_id) return
+    const many = (assigns || []).filter((x: any) => x.substitution_id === a.id).map((x: any) => nm(x.sub)).filter(Boolean)
+    const by = many.length ? Array.from(new Set(many)) : (a.substitute_staff_id ? [nm(a.sub)] : [])
+    ;(absences[a.absent_staff_id] ||= []).push({ from: a.date_from, to: a.date_to, by })
+  })
 
   const hasDuty = new Set((duties || []).map((d: any) => d.staff_id))
   const staff: DutyStaff[] = (staffRaw || [])

@@ -1,32 +1,88 @@
-import { ShieldCheck } from 'lucide-react'
+import Link from 'next/link'
+import { ShieldCheck, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { sofiaToday } from '@/lib/today-absences'
 import { mondayOf, isoOf } from '@/lib/duty-weeks'
 
 // Дежурните тази седмица (в събота/неделя — следващата), за всички колеги; дежурният го вижда отличено.
+// Дежурен, който ДНЕС отсъства: дежурството поема заместникът на часовете му → „Мария П. (вместо Петя И.)“.
+// Без заместник → „Петя И. (отсъства)“, а управата и деловодството виждат предупреждение да сложат друг.
 const short = (p: any) => p ? `${p.first_name} ${p.last_name}` : ''
+const MANAGERS = ['admin', 'zdud', 'director', 'secretary']
 
-export default async function DutyStrip({ staffId }: { staffId: string }) {
+export default async function DutyStrip({ staffId, role }: { staffId: string; role?: string }) {
   const supabase = await createClient()
   const today = sofiaToday()
   const dow = new Date(today + 'T00:00').getDay()
+  const weekend = dow === 0 || dow === 6
   const mon = new Date(mondayOf(today) + 'T00:00')
-  if (dow === 0 || dow === 6) mon.setDate(mon.getDate() + 7)
+  if (weekend) mon.setDate(mon.getDate() + 7)
   const fri = new Date(mon); fri.setDate(fri.getDate() + 4)
   const { data, error } = await supabase.from('duty_slots')
     .select('staff_id, start_date, p:staff_profiles(first_name, last_name)')
     .gte('start_date', isoOf(mon)).lte('start_date', isoOf(fri))
   if (error || !data || data.length === 0) return null
-  const mine = data.some((d: any) => d.staff_id === staffId)
-  const label = dow === 0 || dow === 6 ? 'Следващата седмица дежурни' : 'Тази седмица дежурни'
+
+  // кой от дежурните отсъства днес и кой го замества днес
+  const cover: Record<string, { ids: string[]; names: string[] }> = {}
+  if (!weekend) {
+    const ids = data.map((d: any) => d.staff_id)
+    const { data: subs } = await supabase.from('substitutions')
+      .select('id, absent_staff_id, substitute_staff_id, sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)')
+      .in('absent_staff_id', ids).lte('date_from', today).gte('date_to', today)
+    if (subs?.length) {
+      const { data: assigns } = await supabase.from('substitution_assignments')
+        .select('substitution_id, substitute_staff_id, sub:staff_profiles!substitution_assignments_substitute_staff_id_fkey(first_name, last_name)')
+        .in('substitution_id', subs.map((s: any) => s.id)).lte('date_from', today).gte('date_to', today)
+      subs.forEach((s: any) => {
+        const many = (assigns || []).filter((a: any) => a.substitution_id === s.id)
+        const c = (cover[s.absent_staff_id] ||= { ids: [], names: [] })
+        if (many.length) many.forEach((a: any) => { c.ids.push(a.substitute_staff_id); c.names.push(short(a.sub)) })
+        else if (s.substitute_staff_id) { c.ids.push(s.substitute_staff_id); c.names.push(short(s.sub)) }
+      })
+    }
+  }
+
+  const rows = data.map((d: any) => {
+    const c = cover[d.staff_id]
+    if (!c) return { text: short(d.p), mine: d.staff_id === staffId, away: false, uncovered: false, absentName: '' }
+    if (c.names.length) return { text: `${c.names.join(', ')} (вместо ${short(d.p)})`, mine: c.ids.includes(staffId), away: false, uncovered: false, absentName: short(d.p) }
+    return { text: `${short(d.p)} (отсъства)`, mine: false, away: true, uncovered: true, absentName: short(d.p) }
+  })
+  const mineRow = rows.find(r => r.mine)
+  const uncovered = rows.filter(r => r.uncovered)
+  const label = weekend ? 'Следващата седмица дежурни' : 'Тази седмица дежурни'
+
   return (
-    <div className={`rounded-2xl border px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1 ${mine ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/70 bg-white shadow-sm'}`}>
-      <ShieldCheck size={15} className={mine ? 'text-sky-600' : 'text-slate-400'} />
-      {mine ? (() => {
-        // аз съм дежурен: едно изречение, без да се повтаря „дежурни“
-        const others = data.filter((d: any) => d.staff_id !== staffId).map((d: any) => short(d.p)).filter(Boolean)
-        return <span className="text-sm text-sky-900">{dow === 0 || dow === 6 ? 'Следващата седмица си дежурен' : 'Тази седмица си дежурен'}{others.length ? <span className="text-slate-600"> · заедно с {others.join(', ')}</span> : '.'}</span>
-      })() : <span className="text-sm text-slate-600">{label}: <span className="text-slate-800">{data.map((d: any) => short(d.p)).filter(Boolean).join(', ')}</span></span>}
+    <div className={`rounded-2xl border px-5 py-3 ${mineRow ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/70 bg-white shadow-sm'}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <ShieldCheck size={15} className={mineRow ? 'text-sky-600' : 'text-slate-400'} />
+        {mineRow ? (() => {
+          // аз съм дежурен (или днес поемам дежурството на отсъстващ): едно изречение
+          const others = rows.filter(r => r !== mineRow)
+          return (
+            <span className="text-sm text-sky-900">
+              {mineRow.absentName
+                ? `Днес си дежурен вместо ${mineRow.absentName}`
+                : weekend ? 'Следващата седмица си дежурен' : 'Тази седмица си дежурен'}
+              {others.length
+                ? <span className="text-slate-600"> · заедно с {others.map((r, i) => <span key={i} className={r.away ? 'text-slate-400' : ''}>{i ? ', ' : ''}{r.text}</span>)}</span>
+                : '.'}
+            </span>
+          )
+        })() : (
+          <span className="text-sm text-slate-600">{label}:{' '}
+            {rows.map((r, i) => <span key={i} className={r.away ? 'text-slate-400' : 'text-slate-800'}>{i ? ', ' : ''}{r.text}</span>)}
+          </span>
+        )}
+      </div>
+      {MANAGERS.includes(role || '') && uncovered.length > 0 && (
+        <div className="mt-2 pt-2 border-t border-amber-100 flex flex-wrap items-center gap-2 text-[13px] text-amber-800">
+          <AlertTriangle size={14} className="text-amber-600" />
+          <span>Дежурство без покритие днес: {uncovered.map(r => r.absentName).join(', ')} {uncovered.length > 1 ? 'отсъстват и нямат заместник' : 'отсъства и няма заместник'}.</span>
+          <Link href="/duties" className="underline underline-offset-2 hover:text-amber-950">Сложи друг в Дежурства</Link>
+        </div>
+      )}
     </div>
   )
 }
