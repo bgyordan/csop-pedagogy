@@ -21,6 +21,7 @@ import ControlStrip from './components/ControlStrip'
 import CouncilStrip from './components/CouncilStrip'
 import NonSchoolDayStrip from './components/NonSchoolDayStrip'
 import DutyStrip from './components/DutyStrip'
+import BirthdayStrip from './components/BirthdayStrip'
 import CalendarWidget from './components/CalendarWidget'
 import { loadSchoolFileGroups } from './components/SchoolFilesCard'
 import SchoolFilesCardClient from './components/SchoolFilesCardClient'
@@ -171,10 +172,13 @@ export default async function DashboardPage() {
       {/* Дежурни — при управата и деловодството най-горе (иначе остава под големия панел и се пропуска) */}
       {/* при админа — първият ред на „Днес накратко“ (в AdminDashboard) */}
       {!viewing && dutyTop && !isAdmin && show('duty') && <DutyStrip staffId={profile.id} role={profile.role} />}
+      {/* Рождени дни (следващата седмица) — само ръководството и деловодството; при админа е ред в „Днес накратко“ */}
+      {!viewing && dutyTop && !isAdmin && <BirthdayStrip />}
 
       {/* Управата: първо това, което чака решение („Изисква внимание“, днес, ИУП), после лентите */}
       {isAdmin && <AdminDashboard profile={profile} currentYearId={currentYear.id}
-        dutyRow={!viewing && show('duty') ? <DutyStrip staffId={profile.id} role={profile.role} bare /> : null} />}
+        dutyRow={!viewing && show('duty') ? <DutyStrip staffId={profile.id} role={profile.role} bare /> : null}
+        birthdayRow={!viewing ? <BirthdayStrip bare /> : null} />}
 
       {/* Картите на таблото — в реда, избран от човека в „Подреди таблото“ (стрелки ↑↓).
           Кратките ленти са по две на ред, широките (неучебен ден, ИФО, календар) — на цял ред.
