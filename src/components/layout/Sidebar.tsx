@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Users, FileText, BookOpen, ScrollText,
   Calendar, Shield, UserCircle, LogOut,
   Building2, Menu, X, GitBranch, BarChart3, FileSpreadsheet,
-  Inbox, ClipboardList, ListChecks, FileSignature, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Palette, Lightbulb } from 'lucide-react'
+  Inbox, ClipboardList, ListChecks, FileSignature, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Lightbulb } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { UserRole, ROLE_LABELS } from '@/types'
 import WhatsNewModal from './WhatsNewModal'
@@ -14,14 +14,14 @@ import CommandPalette from './CommandPalette'
 import NavProgress from './NavProgress'
 import NotificationBell from './NotificationBell'
 import InstallApp from './InstallApp'
-import ViewSettings from './ViewSettings'
+import ThemeToggle from './ThemeToggle'
 import { useFavorites, rememberVisit, type NavEntry } from './nav-memory'
 import { cn } from '@/lib/utils'
-const SIDEBAR_BG = '#f0f7ff'
-const SIDEBAR_HOVER = 'rgba(15,34,64,0.04)'
-const TEXT_PRIMARY = '#0f2240'
-const TEXT_SECONDARY = '#1e4070'
-const TEXT_MUTED = '#4a7fa8'
+const SIDEBAR_BG = 'var(--sb-bg)'
+const SIDEBAR_HOVER = 'var(--sb-hover)'
+const TEXT_PRIMARY = 'var(--sb-text)'
+const TEXT_SECONDARY = 'var(--sb-text2)'
+const TEXT_MUTED = 'var(--sb-muted)'
 interface NavItem {
   href: string
   label: string
@@ -277,7 +277,6 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Групите са свити за всички (акордеон): отворена е само тази на текущата страница, а на таблото — групата по подразбиране
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const [viewOpen, setViewOpen] = useState(false)   // „Изглед“ — класически / стъклен, размер, анимации
   // Бързо търсене (Ctrl+K / ⌘K, или „/“ извън поле за писане)
   const [paletteOpen, setPaletteOpen] = useState(false)
   useEffect(() => {
@@ -521,14 +520,14 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   const divider = <div className="my-3 mx-2.5 border-t border-[rgba(15,34,64,0.10)]" />
   const sidebarContent = (
     <aside className={cn('eis-sidebar h-full flex flex-col transition-[width] duration-200', isMini ? 'w-16' : 'w-56')} style={{ backgroundColor: SIDEBAR_BG }}>
-      <div className={cn('flex items-center gap-2.5 py-4', isMini ? 'px-3 justify-center' : 'px-4')} style={{ borderBottom: '1px solid rgba(15,34,64,0.10)' }}>
+      <div className={cn('flex items-center gap-2.5 py-4', isMini ? 'px-3 justify-center' : 'px-4')} style={{ borderBottom: '1px solid var(--sb-line)' }}>
         <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="flex-shrink-0">
           <img src="/csop-varna-logo.jpg" alt="ЦСОП Варна" className="w-8 h-8 rounded-lg object-cover" />
         </Link>
         {!isMini && (
           <div className="min-w-0 flex-1">
             <div className="text-[13.5px] font-medium leading-tight" style={{ color: TEXT_PRIMARY }}>ЦСОП Варна</div>
-            <div className="text-[11px] leading-tight" style={{ color: '#6b8db0' }}>{isSecretary ? 'Деловодство' : 'ЕПЛР'}</div>
+            <div className="text-[11px] leading-tight" style={{ color: 'var(--sb-muted2)' }}>{isSecretary ? 'Деловодство' : 'ЕПЛР'}</div>
           </div>
         )}
       </div>
@@ -588,7 +587,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         <ChevronDown size={14} className={isMini ? '-rotate-90' : 'rotate-90'} />
         {!isMini && 'Свий менюто'}
       </button>
-      <div className="relative px-3 py-2.5" style={{ borderTop: '1px solid rgba(15,34,64,0.12)' }}>
+      <div className="relative px-3 py-2.5" style={{ borderTop: '1px solid var(--sb-line)' }}>
         {/* Меню на профила — отваря се нагоре при клик */}
         {userMenuOpen && (
           <>
@@ -613,10 +612,6 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
                 className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
                 <Settings size={14} /> Вход и парола
               </Link>
-              <button type="button" onClick={() => { setUserMenuOpen(false); setMobileOpen(false); setViewOpen(true) }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
-                <Palette size={14} /> Изглед
-              </button>
               <InstallApp onDone={() => setUserMenuOpen(false)}
                 className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }} />
               <button onClick={handleLogout}
@@ -631,7 +626,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           className={cn('flex-1 min-w-0 flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition-colors hover:bg-[rgba(15,34,64,0.05)]', isMini && 'w-full justify-center')}
           title={isMini ? userName : 'Профил, документи, изход'}>
           <div className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold flex-shrink-0"
-            style={{ backgroundColor: 'rgba(15,34,64,0.12)', color: TEXT_PRIMARY }}>
+            style={{ backgroundColor: 'var(--sb-avatar)', color: TEXT_PRIMARY }}>
             {userName.charAt(0)}
           </div>
           {!isMini && <span className="flex-1 min-w-0 text-left text-xs font-medium truncate" style={{ color: TEXT_PRIMARY }}>{userName}</span>}
@@ -645,18 +640,19 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
               : 'border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240]')}>
           <CalendarDays size={17} />
         </Link>
+        {/* Светла / тъмна тема — едно бутонче, до календара */}
+        <ThemeToggle className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors" />
         </div>
       </div>
     </aside>
   )
   return (
     <>
-      {viewOpen && <ViewSettings onClose={() => setViewOpen(false)} />}
       <div className={cn('hidden md:flex h-screen sticky top-0 overflow-y-auto flex-shrink-0 transition-[width] duration-200', isMini ? 'w-16' : 'w-56')}>
         {sidebarContent}
       </div>
       <div className="md:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 h-14"
-           style={{ backgroundColor: SIDEBAR_BG, borderBottom: '1px solid rgba(15,34,64,0.12)' }}>
+           style={{ backgroundColor: SIDEBAR_BG, borderBottom: '1px solid var(--sb-line)' }}>
         <div className="flex items-center gap-3">
           <Link href="/dashboard">
             <img src="/csop-varna-logo.jpg" alt="ЦСОП Варна" className="w-8 h-8 rounded-lg object-cover" />
@@ -668,6 +664,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         </div>
         <div className="flex items-center gap-1">
         <NotificationBell variant="mobile" />
+        <ThemeToggle size={20} className="p-1.5 rounded-lg text-[#4a7fa8]" />
         <button onClick={() => setPaletteOpen(true)} className="p-1.5 rounded-lg" style={{ color: TEXT_SECONDARY }} aria-label="Търсене">
           <Search size={20} />
         </button>

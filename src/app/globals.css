@@ -231,83 +231,103 @@ table { font-variant-numeric: tabular-nums; }
   body:has(.qr-print) .qr-print .no-print { display: none; }
 }
 
-/* ═══════════════ ИЗГЛЕД: „Стъклен“ (по желание, от менюто на профила → Изглед) ═══════════════
-   Леден кристал: прозрачни бели панели с бяла светла рамка и отблясък, силно замъгляване
-   с наситеност, а отзад — цветен фон с ясни петна (без тях стъклото изглежда като боя).
-   Само цветове/фон/шрифт — логиката и подредбата не се пипат. Атрибутите на <html> са от src/lib/view-prefs.ts. */
-html[data-ui="glass"] {
-  --g-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.30));
-  --g-glass-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.40));
-  --g-edge: rgba(255, 255, 255, 0.7);
-  --g-line: rgba(15, 34, 64, 0.09);
-  --g-tint: rgba(255, 255, 255, 0.38);
-  --g-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.25), 0 10px 34px rgba(28, 56, 112, 0.14);
+/* ═══════════════ ТЕМА: светла / тъмна (бутонът ☀/🌙 в менюто; src/lib/theme.ts → <html data-theme>) ═══════════════
+   Цветовете на Tailwind са променливи (theme-colors.css, генериран от scripts/theme-colors.mjs) — страниците не се пипат.
+   Тук: фонът на страницата, менюто и твърдо зададените тъмносини класове (text-[#0f2240] …). При печат — винаги светло. */
+:root {
+  --sb-bg: #f0f7ff; --sb-text: #0f2240; --sb-text2: #1e4070; --sb-muted: #4a7fa8; --sb-muted2: #6b8db0;
+  --sb-line: rgba(15, 34, 64, 0.12); --sb-avatar: rgba(15, 34, 64, 0.12); --sb-hover: rgba(15, 34, 64, 0.04);
 }
-html[data-ui="glass"][data-solid="1"] {
-  --g-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.97), rgba(250, 252, 255, 0.95));
-  --g-glass-strong: var(--g-glass);
-  --frost: 0px;
+@media screen {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --sb-bg: #111a28; --sb-text: #e2e9f3; --sb-text2: #c3d0e2; --sb-muted: #8fa9c7; --sb-muted2: #7d97b8;
+    --sb-line: rgba(150, 180, 225, 0.14); --sb-avatar: rgba(150, 180, 225, 0.16); --sb-hover: rgba(150, 180, 225, 0.06);
+  }
+  /* страницата е по-тъмна от картите */
+  html[data-theme="dark"] body,
+  html[data-theme="dark"] main.bg-slate-50,
+  html[data-theme="dark"] .min-h-screen.bg-slate-50 { background-color: #0e1622; }
+  /* „По-отчетлив вид“ (горе) е за светлата тема — тук неговите тъмни двойници */
+  :where(html[data-theme="dark"]) :is(.border-slate-200, .border-slate-200\/50, .border-slate-200\/60, .border-slate-200\/70, .border-slate-200\/80) { border-color: rgb(150 180 225 / 0.16); }
+  :where(html[data-theme="dark"]) .border-slate-300 { border-color: rgb(150 180 225 / 0.24); }
+  :where(html[data-theme="dark"]) .input { border-color: rgb(150 180 225 / 0.28); }
+  :where(html[data-theme="dark"]) .input:hover { border-color: rgb(150 180 225 / 0.42); }
+  :where(html[data-theme="dark"]) .input:focus { border-color: #7aa2d6; }
+  :where(html[data-theme="dark"]) .text-slate-400 { color: #8593ab; }
+  :where(html[data-theme="dark"]) .text-slate-500 { color: #a3b0c2; }
+  :where(html[data-theme="dark"]) .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]) { background-color: rgb(150 180 225 / 0.04); }
+  :where(html[data-theme="dark"]) .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]):hover { background-color: rgb(150 180 225 / 0.08); }
+  :where(html[data-theme="dark"]) .dash-title { color: #c9d6e8; }
+  :where(html[data-theme="dark"]) .dash-empty { color: #8593ab; }
+  :where(html[data-theme="dark"]) .reveal-panel { background: #151e2d; border-color: #7aa2d6 !important; }
+  :where(html[data-theme="dark"]) .reveal-panel :is(input, select, textarea) { border-color: rgb(150 180 225 / 0.4) !important; }
+  html[data-theme="dark"] * { scrollbar-color: rgb(150 180 225 / 0.22) transparent; }
+  html[data-theme="dark"] *::-webkit-scrollbar-thumb { background-color: rgb(150 180 225 / 0.2); }
+
+  /* сенките — по-меки, иначе картите изглеждат като дупки */
+  html[data-theme="dark"] :is(.shadow-sm, .shadow, .shadow-md) { --tw-shadow-color: rgb(0 0 0 / 0.35); --tw-shadow: var(--tw-shadow-colored); }
+
+  :where(html[data-theme="dark"]) .\!border-\[\#0f2240\] { border-color: rgb(122 162 214 / 1) !important; }
+  :where(html[data-theme="dark"]) .accent-\[\#0f2240\] { accent-color: #7aa2d6; }
+  :where(html[data-theme="dark"]) .bg-\[\#0f2240\] { background-color: #2a5590; }
+  :where(html[data-theme="dark"]) .bg-\[\#0f2240\]\/5 { background-color: rgb(140 175 225 / 0.09); }
+  :where(html[data-theme="dark"]) .bg-\[\#0f2240\]\/\[0\.03\] { background-color: rgb(140 175 225 / 0.07); }
+  :where(html[data-theme="dark"]) .bg-\[\#0f2240\]\/\[0\.06\] { background-color: rgb(140 175 225 / 0.1); }
+  :where(html[data-theme="dark"]) .bg-\[\#0f2240\]\/\[0\.07\] { background-color: rgb(140 175 225 / 0.11); }
+  :where(html[data-theme="dark"]) .bg-\[\#eaf3fc\] { background-color: #1d2839; }
+  :where(html[data-theme="dark"]) .bg-\[\#f0f7ff\] { background-color: #1d2839; }
+  :where(html[data-theme="dark"]) .bg-\[\#f4f6fa\] { background-color: #1d2839; }
+  :where(html[data-theme="dark"]) .bg-\[\#fffdf6\] { background-color: #1d2839; }
+  :where(html[data-theme="dark"]) .bg-\[rgba\(15\2c 34\2c 64\2c 0\.08\)\] { background-color: rgb(150 180 225 / 0.08); }
+  :where(html[data-theme="dark"]) .border-\[\#0f2240\] { border-color: rgb(122 162 214 / 1); }
+  :where(html[data-theme="dark"]) .border-\[\#0f2240\]\/20 { border-color: rgb(122 162 214 / 0.2); }
+  :where(html[data-theme="dark"]) .border-\[\#0f2240\]\/30 { border-color: rgb(122 162 214 / 0.3); }
+  :where(html[data-theme="dark"]) .border-\[\#0f2240\]\/40 { border-color: rgb(122 162 214 / 0.4); }
+  :where(html[data-theme="dark"]) .border-\[\#0f2240\]\/50 { border-color: rgb(122 162 214 / 0.5); }
+  :where(html[data-theme="dark"]) .border-\[\#0f2240\]\/70 { border-color: rgb(122 162 214 / 0.7); }
+  :where(html[data-theme="dark"]) .border-\[\#4a7fa8\]\/30 { border-color: rgb(111 143 184 / 0.3); }
+  :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.10\)\] { border-color: rgb(150 180 225 / 0.13); }
+  :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.14\)\] { border-color: rgb(150 180 225 / 0.18); }
+  :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.18\)\] { border-color: rgb(150 180 225 / 0.23); }
+  :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.28\)\] { border-color: rgb(150 180 225 / 0.36); }
+  :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.40\)\] { border-color: rgb(150 180 225 / 0.52); }
+  :where(html[data-theme="dark"]) .border-t-\[\#4a7fa8\] { border-top-color: rgb(111 143 184 / 1); }
+  :where(html[data-theme="dark"]) .focus-within\:border-\[\#0f2240\]:focus-within { border-color: rgb(122 162 214 / 1); }
+  :where(html[data-theme="dark"]) .focus\:border-\[\#0f2240\]:focus { border-color: rgb(122 162 214 / 1); }
+  :where(html[data-theme="dark"]) .focus\:ring-\[\#0f2240\]\/10:focus { --tw-ring-color: rgb(122 162 214 / 0.1); }
+  :where(html[data-theme="dark"]) .focus\:ring-\[\#0f2240\]\/20:focus { --tw-ring-color: rgb(122 162 214 / 0.2); }
+  :where(html[data-theme="dark"]) .group:hover .group-hover\:bg-\[\#0f2240\]\/5 { background-color: rgb(140 175 225 / 0.09); }
+  :where(html[data-theme="dark"]) .group:hover .group-hover\:text-\[\#0f2240\] { color: rgb(219 230 245 / 1); }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#0f2240\]:hover { background-color: #2a5590; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#0f2240\]\/10:hover { background-color: rgb(140 175 225 / 0.14); }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#0f2240\]\/5:hover { background-color: rgb(140 175 225 / 0.09); }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#19325c\]:hover { background-color: #34639f; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#1a3358\]:hover { background-color: #34639f; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#1a3560\]:hover { background-color: #34639f; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#1e3a68\]:hover { background-color: #34639f; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#eaf3fc\]:hover { background-color: #1d2839; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[rgba\(15\2c 34\2c 64\2c 0\.05\)\]:hover { background-color: rgb(150 180 225 / 0.05); }
+  :where(html[data-theme="dark"]) .hover\:bg-\[rgba\(15\2c 34\2c 64\2c 0\.06\)\]:hover { background-color: rgb(150 180 225 / 0.06); }
+  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]:hover { border-color: rgb(122 162 214 / 1); }
+  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]\/20:hover { border-color: rgb(122 162 214 / 0.2); }
+  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]\/30:hover { border-color: rgb(122 162 214 / 0.3); }
+  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]\/40:hover { border-color: rgb(122 162 214 / 0.4); }
+  :where(html[data-theme="dark"]) .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.30\)\]:hover { border-color: rgb(150 180 225 / 0.39); }
+  :where(html[data-theme="dark"]) .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.38\)\]:hover { border-color: rgb(150 180 225 / 0.49); }
+  :where(html[data-theme="dark"]) .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.40\)\]:hover { border-color: rgb(150 180 225 / 0.52); }
+  :where(html[data-theme="dark"]) .hover\:text-\[\#0f2240\]:hover { color: rgb(219 230 245 / 1); }
+  :where(html[data-theme="dark"]) .hover\:text-\[\#1a3560\]:hover { color: rgb(219 230 245 / 1); }
+  :where(html[data-theme="dark"]) .ring-\[\#0f2240\] { --tw-ring-color: rgb(122 162 214 / 1); }
+  :where(html[data-theme="dark"]) .ring-\[\#0f2240\]\/10 { --tw-ring-color: rgb(122 162 214 / 0.1); }
+  :where(html[data-theme="dark"]) .ring-\[\#0f2240\]\/20 { --tw-ring-color: rgb(122 162 214 / 0.2); }
+  :where(html[data-theme="dark"]) .ring-\[\#0f2240\]\/25 { --tw-ring-color: rgb(122 162 214 / 0.25); }
+  :where(html[data-theme="dark"]) .ring-\[\#0f2240\]\/40 { --tw-ring-color: rgb(122 162 214 / 0.4); }
+  :where(html[data-theme="dark"]) .ring-\[\#f0f7ff\] { --tw-ring-color: #151e2d; }
+  :where(html[data-theme="dark"]) .text-\[\#0f2240\] { color: rgb(219 230 245 / 1); }
+  :where(html[data-theme="dark"]) .text-\[\#0f2240\]\/60 { color: rgb(219 230 245 / 0.6); }
+  :where(html[data-theme="dark"]) .text-\[\#1a3660\] { color: rgb(219 230 245 / 1); }
+  :where(html[data-theme="dark"]) .text-\[\#1f3d63\] { color: rgb(219 230 245 / 1); }
+  :where(html[data-theme="dark"]) .text-\[\#4a7fa8\] { color: rgb(143 169 199 / 1); }
+  :where(html[data-theme="dark"]) .text-\[\#6b8db0\] { color: rgb(143 169 199 / 1); }
 }
-html[data-ui="glass"] body { font-family: 'Manrope Variable', 'Manrope', 'Inter', system-ui, sans-serif !important; background: #dfe9f6; }
-/* цветният фон зад стъклото */
-html[data-ui="glass"] body::before {
-  content: ''; position: fixed; inset: -6%; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(circle at 10% 16%, #5f9bff 0 11%, transparent 27%),
-    radial-gradient(circle at 90% 10%, #9d8bff 0 10%, transparent 25%),
-    radial-gradient(circle at 76% 74%, #36c9d6 0 12%, transparent 29%),
-    radial-gradient(circle at 28% 90%, #b9a2ff 0 9%, transparent 24%),
-    radial-gradient(circle at 54% 42%, #9ccfff 0 13%, transparent 31%),
-    radial-gradient(circle at 98% 48%, #ffc2dc 0 5%, transparent 16%),
-    linear-gradient(140deg, #edf4fd 0%, #d6e5f7 48%, #e6e8fb 100%);
-  filter: blur(28px);
-  animation: eis-float 40s ease-in-out infinite alternate;
-}
-@keyframes eis-float { from { transform: translate(0, 0) scale(1); } to { transform: translate(-1.5%, 1.5%) scale(1.04); } }
-html[data-ui="glass"] .min-h-screen.bg-slate-50 { background: transparent; }
-
-/* стъклото — менюто, горната лента, хедърът и картите */
-html[data-ui="glass"] :is(.eis-sidebar, header.sticky, .eis-hero, :is(.card, .rounded-xl.bg-white, .rounded-2xl.bg-white, .rounded-3xl.bg-white):not(.absolute, .fixed, .shadow-lg, .shadow-xl, .shadow-2xl)) {
-  background: var(--g-glass) !important;
-  backdrop-filter: blur(var(--frost)) saturate(180%); -webkit-backdrop-filter: blur(var(--frost)) saturate(180%);
-  border: 1px solid var(--g-edge) !important;
-  box-shadow: var(--g-shadow) !important;
-}
-html[data-ui="glass"] :is(.card, .rounded-xl.bg-white, .rounded-2xl.bg-white, .rounded-3xl.bg-white):not(.absolute, .fixed, .shadow-lg, .shadow-xl, .shadow-2xl) { border-radius: 20px; }
-/* падащи менюта и прозорци — плътни, за да се четат */
-html[data-ui="glass"] .fixed :is(.card, .rounded-xl.bg-white, .rounded-2xl.bg-white, .rounded-3xl.bg-white) { background: #ffffff !important; backdrop-filter: none; -webkit-backdrop-filter: none; }
-
-/* менюто — плаваща колона */
-html[data-ui="glass"] .eis-sidebar { margin: 12px 0 12px 12px; width: calc(100% - 12px) !important; height: calc(100% - 24px) !important; border-radius: 26px; }
-html[data-ui="glass"] .eis-sidebar .sb-font { font-family: inherit; text-transform: none; letter-spacing: -0.005em; font-weight: 600; }
-html[data-ui="glass"] .eis-sidebar .sb-active { background: rgba(255, 255, 255, 0.85); border-color: rgba(255, 255, 255, 0.95); box-shadow: 0 2px 10px rgba(28, 56, 112, 0.12); font-weight: 750; }
-html[data-ui="glass"] .eis-sidebar [style*="border"] { border-color: var(--g-line) !important; }
-
-/* горната лента */
-html[data-ui="glass"] header.sticky { border-width: 0 0 1px 0 !important; border-radius: 0; }
-
-/* хедърът на таблото — по-плътно стъкло, тъмносин текст вместо бял върху преливка */
-html[data-ui="glass"] .eis-hero { background: var(--g-glass-strong) !important; color: #0f2240 !important; }
-html[data-ui="glass"] .eis-hero :is(h1, .font-semibold) { color: #0f2240 !important; }
-html[data-ui="glass"] .eis-hero :is(.text-white, [class*="text-white/"], [class*="text-teal"]) { color: #45556e !important; }
-html[data-ui="glass"] .eis-hero :is([class*="bg-white/"], .bg-white) { background: rgba(255, 255, 255, 0.75) !important; border-color: rgba(255, 255, 255, 0.95) !important; color: #0f2240 !important; }
-html[data-ui="glass"] .eis-hero .rotate-12 { color: #0f2240; opacity: 0.6; }
-
-/* заглавия — по-плътни */
-html[data-ui="glass"] main h1 { font-weight: 780; letter-spacing: -0.035em; }
-html[data-ui="glass"] main :is(h2, h3, .dash-title) { font-weight: 750; letter-spacing: -0.015em; }
-
-/* вътре в картите: линии и светли фонове — прозрачни */
-html[data-ui="glass"] main :is(.border-slate-100, .border-slate-200, .border-slate-200\/70, .divide-slate-50 > *, .divide-slate-100 > *) { border-color: var(--g-line); }
-html[data-ui="glass"] main :is(.bg-slate-50, .bg-slate-100):not(.min-h-screen) { background-color: var(--g-tint); }
-html[data-ui="glass"] main .input { background: rgba(255, 255, 255, 0.6); }
-
-/* Размер на съдържанието (и в двата стила) — само дясната част, менюто остава същото */
-html[data-text="s"] main { zoom: 0.92; }
-html[data-text="l"] main { zoom: 1.1; }
-
-/* Намали анимациите */
-html[data-calm="1"] body::before { animation: none; }
-html[data-calm="1"] main * { transition-duration: 0s !important; }
-@media (prefers-reduced-motion: reduce) { html[data-ui="glass"] body::before { animation: none; } }
-@media print { html[data-ui="glass"] body::before { display: none; } }
