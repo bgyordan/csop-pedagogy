@@ -10,7 +10,7 @@ import ExpiringDocsCard from './ExpiringDocsCard'
 import { Users, BookOpen, Calendar, Bell, ArrowRight, GraduationCap, Home, Wifi, Coffee, ShieldX, ShieldAlert, ClipboardList, Clock, AlertTriangle, UserSearch, CheckCircle2 } from 'lucide-react'
 import { formatDate, getDaysUntil, getMonthName } from '@/lib/utils'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
-export default async function AdminDashboard({ profile, currentYearId, dutyRow = null }: any) {
+export default async function AdminDashboard({ profile, currentYearId, dutyRow = null, birthdayRow = null }: any) {
   const supabase = await createClient()
   const now = new Date()
   const currentDay = now.getDate()
@@ -148,6 +148,7 @@ export default async function AdminDashboard({ profile, currentYearId, dutyRow =
       {/* ── 1. ДНЕС НАКРАТКО ── */}
       <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm overflow-hidden divide-y divide-slate-100 empty:hidden">
         {dutyRow}
+        {birthdayRow}
         {alerts.slice(0, SHOW).map(alertRow)}
         {alerts.length > SHOW && (
           <details className="group/more">
