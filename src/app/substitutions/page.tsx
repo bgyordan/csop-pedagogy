@@ -31,7 +31,7 @@ export interface SubRow {
   // заместник, който отсъства в дни, в които замества тук → кой поема
   conflicts: { staffId: string; name: string; from: string; to: string; suggestedId?: string | null }[]
 }
-export default async function SubstitutionsPage({ searchParams }: { searchParams: Promise<{ y?: string }> }) {
+export default async function SubstitutionsPage({ searchParams }: { searchParams: Promise<{ y?: string; todo?: string }> }) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
@@ -43,7 +43,9 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   // Учебна година: по подразбиране текущата — списъкът не тегли всички години наведнъж.
   // Прозорецът е от началото на годината до деня преди следващата (лятото остава към своята година);
   // най-новата е без горна граница, най-старата — без долна. „y=all“ показва всичко.
-  const { y } = await searchParams
+  const { y, todo } = await searchParams
+  // от таблото („Замествания — за действие“): направо на таба „За действие“ с филтъра
+  const initialTodo = todo === 'nosub' || todo === 'noorder' ? todo : undefined
   const { data: yearsRaw } = await supabase.from('academic_years').select('id, name, start_date, is_current').order('start_date')
   const years = (yearsRaw || []) as { id: string; name: string; start_date: string; is_current: boolean }[]
   const curYear = y === 'all' ? null : (years.find(v => v.id === y) || years.find(v => v.is_current) || years[years.length - 1] || null)
@@ -183,7 +185,8 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
       <SubstitutionsClient rows={rows} staff={staff || []}
         years={[...years].reverse().map(v => ({ id: v.id, name: v.name }))}
         yearId={curYear?.id || 'all'}
-        schoolYearStart={curYear ? Number(curYear.start_date.slice(0, 4)) : null} />
+        schoolYearStart={curYear ? Number(curYear.start_date.slice(0, 4)) : null}
+        initialTodo={initialTodo} />
     </div>
   )
 }

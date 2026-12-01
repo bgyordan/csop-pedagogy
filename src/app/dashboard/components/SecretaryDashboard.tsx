@@ -1,9 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
-import { countWaiting } from '@/lib/today-absences'
 import Link from 'next/link'
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, ClipboardList, FileSignature, Plus, Paperclip, CalendarClock, UserPlus, ArrowRight } from 'lucide-react'
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, ClipboardList, FileSignature, Plus, Paperclip, UserPlus, ArrowRight } from 'lucide-react'
 import ReserveNumberCard from './ReserveNumberCard'
 import SharedFiles from './SharedFiles'
+import SubsActionsCard from './SubsActionsCard'
 
 // Таблото на деловодството (Ванина): бързи бутони · регистрите с „без файл“ · споделено от колеги · срокове
 export default async function SecretaryDashboard({ profile, showShared = true }: any) {
@@ -37,8 +37,6 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
     { data: expiringContracts },
     { data: enrollments },
     { data: couds },
-    subsWaiting,
-    { count: subsTotal },
   ] = await Promise.all([
     supabase.from('correspondence').select('number, date, subject').eq('direction', 'incoming').order('created_at', { ascending: false }).limit(1),
     corr('incoming'),
@@ -55,8 +53,6 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
     supabase.from('contracts').select('number, subject, counterparty, end_date').gte('end_date', today).lte('end_date', in30days).order('end_date'),
     supabase.from('student_attachments').select('student_id').eq('doc_type', 'enrollment_application'),
     supabase.from('student_attachments').select('student_id').eq('doc_type', 'coud_application'),
-    countWaiting(supabase),
-    supabase.from('substitutions').select('*', { count: 'exact', head: true }),
   ])
 
   const registers = [
@@ -120,7 +116,7 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
         ))}
       </div>
 
-      {/* Споделено от колеги (голяма карта) · вдясно: замествания, заявления, резерв, изтичащи договори */}
+      {/* Споделено от колеги (голяма карта) · вдясно: замествания за действие, заявления, резерв, изтичащи договори */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* от портфолиото — само публикациите, чакащи за сайта (това е работата на деловодството там) */}
         {showShared && <div className="lg:col-span-2">
@@ -128,13 +124,9 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
         </div>}
 
         <div className={showShared ? 'space-y-4' : 'space-y-4 lg:col-span-3 lg:grid lg:grid-cols-3 lg:gap-4 lg:space-y-0'}>
-          <div className="grid grid-cols-2 gap-4">
-            <Link href="/substitutions"
-              className="block bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-4 hover:shadow-md hover:-translate-y-0.5 transition">
-              <div className="flex items-center gap-1.5 text-sm text-slate-600"><CalendarClock size={14} /> Отсъствия и замествания</div>
-              <div className={`text-3xl font-light tracking-tight mt-2 tabular-nums ${subsWaiting ? 'text-amber-700' : 'text-[#0f2240]'}`}>{subsWaiting || 0}</div>
-              <div className="text-xs text-slate-500 mt-1">{subsWaiting ? 'чакат заместник' : 'няма чакащи'} · общо {subsTotal || 0}</div>
-            </Link>
+          {/* Замествания — за действие: с имена и дати (вместо само брояч) */}
+          <SubsActionsCard />
+          <div>
             <Link href="/reports/enrollments"
               className="block bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-4 hover:shadow-md hover:-translate-y-0.5 transition">
               <div className="flex items-center gap-1.5 text-sm text-slate-600"><UserPlus size={14} /> Заявления</div>

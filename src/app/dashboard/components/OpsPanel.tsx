@@ -5,7 +5,8 @@ import { createClient } from '@/lib/supabase/server'
 import { UserX, ClipboardList, HeartPulse, ArrowRight, CalendarClock } from 'lucide-react'
 import { getFullName, getMonthName } from '@/lib/utils'
 import NoDocsCount from './NoDocsCount'
-import { getTodayAbsences, countWaiting, getReturningSoon, sofiaToday } from '@/lib/today-absences'
+import { getTodayAbsences, getReturningSoon, sofiaToday } from '@/lib/today-absences'
+import SubsActionsCard from './SubsActionsCard'
 import AbsentNote from './AbsentNote'
 import AbsenceQuick from './AbsenceQuick'
 import { listQuickAbsences } from '../absence-actions'
@@ -35,9 +36,8 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
     supabase.from('staff_profiles').select('id, first_name, last_name, role').eq('is_active', true),
   ])
 
-  const [allToday, waiting, returning, { data: cta }, { data: iup }, { data: enr }, { data: teams }, { data: newKids }] = await Promise.all([
+  const [allToday, returning, { data: cta }, { data: iup }, { data: enr }, { data: teams }, { data: newKids }] = await Promise.all([
     getTodayAbsences(supabase, { all: true }),   // всички отсъстващи днес — за картата и листчето
-    countWaiting(supabase),
     getReturningSoon(supabase),
     supabase.from('class_teacher_assignments')
       .select('class_id, class:classes(name, created_at), staff:staff_profiles(first_name, last_name)').eq('academic_year_id', currentYearId),
@@ -181,7 +181,8 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
             </div>
           )
         })()}
-        {!!waiting && <div className="mt-2 text-xs text-slate-500">{waiting} {waiting === 1 ? 'заместване чака' : 'замествания чакат'} заместник</div>}
+        {/* за действие: предстоящи без заместник, готови за заповед, заповед без файл — с имена */}
+        <SubsActionsCard variant="inline" />
         {returning.length > 0 && (
           <div className="mt-2 pt-2 border-t border-slate-100 space-y-1">
             {returning.map(p => (
