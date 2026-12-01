@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ShieldCheck, AlertTriangle } from 'lucide-react'
+import { ShieldCheck, AlertTriangle, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { sofiaToday } from '@/lib/today-absences'
 import { mondayOf, isoOf } from '@/lib/duty-weeks'
@@ -22,13 +22,19 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
     .select('staff_id, start_date, p:staff_profiles(first_name, last_name)')
     .gte('start_date', isoOf(mon)).lte('start_date', isoOf(fri))
   if (error) return null
+  // „Всички дежурства“ — целият график за годината (за колегите само преглед)
+  const allLink = (
+    <Link href="/duties" className="ml-auto inline-flex items-center gap-1 text-[12.5px] text-slate-500 hover:text-[#0f2240] whitespace-nowrap">
+      Всички дежурства <ArrowRight size={12} />
+    </Link>
+  )
   const label = weekend ? 'Следващата седмица дежурни' : 'Тази седмица дежурни'
   // без дежурни — лентата не изчезва, а казва това (управата и деловодството — с път към графика)
   if (!data || data.length === 0) return (
     <div className="rounded-2xl border border-slate-200/70 bg-white shadow-sm px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
       <ShieldCheck size={15} className="text-slate-400" />
       <span className="text-sm text-slate-500">{weekend ? 'Следващата седмица' : 'Тази седмица'} няма определени дежурни.</span>
-      {MANAGERS.includes(role || '') && <Link href="/duties" className="ml-auto text-[13px] text-[#0f2240] hover:underline">→ Дежурства</Link>}
+      {allLink}
     </div>
   )
 
@@ -60,6 +66,10 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
   })
   const mineRow = rows.find(r => r.mine)
   const uncovered = rows.filter(r => r.uncovered)
+  // ако не съм дежурен сега — кога е моето следващо дежурство
+  const { data: next } = mineRow ? { data: null } : await supabase.from('duty_slots')
+    .select('start_date, end_date').eq('staff_id', staffId).gt('start_date', isoOf(fri)).order('start_date').limit(1).maybeSingle()
+  const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
 
   return (
     <div className={`rounded-2xl border px-5 py-3 ${mineRow ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/70 bg-white shadow-sm'}`}>
@@ -83,6 +93,8 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
             {rows.map((r, i) => <span key={i} className={r.away ? 'text-slate-400' : 'text-slate-800'}>{i ? ', ' : ''}{r.text}</span>)}
           </span>
         )}
+        {next && <span className="text-[12.5px] text-slate-500">· твоето следващо: {dm(next.start_date)}–{dm(next.end_date || next.start_date)}</span>}
+        {allLink}
       </div>
       {MANAGERS.includes(role || '') && uncovered.length > 0 && (
         <div className="mt-2 pt-2 border-t border-amber-100 flex flex-wrap items-center gap-2 text-[13px] text-amber-800">
