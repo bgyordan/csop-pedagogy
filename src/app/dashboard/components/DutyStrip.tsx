@@ -10,7 +10,8 @@ import { mondayOf, isoOf } from '@/lib/duty-weeks'
 const short = (p: any) => p ? `${p.first_name} ${p.last_name}` : ''
 const MANAGERS = ['admin', 'zdud', 'director', 'secretary']
 
-export default async function DutyStrip({ staffId, role }: { staffId: string; role?: string }) {
+// bare — без собствена рамка: ред в „Днес накратко“ на админа
+export default async function DutyStrip({ staffId, role, bare = false }: { staffId: string; role?: string; bare?: boolean }) {
   const supabase = await createClient()
   const today = sofiaToday()
   const dow = new Date(today + 'T00:00').getDay()
@@ -31,7 +32,7 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
   const label = weekend ? 'Следващата седмица дежурни' : 'Тази седмица дежурни'
   // без дежурни — лентата не изчезва, а казва това (управата и деловодството — с път към графика)
   if (!data || data.length === 0) return (
-    <div className="rounded-2xl border border-slate-200/70 bg-white shadow-sm px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className={`${bare ? '' : 'rounded-2xl border border-slate-200/70 bg-white shadow-sm '}px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1`}>
       <ShieldCheck size={15} className="text-slate-400" />
       <span className="text-sm text-slate-500">{weekend ? 'Следващата седмица' : 'Тази седмица'} няма определени дежурни.</span>
       {allLink}
@@ -72,7 +73,7 @@ export default async function DutyStrip({ staffId, role }: { staffId: string; ro
   const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
 
   return (
-    <div className={`rounded-2xl border px-5 py-3 ${mineRow ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/70 bg-white shadow-sm'}`}>
+    <div className={bare ? `px-5 py-3 ${mineRow ? 'bg-sky-50/70' : ''}` : `rounded-2xl border px-5 py-3 ${mineRow ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/70 bg-white shadow-sm'}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <ShieldCheck size={15} className={mineRow ? 'text-sky-600' : 'text-slate-400'} />
         {mineRow ? (() => {
