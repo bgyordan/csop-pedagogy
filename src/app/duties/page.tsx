@@ -14,8 +14,9 @@ export default async function DutyPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
-  const { data: profile } = await supabase.from('staff_profiles').select('role').eq('user_id', user.id).single()
-  if (!['admin', 'zdud', 'director', 'secretary'].includes(profile?.role || '')) redirect('/dashboard')
+  const { data: profile } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
+  if (!profile) redirect('/dashboard')
+  // графикът се вижда от всички (само преглед); редактират ръководството и деловодството
   const canManage = ['admin', 'zdud', 'director', 'secretary'].includes(profile?.role || '')
 
   const { data: currentYear } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
@@ -84,12 +85,12 @@ export default async function DutyPage() {
           <p className="text-slate-500 text-sm mt-0.5">{currentYear?.name} · {weeks.length} учебни седмици</p>
         </div>
       </div>
-      {needSql && (
+      {needSql && canManage && (
         <div className="mb-4 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">
           Пуснете SQL файла 2026-10-12_duty_pool.sql — дотогава „В графика“ не се запазва.
         </div>
       )}
-      <DutyRosterClient staff={staff} duties={duties || []} weeks={weeks} canManage={canManage} academicYearId={yearId} yearName={currentYear?.name} />
+      <DutyRosterClient staff={staff} duties={duties || []} weeks={weeks} canManage={canManage} meId={profile.id} academicYearId={yearId} yearName={currentYear?.name} />
     </div>
   )
 }

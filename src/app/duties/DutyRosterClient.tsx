@@ -17,8 +17,8 @@ interface Duty { id: string; staff_id: string; start_date: string; end_date: str
 const MONTHS = ['Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември']
 const short = (n: string) => { const p = n.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1]}` : n }
 
-export default function DutyRosterClient({ staff, duties: initial, weeks, canManage, academicYearId, yearName }: {
-  staff: DutyStaff[]; duties: Duty[]; weeks: DutyWeek[]; canManage: boolean; academicYearId: string; yearName?: string
+export default function DutyRosterClient({ staff, duties: initial, weeks, canManage, meId, academicYearId, yearName }: {
+  staff: DutyStaff[]; duties: Duty[]; weeks: DutyWeek[]; canManage: boolean; meId?: string; academicYearId: string; yearName?: string
 }) {
   const supabase = createClient()
   const { toast } = useToast()
@@ -27,7 +27,7 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
   const [picker, setPicker] = useState<string | null>(null)       // седмица с отворен избор
   const [pickQ, setPickQ] = useState('')
   const [pickAll, setPickAll] = useState(false)
-  const [sel, setSel] = useState<string | null>(null)             // избран колега → оцветени седмиците му
+  const [sel, setSel] = useState<string | null>(canManage ? null : meId || null)   // избран колега → оцветени седмиците му (колегата — веднага своите)
   const [q, setQ] = useState('')
   const [manage, setManage] = useState(false)
   const [showPast, setShowPast] = useState(false)
@@ -255,7 +255,7 @@ export default function DutyRosterClient({ staff, duties: initial, weeks, canMan
                     {list.map(d => absencesIn(byId[d.staff_id], w).map((a, i) => (
                       <div key={d.id + i} className={`mt-1 ml-0 sm:ml-36 text-[11px] ${a.by.length ? 'text-slate-500' : 'text-amber-700'}`}>
                         {short(byId[d.staff_id]?.name || '')} отсъства {a.from === a.to ? dm(a.from) : `${dm(a.from)}–${dm(a.to)}`}
-                        {a.by.length ? <> · дежурството поема <span className="text-slate-700">{a.by.map(short).join(', ')}</span></> : ' · няма заместник — размени или добави друг'}
+                        {a.by.length ? <> · дежурството поема <span className="text-slate-700">{a.by.map(short).join(', ')}</span></> : canManage ? ' · няма заместник — размени или добави друг' : ' · няма заместник'}
                       </div>
                     )))}
 
