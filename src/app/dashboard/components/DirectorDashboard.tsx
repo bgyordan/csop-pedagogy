@@ -46,7 +46,10 @@ export default async function DirectorDashboard({ profile, currentYearId }: any)
 
   return (
     <div className="space-y-4">
-       {/* Ключови числа */}
+      {/* Първо оперативното (днес · ИУП · ЕПЛР · разписания), после числата — като при ЗДАСД */}
+      <OpsPanel currentYearId={currentYearId} />
+
+      {/* Ключови числа */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {stats.map(s => (
           <Link key={s.label} href={s.href}
@@ -63,8 +66,6 @@ export default async function DirectorDashboard({ profile, currentYearId }: any)
       </div>
 
       <OnlineNow />
-      {/* Оперативно: днес · реализация на ИУП · ЕПЛР */}
-      <OpsPanel currentYearId={currentYearId} />
 
       {/* Изтичащи документи */}
       <ExpiringDocsCard />

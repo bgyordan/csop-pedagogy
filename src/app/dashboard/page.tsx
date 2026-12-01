@@ -169,10 +169,12 @@ export default async function DashboardPage() {
       {profile.role === 'support' && !viewing && <InstallCard />}
 
       {/* Дежурни — при управата и деловодството най-горе (иначе остава под големия панел и се пропуска) */}
-      {!viewing && dutyTop && show('duty') && <DutyStrip staffId={profile.id} role={profile.role} />}
+      {/* при админа — първият ред на „Днес накратко“ (в AdminDashboard) */}
+      {!viewing && dutyTop && !isAdmin && show('duty') && <DutyStrip staffId={profile.id} role={profile.role} />}
 
       {/* Управата: първо това, което чака решение („Изисква внимание“, днес, ИУП), после лентите */}
-      {isAdmin && <AdminDashboard profile={profile} currentYearId={currentYear.id} />}
+      {isAdmin && <AdminDashboard profile={profile} currentYearId={currentYear.id}
+        dutyRow={!viewing && show('duty') ? <DutyStrip staffId={profile.id} role={profile.role} bare /> : null} />}
 
       {/* Картите на таблото — в реда, избран от човека в „Подреди таблото“ (стрелки ↑↓).
           Кратките ленти са по две на ред, широките (неучебен ден, ИФО, календар) — на цял ред.

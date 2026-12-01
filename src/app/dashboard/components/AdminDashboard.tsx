@@ -1,7 +1,6 @@
 import { MERGED_ATTACHMENT_TYPES } from '@/lib/student-doc-scans'
 import { createClient } from '@/lib/supabase/server'
 import OnlineNow from './OnlineNow'
-import { iupPeriod } from '@/lib/iup-period'
 import { upcomingTasks } from '@/lib/upcoming-tasks'
 import { NewsCard } from './ClassTeacherSide'
 import OpsPanel from './OpsPanel'
@@ -11,16 +10,13 @@ import ExpiringDocsCard from './ExpiringDocsCard'
 import { Users, BookOpen, Calendar, Bell, ArrowRight, GraduationCap, Home, Wifi, Coffee, ShieldX, ShieldAlert, ClipboardList, Clock, AlertTriangle, UserSearch, CheckCircle2 } from 'lucide-react'
 import { formatDate, getDaysUntil, getMonthName } from '@/lib/utils'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
-export default async function AdminDashboard({ profile, currentYearId }: any) {
+export default async function AdminDashboard({ profile, currentYearId, dutyRow = null }: any) {
   const supabase = await createClient()
   const now = new Date()
   const currentDay = now.getDate()
   const currentMonth = now.getMonth() + 1
   const currentYearNum = now.getFullYear()
   const todayStr = now.toISOString().split('T')[0]
-  // ИУП период — едно правило (lib/iup-period)
-  const iup = iupPeriod()
-  const isActivePeriod = iup.open
   const nextMonth = currentMonth === 12 ? 1 : currentMonth + 1
   const { data: currentYear } = await supabase
     .from('academic_years').select('name').eq('id', currentYearId).single()
@@ -101,9 +97,7 @@ export default async function AdminDashboard({ profile, currentYearId }: any) {
       badge: `${incompleteCount} ${incompleteCount === 1 ? 'ученик' : 'ученика'}`,
     })
   }
-  if (isActivePeriod) {
-    alerts.push({ type: 'warning', icon: <ClipboardList size={16} />, text: `Въвеждане на реализация на ИУП — ${iup.label}`, href: '/absences', badge: `до ${iup.window.split('– ')[1]}` })
-  }
+  // ИУП не е тук — картата „Реализация на ИУП“ в „Оперативно“ го показва (и го отличава, докато въвеждането е отворено)
   // сроковете от „График срокове“: просрочени и наближаващи (според „напомни N дни преди“)
   ;(deadlines || []).forEach(d => {
     if (d.state === 'upcoming') return
@@ -112,79 +106,82 @@ export default async function AdminDashboard({ profile, currentYearId }: any) {
       badge: d.days < 0 ? `просрочено ${-d.days} дни` : d.days === 0 ? 'Днес' : `след ${d.days} дни`,
     })
   })
-  // Автоматична подредба на горния ред: празните карти не заемат място (иначе се разтягат до
-  // височината на най-дългата съседна) — свиват се в една тънка лента; пълните делят реда поравно.
+  // ── Подредба на таблото на управата (отгоре надолу — от спешното към справочното) ──
+  //  1. „Днес накратко“ — ЕДНА карта с тънки редове: дежурни + каквото изисква внимание (до 3, останалите — „още N“).
+  //     Без отделни ленти една под друга и без голяма празна карта за 1–2 реда.
+  //  2. Оперативно — днес отсъстват / ИУП / ЕПЛР / разписания (тук е и ИУП — затова не и в „внимание“).
+  //  3. За сведение — съобщения и споделено от колеги (без съобщения „Споделено“ е на целия ред).
+  //  4. Числа, на линия, изтичащи документи.
   const anns = (announcements || []) as any[]
-  const hasAlerts = alerts.length > 0
   const hasNews = anns.length > 0
-  const bigCards = 1 + (hasAlerts ? 1 : 0) + (hasNews ? 1 : 0)   // „Споделено“ е винаги карта
-  const rowCols = bigCards === 3 ? 'lg:grid-cols-3' : bigCards === 2 ? 'md:grid-cols-2' : ''
+  const SHOW = 3
+  const dotOf = (t: string) => <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${t === 'error' ? 'bg-rose-400' : t === 'warning' ? 'bg-amber-400' : 'bg-sky-400'}`} />
+  const alertRow = (a: typeof alerts[number], i: number) => {
+    const badge = a.badge && <span className={`shrink-0 text-[12px] tabular-nums ${a.type === 'error' ? 'text-rose-600' : a.type === 'warning' ? 'text-amber-700' : 'text-slate-500'}`}>{a.badge}</span>
+    // с деца → разгъва се на място (имената водят към досието), без да отваря целия списък
+    if (a.people?.length) return (
+      <details key={i} className="group">
+        <summary className="flex items-center gap-2.5 px-5 py-2.5 hover:bg-slate-50 transition-colors cursor-pointer list-none">
+          {dotOf(a.type)}
+          <span className="text-sm text-slate-700 flex-1 min-w-0 truncate">{a.text}</span>
+          {badge}
+          <ArrowRight size={13} className="shrink-0 text-slate-300 group-open:rotate-90 transition-transform" />
+        </summary>
+        <div className="flex flex-wrap gap-1 px-5 pb-2.5 pl-9">
+          {a.people.map(p => (
+            <Link key={p.id} href={`/students/${p.id}`} className="px-1.5 py-0.5 rounded-md bg-slate-50 text-[11.5px] text-slate-600 hover:text-[#0f2240]">{p.name}</Link>
+          ))}
+        </div>
+      </details>
+    )
+    return (
+      <Link key={i} href={a.href} className="flex items-center gap-2.5 px-5 py-2.5 hover:bg-slate-50 transition-colors group">
+        {dotOf(a.type)}
+        <span className="text-sm text-slate-700 flex-1 min-w-0 truncate" title={a.text}>{a.text}</span>
+        {badge}
+        <ArrowRight size={13} className="shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" />
+      </Link>
+    )
+  }
   return (
     <div className="animate-in fade-in duration-500 space-y-4">
-      {/* ── Тънка лента за празните: „нищо за внимание“ / „няма съобщения“ ── */}
-      {(!hasAlerts || !hasNews) && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-4 py-2 text-[12.5px] text-slate-500">
-          {!hasAlerts && (
-            <span className="inline-flex items-center gap-1.5"><CheckCircle2 size={14} className="text-emerald-500" /> Нищо не изисква внимание</span>
-          )}
-          {!hasNews && (
-            <span className="inline-flex items-center gap-1.5">
-              <Bell size={13} className="text-slate-400" /> Няма активни съобщения
-              <Link href="/admin/announcements" className="text-[11px] text-slate-400 hover:text-[#0f2240] ml-1">управление →</Link>
-            </span>
-          )}
-        </div>
-      )}
-      {/* ── ИЗИСКВА ВНИМАНИЕ (ако има) · СЪОБЩЕНИЯ (ако има) · СПОДЕЛЕНО — поравно в един ред ── */}
-      <div className={`grid grid-cols-1 gap-4 ${rowCols}`}>
-      {hasAlerts && (
-      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm overflow-hidden flex flex-col">
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-100">
-          <AlertTriangle size={14} className="text-slate-400" />
-          <h2 className="dash-title">Изисква внимание</h2>
-          <span className="ml-auto text-[11px] text-slate-400 tabular-nums">{alerts.length}</span>
-        </div>
-        {(
-          <div className="divide-y divide-slate-50 dash-scroll">
-            {alerts.map((a, i) => {
-              // цветна точка вместо голяма икона: червена — просрочено/изтекло, жълта — скоро, синя — за сведение
-              const dot = <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${a.type === 'error' ? 'bg-rose-400' : a.type === 'warning' ? 'bg-amber-400' : 'bg-sky-400'}`} />
-              const badge = a.badge && <span className={`shrink-0 text-[11px] tabular-nums ${a.type === 'error' ? 'text-rose-600' : a.type === 'warning' ? 'text-amber-700' : 'text-slate-500'}`}>{a.badge}</span>
-              // с деца → разгъва се на място (имената водят към досието), без да отваря целия списък
-              if (a.people?.length) return (
-                <details key={i} className="group">
-                  <summary className="flex items-center gap-2.5 px-4 py-2 hover:bg-slate-50 transition-colors cursor-pointer list-none">
-                    {dot}
-                    <span className="text-[13px] text-slate-700 flex-1 min-w-0 truncate">{a.text}</span>
-                    {badge}
-                    <ArrowRight size={13} className="shrink-0 text-slate-300 group-open:rotate-90 transition-transform" />
-                  </summary>
-                  <div className="flex flex-wrap gap-1 px-4 pb-2.5 pl-8">
-                    {a.people.map(p => (
-                      <Link key={p.id} href={`/students/${p.id}`} className="px-1.5 py-0.5 rounded-md bg-slate-50 text-[11.5px] text-slate-600 hover:text-[#0f2240]">{p.name}</Link>
-                    ))}
-                  </div>
-                </details>
-              )
-              return (
-                <Link key={i} href={a.href} className="flex items-center gap-2.5 px-4 py-2 hover:bg-slate-50 transition-colors group">
-                  {dot}
-                  <span className="text-[13px] text-slate-700 flex-1 min-w-0 truncate" title={a.text}>{a.text}</span>
-                  {badge}
-                  <ArrowRight size={13} className="shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" />
-                </Link>
-              )
-            })}
+      {/* ── 1. ДНЕС НАКРАТКО ── */}
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm overflow-hidden divide-y divide-slate-100 empty:hidden">
+        {dutyRow}
+        {alerts.slice(0, SHOW).map(alertRow)}
+        {alerts.length > SHOW && (
+          <details className="group/more">
+            <summary className="flex items-center gap-2 px-5 py-2 text-[12.5px] text-slate-500 hover:text-[#0f2240] cursor-pointer list-none">
+              <AlertTriangle size={13} className="text-slate-400" />
+              още {alerts.length - SHOW} за внимание
+              <ArrowRight size={12} className="group-open/more:rotate-90 transition-transform" />
+            </summary>
+            <div className="divide-y divide-slate-100 border-t border-slate-100">{alerts.slice(SHOW).map((a, i) => alertRow(a, i + SHOW))}</div>
+          </details>
+        )}
+        {!alerts.length && (
+          <div className="flex items-center gap-1.5 px-5 py-2 text-[12.5px] text-slate-500">
+            <CheckCircle2 size={14} className="text-emerald-500" /> Нищо не изисква внимание
+            {!hasNews && <Link href="/admin/announcements" className="ml-auto text-slate-400 hover:text-[#0f2240]">Няма активни съобщения · управление →</Link>}
+          </div>
+        )}
+        {!!alerts.length && !hasNews && (
+          <div className="flex px-5 py-1.5 text-[12px]">
+            <Link href="/admin/announcements" className="ml-auto text-slate-400 hover:text-[#0f2240]">Няма активни съобщения · управление →</Link>
           </div>
         )}
       </div>
-      )}
-      {hasNews && <NewsCard announcements={anns} newsHref="/admin/announcements" />}
-      {/* сама на реда → 3 колони × 2 реда; до други карти → една колона */}
-      {bigCards === 1 ? <SharedFiles bare cols={3} limit={6} /> : <SharedFiles bare />}
-      </div>
-      {/* ── ОПЕРАТИВНО: днес · реализация на ИУП · ЕПЛР ── */}
+
+      {/* ── 2. ОПЕРАТИВНО: днес отсъстват · ИУП · ЕПЛР · разписания ── */}
       <OpsPanel currentYearId={currentYearId} />
+
+      {/* ── 3. ЗА СВЕДЕНИЕ: съобщения · споделено от колеги ── */}
+      {hasNews ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <NewsCard announcements={anns} newsHref="/admin/announcements" />
+          <SharedFiles bare />
+        </div>
+      ) : <SharedFiles bare cols={3} limit={6} />}
       {/* ── КЛЮЧОВИ ЧИСЛА ── */}
       <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
         <Link href="/students" className="bg-white p-4 rounded-2xl border border-slate-200/70 shadow-sm hover:border-slate-300 transition-all group col-span-2 md:col-span-1">
