@@ -265,6 +265,10 @@ table { font-variant-numeric: tabular-nums; }
   html[data-theme="dark"] * { scrollbar-color: rgb(150 180 225 / 0.22) transparent; }
   html[data-theme="dark"] *::-webkit-scrollbar-thumb { background-color: rgb(150 180 225 / 0.2); }
 
+  /* активният ред в менюто (бяла лента в светлата тема) — по-светла лента върху тъмното меню */
+  :where(html[data-theme="dark"]) .sb-active.bg-white { background-color: rgb(150 180 225 / 0.14); color: #f1f5f9; }
+  /* линията на отворената група в менюто */
+  :where(html[data-theme="dark"]) .bg-\[rgba\(15\2c 34\2c 64\2c 0\.14\)\] { background-color: rgb(150 180 225 / 0.18); }
   /* сенките — по-меки, иначе картите изглеждат като дупки */
   html[data-theme="dark"] :is(.shadow-sm, .shadow, .shadow-md) { --tw-shadow-color: rgb(0 0 0 / 0.35); --tw-shadow: var(--tw-shadow-colored); }
 
