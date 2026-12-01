@@ -444,13 +444,16 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   }
   // Общ вид на пункт: активният е с лек тъмносин фон и черта отляво; посочване — само лек фон
   // Деловоден шрифт (тесен, без удебеляване), главни букви; при посочване се изчертава овал
-  const itemCls = (active: boolean, size: 'main' | 'sub' = 'main') => cn(
-    'sb-font flex items-center gap-2.5 rounded-full border transition-colors uppercase',
-    size === 'main' ? 'px-3 py-[7px] text-[12.5px] tracking-[0.05em]' : 'px-3 py-1.5 text-[11.5px] tracking-[0.05em]',
-    isMini && size === 'main' && 'justify-center px-0',
+  // Редовете са ленти от край до край; активният е бяла лента — веднага се вижда къде си.
+  // main — горно ниво · sub — в група (с отстъп до линията) · fav — любими (без отстъп, по-ситно)
+  const itemCls = (active: boolean, size: 'main' | 'sub' | 'fav' = 'main') => cn(
+    'sb-font flex items-center gap-2.5 transition-colors uppercase tracking-[0.05em]',
+    isMini
+      ? 'justify-center px-0 py-2 rounded-xl border text-[12.5px]'
+      : size === 'main' ? 'px-5 py-2 text-[12.5px]' : size === 'sub' ? 'pl-11 pr-5 py-1.5 text-[11.5px]' : 'px-5 py-1.5 text-[11.5px]',
     active
-      ? 'sb-active bg-[rgba(15,34,64,0.08)] border-[rgba(15,34,64,0.28)] text-[#0f2240]'
-      : 'border-transparent text-[#1f3d63] hover:border-[rgba(15,34,64,0.38)] hover:text-[#0f2240]'
+      ? cn('sb-active bg-white text-[#0f2240]', isMini ? 'border-[rgba(15,34,64,0.28)]' : 'shadow-[0_1px_2px_rgba(15,34,64,0.08)]')
+      : cn('text-[#1f3d63] hover:text-[#0f2240]', isMini ? 'border-transparent hover:bg-[rgba(15,34,64,0.06)]' : 'hover:bg-[rgba(15,34,64,0.05)]')
   )
   const iconCls = (active: boolean) => cn('sb-ico flex-shrink-0', active ? 'text-[#0f2240]' : 'text-[#6b8db0]')
 
@@ -474,7 +477,8 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           {!isMini && <ChevronDown size={14} className="text-[#6b8db0] transition-transform" style={{ transform: open ? 'rotate(180deg)' : 'none' }} />}
         </button>
         {open && (
-          <div className="ml-[19px] pl-2 my-0.5 border-l border-[rgba(15,34,64,0.14)] space-y-0.5">
+          <div className="relative my-0.5 space-y-0.5">
+            <div className="absolute left-[28px] top-1 bottom-1 w-px bg-[rgba(15,34,64,0.14)] pointer-events-none" />
             {kids.map(kid => {
               const active = pathname === kid.href || pathname.startsWith(kid.href + '/')
               return (
@@ -537,7 +541,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     )
   }
   const iconBtn = 'flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors'
-  const divider = <div className="my-3 mx-2.5 border-t border-[rgba(15,34,64,0.10)]" />
+  const divider = <div className="my-3 mx-5 border-t border-[rgba(15,34,64,0.10)]" />
   // Менюто на профила — едно и също отляво (отваря се нагоре) и в горната лента (отваря се надолу)
   const closeMenus = () => { setUserMenuOpen(false); setTopUserOpen(false); setMobileOpen(false) }
   const userMenuBody = (<>
@@ -569,7 +573,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   </>)
   const sidebarContent = (
     <aside className={cn('eis-sidebar h-full flex flex-col transition-[width] duration-200', isMini ? 'w-16' : 'w-56')} style={{ backgroundColor: SIDEBAR_BG }}>
-      <div className={cn('flex items-center gap-2.5 py-4', isMini ? 'px-3 justify-center' : 'px-4')} style={{ borderBottom: '1px solid var(--sb-line)' }}>
+      <div className={cn('flex items-center gap-2.5 py-4', isMini ? 'px-3 flex-col' : 'px-4')} style={{ borderBottom: '1px solid var(--sb-line)' }}>
         <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="flex-shrink-0">
           <img src="/csop-varna-logo.jpg" alt="ЦСОП Варна" className="w-8 h-8 rounded-lg object-cover" />
         </Link>
@@ -579,6 +583,11 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
             <div className="text-[11px] leading-tight" style={{ color: 'var(--sb-muted2)' }}>{isSecretary ? 'Деловодство' : 'ЕПЛР'}</div>
           </div>
         )}
+        {/* Свий / разгъни — кръгъл бутон до логото (само на компютър) */}
+        <button type="button" onClick={toggleMini} title={isMini ? 'Разгъни менюто' : 'Свий менюто до иконки'} aria-label={isMini ? 'Разгъни менюто' : 'Свий менюто'}
+          className="hidden md:flex flex-shrink-0 w-8 h-8 items-center justify-center rounded-full border border-[rgba(15,34,64,0.18)] bg-white/80 text-[#4a7fa8] hover:border-[rgba(15,34,64,0.40)] hover:text-[#0f2240] transition-colors">
+          <ChevronDown size={15} className={isMini ? '-rotate-90' : 'rotate-90'} />
+        </button>
       </div>
       {/* Бързо търсене */}
       <div className={cn('pt-3 flex items-center gap-1.5', isMini ? 'px-2 flex-col' : 'px-2.5')}>
@@ -592,16 +601,16 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         {/* камбанката е в горната лента на телефона; тук — само на компютър */}
         <div className="hidden md:block"><NotificationBell mini={isMini} /></div>
       </div>
-      <nav className={cn('flex-1 py-3 overflow-y-auto', isMini ? 'px-2' : 'px-2.5')}>
+      <nav className={cn('flex-1 py-3 overflow-y-auto', isMini ? 'px-2' : 'px-0')}>
         {/* Любими — добавят се със звездичката в търсенето */}
         {favorites.length > 0 && (<>
           <div className="space-y-0.5">
-            {!isMini && <div className="sb-font uppercase px-3 pb-1 text-[10.5px] tracking-[0.08em] text-[#6b8db0] flex items-center gap-1.5"><Star size={11} className="text-amber-500" fill="currentColor" /> Любими</div>}
+            {!isMini && <div className="sb-font uppercase px-5 pb-1 text-[10.5px] tracking-[0.08em] text-[#6b8db0] flex items-center gap-1.5"><Star size={11} className="text-amber-500" fill="currentColor" /> Любими</div>}
             {favorites.map(f => {
               const active = pathname === f.href
               return (
                 <div key={f.href} className="relative group/row">
-                  <Link href={f.href} onClick={() => setMobileOpen(false)} title={isMini ? f.label : undefined} className={cn(itemCls(active, isMini ? 'main' : 'sub'), !isMini && 'pr-9')}>
+                  <Link href={f.href} onClick={() => setMobileOpen(false)} title={isMini ? f.label : undefined} className={cn(itemCls(active, isMini ? 'main' : 'fav'), !isMini && 'pr-9')}>
                     {/* иконата на самата страница, ако я има в менюто; иначе — звездичка */}
                     <span className={iconCls(active)}>{iconByHref.has(f.href) ? smallIcon(iconByHref.get(f.href)) : <Star size={14} />}</span>
                     {!isMini && <span className="flex-1 truncate">{f.label}</span>}
@@ -630,17 +639,6 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           <div className="space-y-0.5">{settingsItems.map(item => <NavLink key={item.href} item={item} />)}</div>
         </>)}
       </nav>
-      {/* Свий / разгъни (само на компютър) */}
-      {/* до него вдясно — темата и менюто горе (за да остане място за името долу) */}
-      <div className={cn('hidden md:flex items-center gap-0.5 mx-2.5 mb-1', isMini && 'flex-col')}>
-        <button type="button" onClick={toggleMini} title={isMini ? 'Разгъни менюто' : 'Свий менюто до иконки'}
-          className={cn('sb-font uppercase tracking-[0.05em] flex-1 min-w-0 flex items-center gap-2 px-3 py-1.5 rounded-full border border-transparent text-[11px] text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors', isMini && 'w-full justify-center px-0')}>
-          <ChevronDown size={14} className={isMini ? '-rotate-90' : 'rotate-90'} />
-          {!isMini && 'Свий менюто'}
-        </button>
-        <ThemeToggle size={16} className={cn(iconBtn, '!w-8 !h-8')} />
-        <NavModeToggle to="top" size={16} className={cn(iconBtn, '!w-8 !h-8')} />
-      </div>
       <div className="relative px-3 py-2.5" style={{ borderTop: '1px solid var(--sb-line)' }}>
         {/* Меню на профила — отваря се нагоре при клик */}
         {userMenuOpen && (
@@ -651,6 +649,16 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
             </div>
           </>
         )}
+        {/* иконки: календар · тема · менюто горе */}
+        <div className={cn('flex items-center gap-0.5 mb-1.5', isMini && 'flex-col')}>
+          <Link href="/calendar" onClick={() => setMobileOpen(false)} title="Календар" aria-label="Календар"
+            className={cn(iconBtn, '!w-8 !h-8', pathname.startsWith('/calendar') && 'bg-white border-[rgba(15,34,64,0.28)] text-[#0f2240]')}>
+            <CalendarDays size={16} />
+          </Link>
+          <ThemeToggle size={16} className={cn(iconBtn, '!w-8 !h-8')} />
+          <NavModeToggle to="top" size={16} className={cn(iconBtn, '!w-8 !h-8', 'hidden md:flex')} />
+        </div>
+        {/* профил (отваря менюто) · изход — винаги на видно място */}
         <div className={cn('flex items-center gap-1', isMini && 'flex-col-reverse')}>
         <button type="button" onClick={() => setUserMenuOpen(o => !o)}
           className={cn('flex-1 min-w-0 flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition-colors hover:bg-[rgba(15,34,64,0.05)]', isMini && 'w-full justify-center')}
@@ -662,16 +670,10 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           {!isMini && <span className="flex-1 min-w-0 text-left text-xs font-medium truncate" style={{ color: TEXT_PRIMARY }}>{userName}</span>}
           {!isMini && <ChevronDown size={13} style={{ color: TEXT_MUTED, transform: userMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />}
         </button>
-        {/* Календар — иконка до профила, за да не е още един ред в менюто */}
-        <Link href="/calendar" onClick={() => setMobileOpen(false)} title="Календар" aria-label="Календар"
-          className={cn('flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border transition-colors',
-            pathname.startsWith('/calendar')
-              ? 'bg-[rgba(15,34,64,0.08)] border-[rgba(15,34,64,0.28)] text-[#0f2240]'
-              : 'border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240]')}>
-          <CalendarDays size={17} />
-        </Link>
-        {/* Светла / тъмна тема — едно бутонче, до календара */}
-        {/* на телефон темата е в горната лента; на компютър — до „Свий менюто“ */}
+        <button type="button" onClick={handleLogout} title="Изход" aria-label="Изход"
+          className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 transition-colors">
+          <LogOut size={16} />
+        </button>
         </div>
       </div>
     </aside>
