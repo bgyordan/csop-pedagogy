@@ -18,9 +18,10 @@ import { isOpenEnd } from '@/lib/open-end'
 
 import { reasonFromKt, KT_ARTICLES, fmt, orderRef, MONTHS_BG, firstOwner, mapToRows, rowsToMap, shortName, uniqueSubs, OverNormPick, PersonCombo, DateField, EndDateField, REASON_BADGE, schoolMonths, MorePeriods, type Staff, type AssignRow } from './sub-helpers'
 
-export default function SubstitutionsClient({ rows: initial, staff, years = [], yearId = 'all', schoolYearStart = null }: {
+export default function SubstitutionsClient({ rows: initial, staff, years = [], yearId = 'all', schoolYearStart = null, initialTodo }: {
   rows: SubRow[]; staff: Staff[]
   years?: { id: string; name: string }[]; yearId?: string; schoolYearStart?: number | null
+  initialTodo?: 'nosub' | 'noorder'
 }) {
   const SCHOOL_MONTHS_FILTER = useMemo(() => schoolMonths(schoolYearStart), [schoolYearStart])
   const supabase = createClient()
@@ -84,11 +85,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // въвежда се, за да се вижда в „Днес отсъстват“; в таблицата по подразбиране е скрит
   const [showAbsentOnly, setShowAbsentOnly] = useState(false)
   // „за довършване“: бърз филтър на записите без заместник / без заповед
-  const [todo, setTodo] = useState<null | 'nosub' | 'noorder'>(null)
+  const [todo, setTodo] = useState<null | 'nosub' | 'noorder'>(initialTodo ?? null)
   // вид: болничен / отпуск / друго
   const [kind, setKind] = useState('')
   // Табове: „Всички“ (по подразбиране) · „За действие“ (без заместник / без заповед / без часове) · „Текущи и предстоящи“ · „Архив“
-  const [tab, setTab] = useState<'all' | 'todo' | 'active' | 'archive'>('all')
+  const [tab, setTab] = useState<'all' | 'todo' | 'active' | 'archive'>(initialTodo ? 'todo' : 'all')
   // Подредба с клик върху заглавието на колоната (като в регистъра „Заповеди“): <колона>_asc / _desc,
   // по подразбиране — по № на заповедта, най-новите първо (с деловодната година)
   const [sort, setSort] = useState('order_desc')
