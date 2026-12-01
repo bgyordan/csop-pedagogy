@@ -15,6 +15,8 @@ import NavProgress from './NavProgress'
 import NotificationBell from './NotificationBell'
 import InstallApp from './InstallApp'
 import ThemeToggle from './ThemeToggle'
+import NavModeToggle from './NavModeToggle'
+import TopNav, { type TopEntry } from './TopNav'
 import { useFavorites, rememberVisit, type NavEntry } from './nav-memory'
 import { cn } from '@/lib/utils'
 const SIDEBAR_BG = 'var(--sb-bg)'
@@ -277,6 +279,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Групите са свити за всички (акордеон): отворена е само тази на текущата страница, а на таблото — групата по подразбиране
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [topUserOpen, setTopUserOpen] = useState(false)   // профилът в горната лента (менюто горе)
   // Бързо търсене (Ctrl+K / ⌘K, или „/“ извън поле за писане)
   const [paletteOpen, setPaletteOpen] = useState(false)
   useEffect(() => {
@@ -496,13 +499,26 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   const settingsItems = visibleItems.filter(item => item.section === 'settings')
   const settingsActive = settingsItems.some(i => pathname === i.href || pathname.startsWith(i.href + '/'))
   const isActive = (h: string) => pathname === h || pathname.startsWith(h + '/')
+  // Менюто горе: същите групи; логото води към Начало, „Моят профил“ е в профила вдясно
+  const toTop = (i: NavItem): TopEntry => ({
+    key: i.href, label: i.label, icon: i.icon,
+    ...(i.children ? { children: i.children.map(k => ({ href: k.href, label: k.label, icon: smallIcon(k.icon) })) } : { href: i.href }),
+  })
+  const topEntries: TopEntry[] = [
+    ...(favorites.length ? [{ key: '#fav', label: 'Любими', icon: <Star size={16} className="text-amber-500" fill="currentColor" />,
+      children: favorites.map(f => ({ href: f.href, label: f.label, icon: iconByHref.has(f.href) ? smallIcon(iconByHref.get(f.href)) : <Star size={14} /> })) }] : []),
+    ...mainItems.filter(i => i.href !== '/dashboard' && i.href !== '/profile').map(toTop),
+    ...(deloGroup ? [toTop(deloGroup)]
+      : deloItems.length ? [{ key: '#delo', label: 'Деловодство', icon: <Inbox size={16} />, children: deloItems.map(i => ({ href: i.href, label: i.label, icon: smallIcon(i.icon) })) }] : []),
+    ...(settingsItems.length ? [{ key: '#other', label: 'Други', icon: <ListChecks size={16} />, children: settingsItems.map(i => ({ href: i.href, label: i.label, icon: smallIcon(i.icon) })) }] : []),
+  ]
   // При смяна на страницата — отвори групата/секцията, в която е тя (останалите се свиват)
   useEffect(() => {
     const grp = [...mainItems, ...(deloGroup ? [deloGroup] : [])].find(i => i.children?.some(k => isActive(k.href)))
     if (grp) setOpenKey(grp.href)
     else if (deloItems.some(i => isActive(i.href)) || settingsActive) setOpenKey(null)
     else setOpenKey(k => k ?? (mainItems.find(i => i.defaultOpen && i.children)?.href ?? null))
-    setUserMenuOpen(false)
+    setUserMenuOpen(false); setTopUserOpen(false)
   }, [pathname])
   function NavLink({ item }: { item: NavItem }) {
     const also = item.also || []
@@ -517,7 +533,37 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       </div>
     )
   }
+  const iconBtn = 'flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors'
   const divider = <div className="my-3 mx-2.5 border-t border-[rgba(15,34,64,0.10)]" />
+  // Менюто на профила — едно и също отляво (отваря се нагоре) и в горната лента (отваря се надолу)
+  const closeMenus = () => { setUserMenuOpen(false); setTopUserOpen(false); setMobileOpen(false) }
+  const userMenuBody = (<>
+    <div className="px-3 py-2 border-b border-slate-100 mb-1">
+      <div className="text-xs font-semibold truncate" style={{ color: TEXT_PRIMARY }}>{userName}</div>
+      <div className="text-[11px] truncate" style={{ color: TEXT_MUTED }}>
+        {userPosition || ROLE_LABELS[userRole]}
+        {isCoordinator && <span style={{ color: '#2563a8' }}> · Координатор</span>}
+      </div>
+    </div>
+    <Link href="/profile" onClick={closeMenus}
+      className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
+      <IdCard size={14} /> Моят профил
+    </Link>
+    <Link href="/my-files" onClick={closeMenus}
+      className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
+      <FolderOpen size={14} /> Моите документи
+    </Link>
+    <Link href="/profile?tab=security" onClick={closeMenus}
+      className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
+      <Settings size={14} /> Вход и парола
+    </Link>
+    <InstallApp onDone={() => { setUserMenuOpen(false); setTopUserOpen(false) }}
+      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }} />
+    <button onClick={handleLogout}
+      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-rose-50 hover:text-rose-700" style={{ color: TEXT_SECONDARY }}>
+      <LogOut size={14} /> Изход
+    </button>
+  </>)
   const sidebarContent = (
     <aside className={cn('eis-sidebar h-full flex flex-col transition-[width] duration-200', isMini ? 'w-16' : 'w-56')} style={{ backgroundColor: SIDEBAR_BG }}>
       <div className={cn('flex items-center gap-2.5 py-4', isMini ? 'px-3 justify-center' : 'px-4')} style={{ borderBottom: '1px solid var(--sb-line)' }}>
@@ -582,42 +628,23 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         </>)}
       </nav>
       {/* Свий / разгъни (само на компютър) */}
-      <button type="button" onClick={toggleMini} title={isMini ? 'Разгъни менюто' : 'Свий менюто до иконки'}
-        className={cn('sb-font uppercase tracking-[0.05em] hidden md:flex items-center gap-2 mx-2.5 mb-1 px-3 py-1.5 rounded-full border border-transparent text-[11px] text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors', isMini && 'justify-center px-0')}>
-        <ChevronDown size={14} className={isMini ? '-rotate-90' : 'rotate-90'} />
-        {!isMini && 'Свий менюто'}
-      </button>
+      {/* до него вдясно — темата и менюто горе (за да остане място за името долу) */}
+      <div className={cn('hidden md:flex items-center gap-0.5 mx-2.5 mb-1', isMini && 'flex-col')}>
+        <button type="button" onClick={toggleMini} title={isMini ? 'Разгъни менюто' : 'Свий менюто до иконки'}
+          className={cn('sb-font uppercase tracking-[0.05em] flex-1 min-w-0 flex items-center gap-2 px-3 py-1.5 rounded-full border border-transparent text-[11px] text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors', isMini && 'w-full justify-center px-0')}>
+          <ChevronDown size={14} className={isMini ? '-rotate-90' : 'rotate-90'} />
+          {!isMini && 'Свий менюто'}
+        </button>
+        <ThemeToggle size={16} className={cn(iconBtn, '!w-8 !h-8')} />
+        <NavModeToggle to="top" size={16} className={cn(iconBtn, '!w-8 !h-8')} />
+      </div>
       <div className="relative px-3 py-2.5" style={{ borderTop: '1px solid var(--sb-line)' }}>
         {/* Меню на профила — отваря се нагоре при клик */}
         {userMenuOpen && (
           <>
             <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
             <div className="absolute left-2 bottom-full mb-1 z-20 w-52 rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(15,34,64,0.14)] p-1.5">
-              <div className="px-3 py-2 border-b border-slate-100 mb-1">
-                <div className="text-xs font-semibold truncate" style={{ color: TEXT_PRIMARY }}>{userName}</div>
-                <div className="text-[11px] truncate" style={{ color: TEXT_MUTED }}>
-                  {userPosition || ROLE_LABELS[userRole]}
-                  {isCoordinator && <span style={{ color: '#2563a8' }}> · Координатор</span>}
-                </div>
-              </div>
-              <Link href="/profile" onClick={() => { setUserMenuOpen(false); setMobileOpen(false) }}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
-                <IdCard size={14} /> Моят профил
-              </Link>
-              <Link href="/my-files" onClick={() => { setUserMenuOpen(false); setMobileOpen(false) }}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
-                <FolderOpen size={14} /> Моите документи
-              </Link>
-              <Link href="/profile?tab=security" onClick={() => { setUserMenuOpen(false); setMobileOpen(false) }}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
-                <Settings size={14} /> Вход и парола
-              </Link>
-              <InstallApp onDone={() => setUserMenuOpen(false)}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }} />
-              <button onClick={handleLogout}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-rose-50 hover:text-rose-700" style={{ color: TEXT_SECONDARY }}>
-                <LogOut size={14} /> Изход
-              </button>
+              {userMenuBody}
             </div>
           </>
         )}
@@ -641,16 +668,52 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           <CalendarDays size={17} />
         </Link>
         {/* Светла / тъмна тема — едно бутонче, до календара */}
-        <ThemeToggle className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors" />
+        {/* на телефон темата е в горната лента; на компютър — до „Свий менюто“ */}
         </div>
       </div>
     </aside>
   )
   return (
     <>
-      <div className={cn('hidden md:flex h-screen sticky top-0 overflow-y-auto flex-shrink-0 transition-[width] duration-200', isMini ? 'w-16' : 'w-56')}>
+      <div className={cn('eis-side-desk hidden md:flex h-screen sticky top-0 overflow-y-auto flex-shrink-0 transition-[width] duration-200', isMini ? 'w-16' : 'w-56')}>
         {sidebarContent}
       </div>
+      {/* Менюто горе (по избор) — показва се вместо колоната отляво, когато <html data-nav="top"> (globals.css) */}
+      <TopNav entries={topEntries} pathname={pathname}
+        logo={
+          <Link href="/dashboard" className="flex items-center gap-2 flex-shrink-0 mr-1" title="Начало">
+            <img src="/csop-varna-logo.jpg" alt="ЦСОП Варна" className="w-8 h-8 rounded-lg object-cover" />
+            <span className="hidden xl:block text-[13.5px] font-medium leading-tight" style={{ color: TEXT_PRIMARY }}>ЦСОП Варна</span>
+          </Link>
+        }
+        right={<>
+          <button type="button" onClick={() => setPaletteOpen(true)} title="Търсене (Ctrl+K)"
+            className="flex items-center gap-2 rounded-full border border-[rgba(15,34,64,0.18)] bg-white/80 text-[12.5px] text-[#4a7fa8] px-3 py-[6px] hover:border-[rgba(15,34,64,0.40)] hover:text-[#0f2240] transition-colors">
+            <Search size={15} /><span className="hidden 2xl:inline">Търси…</span>
+            <kbd className="hidden lg:inline text-[10px] font-sans px-1.5 py-px rounded border border-[rgba(15,34,64,0.18)] bg-[#f0f7ff]">Ctrl K</kbd>
+          </button>
+          <NotificationBell variant="mobile" />
+          <Link href="/calendar" title="Календар" aria-label="Календар"
+            className={cn(iconBtn, pathname.startsWith('/calendar') && 'bg-[rgba(15,34,64,0.08)] border-[rgba(15,34,64,0.28)] text-[#0f2240]')}>
+            <CalendarDays size={17} />
+          </Link>
+          <ThemeToggle className={iconBtn} />
+          <NavModeToggle to="side" className={iconBtn} />
+          <div className="relative ml-1">
+            {topUserOpen && <div className="fixed inset-0 z-40" onClick={() => setTopUserOpen(false)} />}
+            <button type="button" onClick={() => setTopUserOpen(o => !o)} title="Профил, документи, изход"
+              className="relative z-50 w-8 h-8 rounded-full flex items-center justify-center text-[12px] font-semibold"
+              style={{ backgroundColor: 'var(--sb-avatar)', color: TEXT_PRIMARY }}>
+              {userName.charAt(0)}
+            </button>
+            {topUserOpen && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 w-56 rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(15,34,64,0.14)] p-1.5">
+                {userMenuBody}
+              </div>
+            )}
+          </div>
+        </>}
+      />
       <div className="md:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 h-14"
            style={{ backgroundColor: SIDEBAR_BG, borderBottom: '1px solid var(--sb-line)' }}>
         <div className="flex items-center gap-3">

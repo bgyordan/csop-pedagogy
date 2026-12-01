@@ -331,3 +331,14 @@ table { font-variant-numeric: tabular-nums; }
   :where(html[data-theme="dark"]) .text-\[\#4a7fa8\] { color: rgb(143 169 199 / 1); }
   :where(html[data-theme="dark"]) .text-\[\#6b8db0\] { color: rgb(143 169 199 / 1); }
 }
+
+/* ═══════════════ МЕНЮ: отляво / горе (бутончето до ☀/🌙; src/lib/theme.ts → <html data-nav>) ═══════════════
+   И двете менюта са в страницата; CSS показва едното. Само на компютър — на телефон е винаги ☰.
+   Обвивката на всяка страница е „flex min-h-screen“ (ред) — при менюто горе става колона. */
+.eis-topnav { display: none; }
+@media (min-width: 768px) {
+  html[data-nav="top"] .eis-topnav { display: flex; }
+  html[data-nav="top"] .eis-side-desk { display: none !important; }
+  html[data-nav="top"] div:has(> .eis-topnav) { flex-direction: column; }
+}
+@media print { .eis-topnav { display: none !important; } }
