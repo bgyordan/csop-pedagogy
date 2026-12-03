@@ -7,7 +7,7 @@ import { Save } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { getFullName, getMonthName, formatDate } from '@/lib/utils'
-import { iupMonthStart, leftDuringIup } from '@/lib/iup-period'
+import { iupMonthStart, leftDuringIup, iupEntryProblem } from '@/lib/iup-period'
 
 interface Entry {
   student_id: string
@@ -196,10 +196,16 @@ export default function AbsenceEditorPage() {
 
     await supabase.from('monthly_absences').update({ submitted_at: new Date().toISOString() }).eq('id', absenceId)
 
-    const missing = entries.filter(e => e.planned_hours > 0 && e.realized_hours < e.planned_hours && !e.reason).length
-    toast(missing ? `Запазено. Липсва причина при ${missing} ${missing === 1 ? 'дете' : 'деца'}` : 'Данните са запазени', missing ? 'error' : undefined)
+    // отчетът е по дете — казваме колко деца още не са попълнени (паралелката е „Въведено“ само при всички)
+    const left = entries.filter(e => iupEntryProblem(e)).length
+    toast(left
+      ? `Запазено, но ${left} ${left === 1 ? 'дете не е попълнено' : 'деца не са попълнени'} — отчетът се води „Частично“`
+      : 'Данните са запазени — всички деца са попълнени', left ? 'error' : undefined)
     setSaving(false)
   }
+
+  const filled = entries.filter(e => !iupEntryProblem(e)).length
+  const allFilled = entries.length > 0 && filled === entries.length
 
   return (
     <div className="p-8">
@@ -207,7 +213,14 @@ export default function AbsenceEditorPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-semibold text-slate-800">Реализация на ИУП — {getMonthName(month)} {year ?? ''}</h1>
-          <p className="text-slate-500 text-sm mt-1">Паралелка {className} · {entries.length} деца</p>
+          <p className="text-slate-500 text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>Паралелка {className} · {entries.length} деца</span>
+            {entries.length > 0 && (
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${allFilled ? 'bg-green-100 text-green-700' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                {allFilled ? `✓ Попълнени всички ${entries.length}` : `Попълнени ${filled} от ${entries.length}`}
+              </span>
+            )}
+          </p>
         </div>
         <div className="flex items-center gap-2">
         <button onClick={handleSave} disabled={saving} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-white" style={{ backgroundColor: '#0f2240' }}>
@@ -238,11 +251,13 @@ export default function AbsenceEditorPage() {
             {entries.map((entry, idx) => {
               const diff = entry.planned_hours - entry.realized_hours
               const isEqual = entry.planned_hours > 0 && diff === 0
+              const problem = iupEntryProblem(entry)
               return (
-                <tr key={entry.student_id} className={`border-b border-slate-100 ${idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}`}>
-                  <td className="px-4 py-2 font-medium text-slate-800">
+                <tr key={entry.student_id} className={`border-b border-slate-100 ${problem ? 'bg-amber-50/60' : idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}`}>
+                  <td className={`px-4 py-2 font-medium text-slate-800 border-l-2 ${problem ? 'border-amber-300' : 'border-transparent'}`}>
                     {entry.student_name}
                     {entry.left_on && <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">отписан {formatDate(entry.left_on)}</span>}
+                    {problem && <div className="text-[11px] font-light text-amber-700 mt-0.5">{problem}</div>}
                   </td>
                   <td className="px-3 py-2">
                     <input

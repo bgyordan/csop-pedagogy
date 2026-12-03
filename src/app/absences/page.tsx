@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { getMonthName, getFullName } from '@/lib/utils'
 import OutreachBadge from '@/components/OutreachBadge'
-import { iupPeriod, iupPrevious, iupOwes, inIup, iupMonthStart, leftDuringIup, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
+import { iupPeriod, iupPrevious, iupOwes, inIup, iupMonthStart, leftDuringIup, iupEntryComplete, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
 
 export default async function AbsencesPage() {
   const supabase = await createClient()
@@ -74,28 +74,30 @@ export default async function AbsencesPage() {
   const firstStart = starts.reduce((a, b) => (a < b ? a : b), starts[0])
   const [{ data: submitted }, { data: cta }, { data: enr }, { data: leftKids }] = await Promise.all([
     supabase.from('monthly_absences')
-      .select('class_id, month, submitted_at, entries:absence_entries(count)')
+      .select('class_id, month, submitted_at, entries:absence_entries(student_id, planned_hours, realized_hours, reason)')
       .eq('year', P.year)
       .in('month', months.map(m => m.month)),
     isAdmin && classIds.length
       ? supabase.from('class_teacher_assignments').select('class_id, staff:staff_profiles(first_name, last_name, is_active)')
           .eq('academic_year_id', currentYear?.id).in('class_id', classIds)
       : Promise.resolve({ data: [] as any[] }),
-    isAdmin && classIds.length
-      ? supabase.from('student_enrollments').select('class_id, student:students!inner(status)')
+    classIds.length
+      ? supabase.from('student_enrollments').select('class_id, student:students!inner(id, status)')
           .eq('academic_year_id', currentYear?.id).in('class_id', classIds).is('left_at', null).eq('student.status', 'active')
       : Promise.resolve({ data: [] as any[] }),
     // отписаните през периода — остават в отчета за месеца, в който са излезли
-    isAdmin && classIds.length
-      ? supabase.from('students').select('archived_at, archived_class_id')
+    classIds.length
+      ? supabase.from('students').select('id, archived_at, archived_class_id')
           .eq('status', 'archived').in('archived_class_id', classIds).gte('archived_at', firstStart)
       : Promise.resolve({ data: [] as any[] }),
   ])
 
-  // подадено ли е за паралелка + месец (+ кога и за колко деца)
-  const sub = new Map<string, { at: string | null; n: number }>()
-  ;(submitted || []).forEach((s: any) => sub.set(`${s.class_id}-${s.month}`, { at: s.submitted_at, n: s.entries?.[0]?.count ?? 0 }))
-  const isDone = (classId: string, month: number) => sub.has(`${classId}-${month}`)
+  // записан ли е отчет за паралелка + месец (+ кога и кои деца в него са попълнени)
+  const sub = new Map<string, { at: string | null; complete: Set<string> }>()
+  ;(submitted || []).forEach((s: any) => sub.set(`${s.class_id}-${s.month}`, {
+    at: s.submitted_at,
+    complete: new Set((s.entries || []).filter(iupEntryComplete).map((e: any) => e.student_id)),
+  }))
   const subInfo = (classId: string, month: number) => sub.get(`${classId}-${month}`)
   const ddmm = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString('bg-BG', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Sofia' }) : ''
 
@@ -106,12 +108,23 @@ export default async function AbsencesPage() {
     if (!teachers.has(a.class_id)) teachers.set(a.class_id, [])
     teachers.get(a.class_id)!.push(getFullName(a.staff))
   })
-  const kids = new Map<string, number>()
-  ;(enr || []).forEach((e: any) => kids.set(e.class_id, (kids.get(e.class_id) || 0) + 1))
-  // колко деца ТРЯБВА да има в отчета за месеца: сегашните + отписаните през него
-  const expected = (classId: string, month: number) => {
+  const kidIds = new Map<string, string[]>()
+  ;(enr || []).forEach((e: any) => { if (!kidIds.has(e.class_id)) kidIds.set(e.class_id, []); kidIds.get(e.class_id)!.push(e.student.id) })
+  const kids = new Map<string, number>(Array.from(kidIds.entries()).map(([k, v]) => [k, v.length]))
+  // кои деца ТРЯБВА да са в отчета за месеца: сегашните + отписаните през него
+  const expectedIds = (classId: string, month: number) => {
     const start = starts[months.findIndex(m => m.month === month)]
-    return (kids.get(classId) || 0) + (leftKids || []).filter((k: any) => k.archived_class_id === classId && leftDuringIup(k.archived_at, start)).length
+    const left = (leftKids || []).filter((k: any) => k.archived_class_id === classId && leftDuringIup(k.archived_at, start)).map((k: any) => k.id)
+    return Array.from(new Set([...(kidIds.get(classId) || []), ...left]))
+  }
+  // състоянието на отчета ПО ДЕЦА: невъведено / частично (X от Y) / въведено (всички деца попълнени)
+  type IupState = { state: 'none' | 'partial' | 'done'; done: number; total: number; at: string | null }
+  const stateOf = (classId: string, month: number): IupState => {
+    const info = subInfo(classId, month)
+    const ids = expectedIds(classId, month)
+    if (!info) return { state: 'none', done: 0, total: ids.length, at: null }
+    const done = ids.filter(id => info.complete.has(id)).length
+    return { state: done >= ids.length ? 'done' : 'partial', done, total: ids.length, at: info.at }
   }
 
   // Извън активен период — само класен вижда това съобщение
@@ -133,8 +146,10 @@ export default async function AbsencesPage() {
   }
 
   const pill = (small?: boolean) => `inline-flex items-center gap-1 rounded-full font-medium ${small ? 'px-2.5 py-1 text-xs' : 'px-3 py-1 text-xs'}`
-  const Badge = ({ ok, small }: { ok: boolean; small?: boolean }) => ok ? (
+  const Badge = ({ st, small }: { st: IupState; small?: boolean }) => st.state === 'done' ? (
     <span className={`${pill(small)} bg-green-100 text-green-700`}>✓ Въведено</span>
+  ) : st.state === 'partial' ? (
+    <span className={`${pill(small)} bg-amber-50 text-amber-700 border border-amber-200`} title={`Попълнени ${st.done} от ${st.total} деца`}>Частично {st.done}/{st.total}</span>
   ) : upcoming ? (
     <span className={`${pill(small)} bg-slate-100 text-slate-500`}>Предстои</span>
   ) : (
@@ -199,17 +214,15 @@ export default async function AbsencesPage() {
                     <td className="px-4 py-2.5 text-slate-600 font-light">{(teachers.get(cls.id) || []).join(', ') || <span className="text-slate-300">—</span>}</td>
                     <td className="px-3 py-2.5 text-center text-slate-600">{kids.get(cls.id) || 0}</td>
                     {months.map(m => {
-                      const info = subInfo(cls.id, m.month)
-                      const n = expected(cls.id, m.month)
-                      if (!info && !iupOwes(m, cls.created_at)) return <td key={m.month} className="px-4 py-2.5 text-center"><NotOwed /></td>
+                      const st = stateOf(cls.id, m.month)
+                      if (st.state === 'none' && !iupOwes(m, cls.created_at)) return <td key={m.month} className="px-4 py-2.5 text-center"><NotOwed /></td>
                       return (
                         <td key={m.month} className="px-4 py-2.5 text-center">
                           <Link href={`/absences/${cls.id}/${m.month}`} className="inline-flex flex-col items-center hover:opacity-80" title={`Преглед — ${m.label}`}>
-                            <Badge ok={!!info} />
-                            {info && (
-                              <span className={`text-[11px] mt-0.5 ${info.n !== n ? 'text-amber-600' : 'text-slate-400'}`}
-                                title={info.n !== n ? `В отчета ${info.n}, а трябва ${n} (сегашните + отписаните през месеца)` : ''}>
-                                {ddmm(info.at)} · {info.n} деца
+                            <Badge st={st} />
+                            {st.state !== 'none' && (
+                              <span className="text-[11px] mt-0.5 text-slate-400">
+                                {ddmm(st.at)}{st.state === 'done' ? ` · ${st.total} деца` : ''}
                               </span>
                             )}
                           </Link>
@@ -231,11 +244,11 @@ export default async function AbsencesPage() {
                   {cls.outreach_location && <OutreachBadge location={cls.outreach_location} size="xs" />}
                   <span className="ml-auto text-xs text-slate-400 font-light truncate">{(teachers.get(cls.id) || []).join(', ')} · {kids.get(cls.id) || 0} деца</span>
                 </div>
-                {months.filter(m => isDone(cls.id, m.month) || iupOwes(m, cls.created_at)).map(m => (
+                {months.filter(m => !!subInfo(cls.id, m.month) || iupOwes(m, cls.created_at)).map(m => (
                   <Link key={m.month} href={`/absences/${cls.id}/${m.month}`}
                     className="flex items-center justify-between gap-3 text-sm text-slate-600 hover:text-[#0f2240]">
                     <span>{cap(m.label)}</span>
-                    <span className="flex items-center gap-2"><Badge ok={isDone(cls.id, m.month)} small /><span className="text-slate-300">›</span></span>
+                    <span className="flex items-center gap-2"><Badge st={stateOf(cls.id, m.month)} small /><span className="text-slate-300">›</span></span>
                   </Link>
                 ))}
               </div>
@@ -249,7 +262,7 @@ export default async function AbsencesPage() {
             <div key={cls.id} className="card">
               <h2 className="font-medium text-slate-700 mb-4">Паралелка {cls.name}</h2>
               <div className="space-y-2">
-                {months.filter(m => isDone(cls.id, m.month) || iupOwes(m, cls.created_at)).map(m => (
+                {months.filter(m => !!subInfo(cls.id, m.month) || iupOwes(m, cls.created_at)).map(m => (
                   <Link key={m.month}
                     href={`/absences/${cls.id}/${m.month}`}
                     className="flex items-center justify-between p-4 rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors"
@@ -258,11 +271,7 @@ export default async function AbsencesPage() {
                       <div className="font-medium text-slate-700">{cap(m.label)} {m.year}</div>
                       <div className="text-xs text-slate-400 mt-0.5">Срок до {IUP_CLOSE_DAY} {getMonthName(nextMonth)}</div>
                     </div>
-                    <span className={`text-xs font-medium px-3 py-1 rounded-full flex-shrink-0 ${
-                      isDone(cls.id, m.month) ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
-                    }`}>
-                      {isDone(cls.id, m.month) ? '✓ Въведено' : '— Невъведено'}
-                    </span>
+                    <Badge st={stateOf(cls.id, m.month)} />
                   </Link>
                 ))}
               </div>

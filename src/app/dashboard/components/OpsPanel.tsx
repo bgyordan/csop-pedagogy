@@ -1,6 +1,6 @@
 import { isOpenEnd } from '@/lib/open-end'
 import Link from 'next/link'
-import { iupPeriod, inIup, iupDoneClasses } from '@/lib/iup-period'
+import { iupPeriod, inIup, iupDoneClasses, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import { createClient } from '@/lib/supabase/server'
 import { UserX, ClipboardList, HeartPulse, ArrowRight, CalendarClock } from 'lucide-react'
 import { getFullName, getMonthName } from '@/lib/utils'
@@ -42,7 +42,7 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
     supabase.from('class_teacher_assignments')
       .select('class_id, class:classes(name, created_at), staff:staff_profiles(first_name, last_name)').eq('academic_year_id', currentYearId),
     isSummer ? Promise.resolve({ data: [] as any[] })
-      : supabase.from('monthly_absences').select('class_id, month, year').eq('year', P.year).in('month', P.months.map(x => x.month)),
+      : supabase.from('monthly_absences').select(IUP_ROWS_SELECT).eq('year', P.year).in('month', P.months.map(x => x.month)),
     supabase.from('student_enrollments')
       .select('class:classes(outreach_location, eplr_class_teacher_only), student:students!inner(id, first_name, middle_name, last_name, status)').eq('academic_year_id', currentYearId).eq('student.status', 'active'),
     supabase.from('eplr_teams').select('student_id').eq('academic_year_id', currentYearId),
