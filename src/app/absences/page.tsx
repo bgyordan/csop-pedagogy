@@ -3,7 +3,9 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { getMonthName, getFullName } from '@/lib/utils'
 import OutreachBadge from '@/components/OutreachBadge'
-import { iupPeriod, iupPrevious, iupOwes, inIup, iupMonthStart, leftDuringIup, iupEntryComplete, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
+import { iupPeriod, iupPrevious, iupOwes, inIup, iupEntryComplete, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
+import { computeIupMembers, iupKey, iupMoveNote } from '@/lib/iup-members'
+import { iupReader } from '@/lib/iup-reader'
 
 export default async function AbsencesPage() {
   const supabase = await createClient()
@@ -70,9 +72,7 @@ export default async function AbsencesPage() {
   classes = classes.filter((c: any) => inIup(c.name))
 
   const classIds = classes.map((c: any) => c.id)
-  const starts = months.map(m => iupMonthStart(m.month, m.year, currentYear?.start_date))
-  const firstStart = starts.reduce((a, b) => (a < b ? a : b), starts[0])
-  const [{ data: submitted }, { data: cta }, { data: enr }, { data: leftKids }] = await Promise.all([
+  const [{ data: submitted }, { data: cta }, { data: enr }, members] = await Promise.all([
     supabase.from('monthly_absences')
       .select('class_id, month, submitted_at, entries:absence_entries(student_id, planned_hours, realized_hours, reason)')
       .eq('year', P.year)
@@ -81,15 +81,12 @@ export default async function AbsencesPage() {
       ? supabase.from('class_teacher_assignments').select('class_id, staff:staff_profiles(first_name, last_name, is_active)')
           .eq('academic_year_id', currentYear?.id).in('class_id', classIds)
       : Promise.resolve({ data: [] as any[] }),
-    classIds.length
+    isAdmin && classIds.length
       ? supabase.from('student_enrollments').select('class_id, student:students!inner(id, status)')
           .eq('academic_year_id', currentYear?.id).in('class_id', classIds).is('left_at', null).eq('student.status', 'active')
       : Promise.resolve({ data: [] as any[] }),
-    // отписаните през периода — остават в отчета за месеца, в който са излезли
-    classIds.length
-      ? supabase.from('students').select('id, archived_at, archived_class_id')
-          .eq('status', 'archived').in('archived_class_id', classIds).gte('archived_at', firstStart)
-      : Promise.resolve({ data: [] as any[] }),
+    // кои деца трябва да са в отчета за месеца: сегашните + преместените и отписаните през него (lib/iup-members)
+    computeIupMembers(iupReader(supabase), { classIds, months, yearId: currentYear?.id || '', yearStart: currentYear?.start_date }),
   ])
 
   // записан ли е отчет за паралелка + месец (+ кога и кои деца в него са попълнени)
@@ -108,15 +105,14 @@ export default async function AbsencesPage() {
     if (!teachers.has(a.class_id)) teachers.set(a.class_id, [])
     teachers.get(a.class_id)!.push(getFullName(a.staff))
   })
-  const kidIds = new Map<string, string[]>()
-  ;(enr || []).forEach((e: any) => { if (!kidIds.has(e.class_id)) kidIds.set(e.class_id, []); kidIds.get(e.class_id)!.push(e.student.id) })
-  const kids = new Map<string, number>(Array.from(kidIds.entries()).map(([k, v]) => [k, v.length]))
-  // кои деца ТРЯБВА да са в отчета за месеца: сегашните + отписаните през него
-  const expectedIds = (classId: string, month: number) => {
-    const start = starts[months.findIndex(m => m.month === month)]
-    const left = (leftKids || []).filter((k: any) => k.archived_class_id === classId && leftDuringIup(k.archived_at, start)).map((k: any) => k.id)
-    return Array.from(new Set([...(kidIds.get(classId) || []), ...left]))
-  }
+  // деца СЕГА в паралелката (колоната „Деца“)
+  const kids = new Map<string, number>()
+  ;(enr || []).forEach((e: any) => kids.set(e.class_id, (kids.get(e.class_id) || 0) + 1))
+  // кои деца ТРЯБВА да са в отчета за месеца
+  const membersOf = (classId: string, month: number) => members.get(iupKey(classId, month)) || []
+  const expectedIds = (classId: string, month: number) => membersOf(classId, month).map(m => m.id)
+  // преместени през месеца — отбелязват се под отчета и на двете паралелки
+  const movedOf = (classId: string, month: number) => membersOf(classId, month).filter(m => m.inFrom || m.outOn)
   // състоянието на отчета ПО ДЕЦА: невъведено / частично (X от Y) / въведено (всички деца попълнени)
   type IupState = { state: 'none' | 'partial' | 'done'; done: number; total: number; at: string | null }
   const stateOf = (classId: string, month: number): IupState => {
@@ -223,6 +219,12 @@ export default async function AbsencesPage() {
                             {st.state !== 'none' && (
                               <span className="text-[11px] mt-0.5 text-slate-400">
                                 {ddmm(st.at)}{st.state === 'done' ? ` · ${st.total} деца` : ''}
+                              </span>
+                            )}
+                            {movedOf(cls.id, m.month).length > 0 && (
+                              <span className="text-[11px] mt-0.5 text-sky-700"
+                                title={movedOf(cls.id, m.month).map(x => `${x.name} — ${iupMoveNote(x)}`).join('\n')}>
+                                ⇄ {movedOf(cls.id, m.month).length} {movedOf(cls.id, m.month).length === 1 ? 'преместено' : 'преместени'}
                               </span>
                             )}
                           </Link>
