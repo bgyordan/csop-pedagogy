@@ -99,16 +99,40 @@ export function iupMonthsFor(months: IupMonth[], classCreatedAt?: string | null)
   return months.filter(m => iupOwes(m, classCreatedAt))
 }
 
+// ── Отчетът е ПО ДЕТЕ ──
+// Едно дете е попълнено, когато има планирани часове (> 0) и реализираните са равни на тях,
+// или са по-малко и е избрана причина. Паралелката е „Въведено“ само когато всички деца са попълнени.
+export type IupEntry = { student_id?: string | null; planned_hours?: number | null; realized_hours?: number | null; reason?: string | null }
+
+/** Какво липсва за детето — null, ако е попълнено. */
+export function iupEntryProblem(e: IupEntry): string | null {
+  const planned = Number(e.planned_hours) || 0
+  const realized = Number(e.realized_hours) || 0
+  if (planned <= 0) return 'няма планирани часове'
+  if (realized < planned && (!e.reason || e.reason === 'Неприложимо')) return 'няма причина'
+  return null
+}
+
+export function iupEntryComplete(e: IupEntry) {
+  return !iupEntryProblem(e)
+}
+
+/** Колоните на monthly_absences заедно с редовете по деца — за броене кои паралелки са попълнени изцяло. */
+export const IUP_ROWS_SELECT = 'class_id, month, year, entries:absence_entries(student_id, planned_hours, realized_hours, reason)'
+
 /** Паралелките, подали ВСИЧКИ дължими отчети на прозореца (rows = monthly_absences: class_id, month, year).
+ *  Ако редовете носят entries (IUP_ROWS_SELECT) — отчетът се брои само когато всички деца в него са попълнени.
  *  created (по желание): class_id → дата на създаване; месеците преди нея не се искат. */
 export function iupDoneClasses(
-  rows: { class_id: string; month: number; year: number }[] | null | undefined,
+  rows: { class_id: string; month: number; year: number; entries?: IupEntry[] | null }[] | null | undefined,
   P: IupPeriod,
   created?: Map<string, string | null | undefined>,
 ) {
   const have = new Map<string, Set<string>>()
   ;(rows || []).forEach(r => {
     if (!have.has(r.class_id)) have.set(r.class_id, new Set())
+    // непълен отчет (някое дете не е попълнено) не се брои за подаден
+    if (r.entries !== undefined && !(r.entries && r.entries.length && r.entries.every(iupEntryComplete))) return
     have.get(r.class_id)!.add(`${r.year}-${r.month}`)
   })
   const ids = new Set<string>(Array.from(have.keys()).concat(created ? Array.from(created.keys()) : []))

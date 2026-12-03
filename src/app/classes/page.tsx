@@ -6,7 +6,7 @@ import { Settings2, CalendarClock, Users, Check } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import { getFullName } from '@/lib/utils'
 import CoudTabs from './CoudTabs'
-import { iupPeriod, inIup, iupDoneClasses } from '@/lib/iup-period'
+import { iupPeriod, inIup, iupDoneClasses, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import ClassesTable, { type ClassRow } from './ClassesTable'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
 export default async function ClassesPage({
@@ -90,7 +90,7 @@ export default async function ClassesPage({
   const [{ data: scheds }, { data: iupDone }] = await Promise.all([
     supabase.from('class_schedules').select('id, class_id').eq('academic_year_id', currentYear?.id).eq('term', term),
     P.offSeason ? Promise.resolve({ data: [] as any[] })
-      : supabase.from('monthly_absences').select('class_id, month, year').eq('year', P.year).in('month', P.months.map(x => x.month)),
+      : supabase.from('monthly_absences').select(IUP_ROWS_SELECT).eq('year', P.year).in('month', P.months.map(x => x.month)),
   ])
   const schedIds = (scheds || []).map((x: any) => x.id)
   const { data: filled } = schedIds.length

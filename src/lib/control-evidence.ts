@@ -1,6 +1,7 @@
 // Справка от системата за констативния протокол: какво показват данните за проверения служител към деня на проверката.
 // Взима се с бутон в черновата и се заключва с протокола (control_checks.evidence).
 import type { Evidence } from './control'
+import { IUP_ROWS_SELECT, iupEntryComplete } from './iup-period'
 
 const MONTHS = ['', 'януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември']
 const REPORT_MONTHS = [9, 10, 11, 12, 1, 2, 3, 4, 5, 6]   // реализация на ИУП: отчет до 8-мо число на следващия месец (септември — заедно с октомври, до 8.11)
@@ -32,7 +33,7 @@ export async function buildEvidence(supabase: any, o: {
   const classIds = Array.from(new Set((cta || []).map((c: any) => c.class_id)))
   const [{ data: iup }, { data: enr }, { data: teams }] = classIds.length
     ? await Promise.all([
-        supabase.from('monthly_absences').select('class_id, month, year').in('class_id', classIds),
+        supabase.from('monthly_absences').select(IUP_ROWS_SELECT).in('class_id', classIds),
         supabase.from('student_enrollments').select('class_id, student:students!inner(id, status)').in('class_id', classIds).eq('academic_year_id', o.yearId).eq('student.status', 'active'),
         supabase.from('eplr_teams').select('student_id').eq('academic_year_id', o.yearId),
       ])
@@ -46,10 +47,20 @@ export async function buildEvidence(supabase: any, o: {
       const name = c.class?.name || 'паралелка'
       const kids = (enr || []).filter((e: any) => e.class_id === c.class_id).map((e: any) => e.student.id)
       const noTeam = kids.filter((id: string) => !withTeam.has(id)).length
-      const done = new Set((iup || []).filter((r: any) => r.class_id === c.class_id).map((r: any) => `${r.year}-${r.month}`))
-      const missing = due.filter(d => !done.has(`${d.year}-${d.month}`)).map(d => MONTHS[d.month])
+      const mineIup = (iup || []).filter((r: any) => r.class_id === c.class_id)
+      const full = (r: any) => (r.entries || []).length > 0 && (r.entries || []).every(iupEntryComplete)
+      const done = new Set(mineIup.filter(full).map((r: any) => `${r.year}-${r.month}`))
+      const partial = new Set(mineIup.filter((r: any) => !full(r)).map((r: any) => `${r.year}-${r.month}`))
+      const missing = due.filter(d => !done.has(`${d.year}-${d.month}`) && !partial.has(`${d.year}-${d.month}`)).map(d => MONTHS[d.month])
+      const incomplete = due.filter(d => partial.has(`${d.year}-${d.month}`)).map(d => MONTHS[d.month])
       lines.push(`Паралелка ${name} (класен ръководител): ${kids.length} ученици${noTeam ? `, ${noTeam} без определен ЕПЛР` : ''}.`)
-      if (due.length) lines.push(`Реализация на ИУП — ${missing.length ? `неподадени отчети за: ${missing.join(', ')}` : `подадени всички ${due.length} изтекли отчета`}.`)
+      if (due.length) {
+        const parts = [
+          missing.length ? `неподадени отчети за: ${missing.join(', ')}` : '',
+          incomplete.length ? `непълни отчети (не са попълнени всички деца) за: ${incomplete.join(', ')}` : '',
+        ].filter(Boolean)
+        lines.push(`Реализация на ИУП — ${parts.length ? parts.join('; ') : `подадени всички ${due.length} изтекли отчета`}.`)
+      }
     })
     const v = (visits || []).filter((x: any) => x.staff_id === s.id && x.date >= `${parseInt(o.yearName, 10)}-09-01`).length
     lines.push(`Посещения на часове през учебната година: ${v}.`)

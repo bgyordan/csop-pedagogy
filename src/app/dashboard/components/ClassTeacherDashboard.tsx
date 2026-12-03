@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { iupPeriod, inIup, iupDoneClasses } from '@/lib/iup-period'
+import { iupPeriod, inIup, iupDoneClasses, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import OutreachBadge from '@/components/OutreachBadge'
 import Link from 'next/link'
 import { Users, Calendar, Bell, CalendarClock, ClipboardList, ArrowRight } from 'lucide-react'
@@ -60,7 +60,7 @@ export default async function ClassTeacherDashboard({ profile, currentYearId }: 
           spe:staff_profiles!students_therapist_speech_id_fkey(first_name, last_name),
           reh:staff_profiles!students_therapist_rehab_id_fkey(first_name, last_name))`)
       .in('class_id', classIds).eq('academic_year_id', currentYearId),
-    supabase.from('monthly_absences').select('class_id, month, year').in('class_id', classIds).eq('year', iup.year).in('month', iup.months.map(x => x.month)),
+    supabase.from('monthly_absences').select(IUP_ROWS_SELECT).in('class_id', classIds).eq('year', iup.year).in('month', iup.months.map(x => x.month)),
     supabase.from('announcements').select('*').eq('is_active', true).order('created_at', { ascending: false }).limit(3),
   ])
   const activeEnrollments = (allEnrollments || []).filter((e: any) => e.student?.status === 'active')
