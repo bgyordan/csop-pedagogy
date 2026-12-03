@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import * as XLSX from 'xlsx'
 import { getFullName, getMonthName } from '@/lib/utils'
 import { inIup } from '@/lib/iup-period'
+import { computeIupMembers, iupKey, iupMoveNote } from '@/lib/iup-members'
 
 export async function GET(
   request: Request,
@@ -41,8 +42,15 @@ export async function GET(
   const absenceByClass = new Map<string, any>()
   absences?.forEach(a => absenceByClass.set(a.class_id, a))
 
+  // движението на децата през месеца (преместени/отписани) — за колоната „Бележка“
+  const iupClasses = (classes || []).filter((c: any) => inIup(c.name))
+  const members = await computeIupMembers(supabase, {
+    classIds: iupClasses.map((c: any) => c.id), months: [{ month: parseInt(month), year: parseInt(year) }],
+    yearId: currentYear?.id || '', yearStart: currentYear?.start_date,
+  })
+
   const rows: any[] = []
-  for (const cls of (classes || []).filter((c: any) => inIup(c.name))) {
+  for (const cls of iupClasses) {
     const absence = absenceByClass.get(cls.id)
     const teacher = teachersByClass.get(cls.id) || '—'
     if (absence?.entries?.length) {
@@ -52,6 +60,7 @@ export async function GET(
       })
       for (const entry of sorted) {
         const student = studentsMap.get(entry.student_id)
+        const m = (members.get(iupKey(cls.id, parseInt(month))) || []).find(x => x.id === entry.student_id)
         rows.push({
           'Паралелка/Група в ЦСОП-Варна': cls.name,
           'Класен ръководител': teacher,
@@ -60,6 +69,7 @@ export async function GET(
           'Реализирани учебни часове': entry.realized_hours,
           'Причини за нереализираните часове': entry.reason || '',
           'Компенсиране на нереализираните часове': entry.compensation || '',
+          'Бележка': m ? iupMoveNote(m) : '',
         })
       }
     }
@@ -69,7 +79,7 @@ export async function GET(
   const ws = XLSX.utils.json_to_sheet(rows)
   ws['!cols'] = [
     { wch: 24 }, { wch: 25 }, { wch: 30 },
-    { wch: 20 }, { wch: 22 }, { wch: 35 }, { wch: 38 },
+    { wch: 20 }, { wch: 22 }, { wch: 35 }, { wch: 38 }, { wch: 44 },
   ]
   XLSX.utils.book_append_sheet(wb, ws, `ИУП ${getMonthName(parseInt(month))}`)
   const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' })

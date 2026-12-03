@@ -6,14 +6,16 @@ import { createClient } from '@/lib/supabase/client'
 import { Save } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
-import { getFullName, getMonthName, formatDate } from '@/lib/utils'
-import { iupMonthStart, leftDuringIup, iupEntryProblem } from '@/lib/iup-period'
+import { getMonthName } from '@/lib/utils'
+import { iupEntryProblem } from '@/lib/iup-period'
+import type { IupMember } from '@/lib/iup-members'
+import { getIupMembers } from '../../actions'
 
 interface Entry {
   student_id: string
   ifo: boolean
   student_name: string
-  left_on?: string | null   // отписан през периода — дата
+  move: Pick<IupMember, 'inOn' | 'inFrom' | 'outOn' | 'outTo' | 'leftOn'>   // движение през месеца
   planned_hours: number
   realized_hours: number
   reason: string
@@ -21,6 +23,9 @@ interface Entry {
 }
 
 const REASONS = ['Семейни', 'Здравословни', 'Семейни и здравословни']
+
+const dm = (d: string) => d.slice(0, 10).split('-').reverse().join('.')
+const dayBefore = (iso: string) => { const d = new Date(iso.slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) }
 
 export default function AbsenceEditorPage() {
   const params = useParams()
@@ -45,32 +50,13 @@ export default function AbsenceEditorPage() {
     const { data: cls } = await supabase.from('classes').select('name').eq('id', classId).single()
     setClassName(cls?.name || '')
 
-    const { data: yearData } = await supabase.from('academic_years').select('id, start_date').eq('is_current', true).single()
-    const startYear = yearData?.start_date ? parseInt(String(yearData.start_date).slice(0, 4)) : new Date().getFullYear()
-    const year = month >= 9 ? startYear : startYear + 1
+    // Децата в отчета — общото правило (lib/iup-members): сегашните + преместените и отписаните през месеца.
+    // Преместеното през месеца дете е и в двете паралелки — тук с часовете, докато е било в тази.
+    const res = await getIupMembers(classId, month)
+    if ('error' in res) { toast(res.error, 'error'); return }
+    const year = res.year
     setYear(year)
-
-    const { data: enrollments } = await supabase
-      .from('student_enrollments')
-      .select('*, student:students(*)')
-      .eq('class_id', classId)
-      .eq('academic_year_id', yearData?.id)
-      .is('left_at', null)
-
-    // Децата в отчета: активните в паралелката + отписаните ПРЕЗ този месец (бяха в паралелката част от него).
-    // Отписаните по-рано не влизат. Архивираните пазят паралелката си в students.archived_class_id.
-    const start = iupMonthStart(month, year, yearData?.start_date)
-    const { data: leftKids } = await supabase.from('students').select('*')
-      .eq('status', 'archived').eq('archived_class_id', classId).gte('archived_at', start)
-    const seen = new Set<string>()
-    const students = [
-      ...(enrollments || []).filter((e: any) => e.student && (e.student.status === 'active' || leftDuringIup(e.student.archived_at, start)))
-        .map((e: any) => ({ ...e.student, __ifo: e.education_form === 'ifo' })),
-      ...(leftKids || []),
-    ]
-      .filter((s: any) => !seen.has(s.id) && seen.add(s.id))
-      .map((s: any) => ({ ...s, __left: s.status === 'archived' ? s.archived_at : null }))
-      .sort((a: any, b: any) => getFullName(a).localeCompare(getFullName(b), 'bg'))
+    const students = res.members
 
     const { data: existing } = await supabase
       .from('monthly_absences')
@@ -90,13 +76,13 @@ export default function AbsenceEditorPage() {
       const current = new Set(students.map((s: any) => s.id))
       setStaleCount((existingEntries || []).filter((e: any) => !current.has(e.student_id)).length)
 
-      setEntries(students.map((s: any) => {
+      setEntries(students.map(s => {
         const found = existingEntries?.find(e => e.student_id === s.id)
         return {
           student_id: s.id,
-          ifo: !!s.__ifo,
-          student_name: getFullName(s),
-          left_on: s.__left,
+          ifo: s.ifo,
+          student_name: s.name,
+          move: s,
           planned_hours: found?.planned_hours || 0,
           realized_hours: found?.realized_hours || 0,
           reason: found?.reason || '',
@@ -104,11 +90,11 @@ export default function AbsenceEditorPage() {
         }
       }))
     } else {
-      setEntries(students.map((s: any) => ({
+      setEntries(students.map(s => ({
         student_id: s.id,
-        ifo: !!s.__ifo,
-        student_name: getFullName(s),
-        left_on: s.__left,
+        ifo: s.ifo,
+        student_name: s.name,
+        move: s,
         planned_hours: 0,
         realized_hours: 0,
         reason: '',
@@ -205,6 +191,7 @@ export default function AbsenceEditorPage() {
   }
 
   const filled = entries.filter(e => !iupEntryProblem(e)).length
+  const moved = entries.filter(e => e.move.inFrom || e.move.outOn)
   const allFilled = entries.length > 0 && filled === entries.length
 
   return (
@@ -232,7 +219,14 @@ export default function AbsenceEditorPage() {
 
       {staleCount > 0 && (
         <div className="mb-4 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">
-          В записания отчет има {staleCount} {staleCount === 1 ? 'дете, което' : 'деца, които'} вече не {staleCount === 1 ? 'е' : 'са'} в паралелката (отписани преди месеца или преместени). При „Запази“ ще отпаднат от отчета.
+          В записания отчет има {staleCount} {staleCount === 1 ? 'дете, което не е било' : 'деца, които не са били'} в паралелката през този месец (преместени или отписани преди него, или записани по-късно). При „Запази“ ще отпаднат от отчета.
+        </div>
+      )}
+
+      {moved.length > 0 && (
+        <div className="mb-4 px-4 py-3 rounded-xl border border-sky-100 bg-sky-50 text-sm text-sky-800">
+          {moved.length === 1 ? 'Едно дете е преместено' : `${moved.length} деца са преместени`} през месеца ({moved.map(e => e.student_name).join(', ')}).
+          {' '}Преместеното дете се отчита и в двете паралелки — тук въведете само планираните и реализираните часове за времето, в което е било в тази паралелка.
         </div>
       )}
 
@@ -256,7 +250,19 @@ export default function AbsenceEditorPage() {
                 <tr key={entry.student_id} className={`border-b border-slate-100 ${problem ? 'bg-amber-50/60' : idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}`}>
                   <td className={`px-4 py-2 font-medium text-slate-800 border-l-2 ${problem ? 'border-amber-300' : 'border-transparent'}`}>
                     {entry.student_name}
-                    {entry.left_on && <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">отписан {formatDate(entry.left_on)}</span>}
+                    {entry.move.inOn && (
+                      <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-100"
+                        title={entry.move.inFrom ? `Преместено от паралелка ${entry.move.inFrom} на ${dm(entry.move.inOn)} — тук се отчитат часовете от тази дата` : `Записано на ${dm(entry.move.inOn)}`}>
+                        {entry.move.inFrom ? `← от пар. ${entry.move.inFrom} · ${dm(entry.move.inOn)}` : `записано ${dm(entry.move.inOn)}`}
+                      </span>
+                    )}
+                    {entry.move.outOn && (
+                      <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-100"
+                        title={`Преместено в паралелка ${entry.move.outTo || '—'} на ${dm(entry.move.outOn)} — тук се отчитат часовете до ${dm(dayBefore(entry.move.outOn))}`}>
+                        {`→ в пар. ${entry.move.outTo || '—'} · ${dm(entry.move.outOn)}`}
+                      </span>
+                    )}
+                    {entry.move.leftOn && <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">отписан {dm(entry.move.leftOn)}</span>}
                     {problem && <div className="text-[11px] font-light text-amber-700 mt-0.5">{problem}</div>}
                   </td>
                   <td className="px-3 py-2">
