@@ -235,6 +235,18 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return () => { cancelled = true }
   }, [multiOpen, multiAbsent, pf, pt])
 
+  // „Ново отсъствие“ за човек и дни, които ВЕЧЕ имат запис → веднага показваме съществуващия (с „Отвори записа“),
+  // вместо да се попълва втори запис, който „Запази“ така или иначе ще спре
+  const [existingNew, setExistingNew] = useState<{ id: string; from: string; to: string }[]>([])
+  useEffect(() => {
+    if (!showNew || !absentId || !from || !to || from > to) { setExistingNew([]); return }
+    let cancelled = false
+    supabase.from('substitutions').select('id, date_from, date_to').eq('absent_staff_id', absentId).lte('date_from', to).gte('date_to', from).order('date_from')
+      .then(({ data }: any) => { if (!cancelled) setExistingNew((data || []).map((x: any) => ({ id: x.id, from: x.date_from, to: x.date_to }))) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showNew, absentId, from, to])
+
   // Часовете, в които отсъстващият САМ замества колега в тези дни — решават се в същата форма
   const [duties, setDuties] = useState<CoverDuty[]>([])
   const [dutyPicks, setDutyPicks] = useState<Record<string, DutyPick>>({})
@@ -248,6 +260,22 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     getCoverDuties(multiAbsent, pf, hi).then(d => { if (!cancelled) setDuties(d || []) })
     return () => { cancelled = true }
   }, [formOpen, multiAbsent, pf, pt])
+  // При редакция: вече РЕШЕНИТЕ часове, в които отсъстващият е замествал (друг ги поема / без заместник) — само за сведение
+  const resolvedDuties = useMemo(() => {
+    if (!editId || !eAbsent || !eFrom || !eTo) return [] as { key: string; titular: string; from: string; to: string; text: string }[]
+    const lo = (a: string) => (a > eFrom ? a : eFrom), hi = (b: string) => (b < eTo ? b : eTo)
+    return rows.filter(r => r.id !== editId && r.absentStaffId !== eAbsent && r.dateFrom <= eTo && r.dateTo >= eFrom).flatMap(r => {
+      const out: { key: string; titular: string; from: string; to: string; text: string }[] = []
+      r.noCover.filter(n => n.staffId === eAbsent && n.from <= eTo && n.to >= eFrom)
+        .forEach(n => out.push({ key: n.id, titular: r.absentName, from: lo(n.from), to: hi(n.to), text: 'без заместник (съвместяване)' }))
+      // заместването е разделено и отсъстващият е в него → дните в отсъствието му поема друг
+      if (r.assigns.some(a => a.staffId === eAbsent))
+        r.assigns.filter(a => a.staffId !== eAbsent && a.from <= eTo && a.to >= eFrom)
+          .forEach(a => out.push({ key: `${r.id}|${a.staffId}|${a.from}`, titular: r.absentName, from: lo(a.from), to: hi(a.to), text: `поема ${a.name}` }))
+      return out
+    })
+  }, [editId, eAbsent, eFrom, eTo, rows])
+
   // Прилага решенията за тези часове след записа на отсъствието; makeOrders — да издаде и заповедите за новите колеги
   async function applyDuties(absent: string, makeOrders: boolean) {
     const errs: string[] = []
@@ -793,7 +821,32 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               {nExtra.length === 0 && <div className="mt-1.5"><KtPartsEditor parts={ktParts} onChange={setKtParts} from={from} to={to} base={ktArticle} /></div>}
             </div>
           </div>
-          {newSubstitutable && (<>
+          {existingNew.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3 space-y-2">
+              {existingNew.map(x => {
+                const r = rows.find(y => y.id === x.id)
+                const who = r ? (r.assigns.length ? uniqueSubs(r.assigns).map(a => a.name).join(', ') : r.substituteName) : null
+                const ord = r ? orderRef(r) : null
+                return (
+                  <div key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-amber-900">
+                    <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                    <span>
+                      За {r?.absentName || 'този колега'} вече има отсъствие {x.from === x.to ? fmt(x.from) : `${fmt(x.from)} – ${fmt(x.to)}`}
+                      {r && <span className="font-light"> · заместник: {who || 'няма'}{ord ? ` · заповед № ${ord.n}` : ''}</span>}
+                    </span>
+                    {r ? (
+                      <button type="button" onClick={() => { setShowNew(false); startEdit(r) }}
+                        className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-100">
+                        <Pencil size={12} /> Отвори записа
+                      </button>
+                    ) : <span className="ml-auto text-[11px] font-light text-amber-700">(в друга учебна година)</span>}
+                  </div>
+                )
+              })}
+              <p className="text-[11px] font-light text-amber-800">Промени (заместник, дни, часовете, в които колегата сам замества) се правят в съществуващия запис — втори за същите дни не се въвежда.</p>
+            </div>
+          )}
+          {newSubstitutable && !existingNew.length && (<>
           <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm cursor-pointer transition-all ${bsch ? 'bg-[#0f2240] text-white border-[#0f2240]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
             <input type="checkbox" checked={bsch} onChange={e => setBsch(e.target.checked)} className="sr-only" />
             По НП „Без свободен час"
@@ -857,7 +910,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           {!editId && overlapBox}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button onClick={() => setShowNew(false)} className="px-4 py-2 rounded-xl text-sm bg-white border border-slate-200 hover:bg-slate-100 text-slate-700">Отказ</button>
-            <button onClick={saveNew} disabled={saving || !absentId || !from || !to}
+            <button onClick={saveNew} disabled={saving || !absentId || !from || !to || existingNew.length > 0}
               className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-50 hover:opacity-90" style={{ backgroundColor: '#0f2240' }}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Запази
             </button>
@@ -1164,6 +1217,17 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             <CoverDuties duties={duties} picks={dutyPicks} onPick={(id, p) => setDutyPicks(m => ({ ...m, [id]: p }))}
               people={pedStaff()} absentId={eAbsent} absentName={staff.find(x => x.id === eAbsent) ? `${staff.find(x => x.id === eAbsent)!.first_name} ${staff.find(x => x.id === eAbsent)!.last_name}` : ''}
               defaultTo={multiOpen ? '' : eSub} />
+            {resolvedDuties.length > 0 && (
+              <div className={`${duties.length ? '' : 'border-t border-slate-100 pt-3 '}space-y-1`}>
+                <div className="text-xs text-slate-500">Вече решено — часовете, в които колегата замества в тези дни:</div>
+                {resolvedDuties.map(d => (
+                  <div key={d.key} className="flex items-center gap-2 text-[12px] font-light text-slate-600">
+                    <Check size={12} className="text-emerald-500 shrink-0" />
+                    <span>Замества <span className="text-slate-800">{d.titular}</span> · {d.from === d.to ? fmt(d.from) : `${fmt(d.from)} – ${fmt(d.to)}`} — {d.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {overlapBox}
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
