@@ -5,18 +5,22 @@ import { smartMatch } from '@/lib/search'
 import { createClient } from '@/lib/supabase/client'
 import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, Download, AlertTriangle, FileText } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
-import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, markNoCover, undoNoCover, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
+import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, markNoCover, undoNoCover, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
 import RegistryOrderPick from './RegistryOrderPick'
 import { SortHeader } from '@/components/registry/RegistryParts'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
 import type { KtPart } from '@/lib/kt'
 import { generateSubstitutionOrder } from '@/lib/docx-substitution'
 import SubstituteDayCanvas, { PALETTE } from './SubstituteDayCanvas'
+import CoverDuties, { dutyPickOf, type DutyPick } from './CoverDuties'
+import type { CoverDuty } from './actions'
 import type { SubRow } from './page'
 import { canSubstitute, canBeSubstituted } from '@/lib/pedagogues'
 import { isOpenEnd } from '@/lib/open-end'
 
 import { reasonFromKt, KT_ARTICLES, fmt, orderRef, MONTHS_BG, firstOwner, mapToRows, rowsToMap, shortName, uniqueSubs, OverNormPick, PersonCombo, DateField, EndDateField, REASON_BADGE, schoolMonths, MorePeriods, type Staff, type AssignRow } from './sub-helpers'
+
+const addDaysIso = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 
 export default function SubstitutionsClient({ rows: initial, staff, years = [], yearId = 'all', schoolYearStart = null, initialTodo }: {
   rows: SubRow[]; staff: Staff[]
@@ -230,6 +234,47 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     getAbsentHours(multiAbsent, pf, pt).then((r: any) => { if (!cancelled) setAbsHours(r?.data || {}) })
     return () => { cancelled = true }
   }, [multiOpen, multiAbsent, pf, pt])
+
+  // Часовете, в които отсъстващият САМ замества колега в тези дни — решават се в същата форма
+  const [duties, setDuties] = useState<CoverDuty[]>([])
+  const [dutyPicks, setDutyPicks] = useState<Record<string, DutyPick>>({})
+  const formOpen = showNew || !!editId
+  useEffect(() => {
+    setDutyPicks({})
+    if (!formOpen || !multiAbsent || !pf || !pt || pf > pt) { setDuties([]); return }
+    let cancelled = false
+    // „не се знае до кога“ — гледаме първите 2 седмици (заместванията се въвеждат с краен срок)
+    const hi = isOpenEnd(pt) ? addDaysIso(pf, 14) : pt
+    getCoverDuties(multiAbsent, pf, hi).then(d => { if (!cancelled) setDuties(d || []) })
+    return () => { cancelled = true }
+  }, [formOpen, multiAbsent, pf, pt])
+  // Прилага решенията за тези часове след записа на отсъствието; makeOrders — да издаде и заповедите за новите колеги
+  async function applyDuties(absent: string, makeOrders: boolean) {
+    const errs: string[] = []
+    const later: string[] = []
+    let orders = 0
+    for (const d of duties) {
+      const p = dutyPickOf(dutyPicks, d.subId)
+      if (p.mode === 'later' || (p.mode === 'person' && !p.to)) { later.push(d.titular); continue }
+      if (p.mode === 'none') {
+        const r: any = await markNoCover(d.subId, absent, d.from, d.to)
+        if (r?.error) errs.push(r.error)
+        continue
+      }
+      let ok = true
+      for (const run of d.runs) {
+        const r: any = await reassignCoverage(d.subId, absent, p.to, run.from, run.to)
+        if (r?.error) { errs.push(`${d.titular}: ${r.error}`); ok = false; break }
+      }
+      // заместник на заместника при издадена заповед → нова заповед само за неговите дни
+      if (ok && makeOrders && d.hasOrder) {
+        const g: any = await generatePartOrder(d.subId, p.to)
+        if (g?.error) errs.push(`${d.titular}: ${g.error}`)
+        else { try { await generateSubstitutionOrder(g.data) } catch { /* noop */ } orders++ }
+      }
+    }
+    return { errs, later, orders }
+  }
 
   // При редакция: разгъваме заредените периоди в картата, щом учебните дни са налични
   useEffect(() => {
@@ -471,14 +516,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       if (res.error) { toast(res.error, 'error') }
       else { try { await generateSubstitutionOrder(res.data) } catch (e) { /* noop */ } newRow = { ...newRow, hasOrder: true, noHours: !!res.data?.noHours, orderNumber: res.data?.orderNumber || null } }
     }
+    // часовете, в които отсъстващият сам замества колеги — решени в същата форма
+    const dutyRes = duties.length ? await applyDuties(absentId, orderMode === 'create') : null
     // отсъстващият замества някого в тези дни? → предупреждение (редовете се оцветяват след обновяването)
-    const covering = rows.filter(x => x.dateFrom <= data.date_to && x.dateTo >= data.date_from && (
+    const covering = dutyRes ? [] : rows.filter(x => x.dateFrom <= data.date_to && x.dateTo >= data.date_from && (
       x.assigns.length ? x.assigns.some(a => a.staffId === absentId && a.from <= data.date_to && a.to >= data.date_from)
                        : x.substituteId === absentId))
     setRows(prev => [newRow, ...prev])
     setOverNormMap(p => ({ ...p, [newRow.id]: newRow.overNorm }))
     if (!subbable) setShowAbsentOnly(true)   // да се вижда току-що въведеното отсъствие (без заместване)
-    toast(subbable ? 'Записано' : 'Отсъствието е записано — колегите го виждат в „Днес отсъстват“')
+    if (dutyRes?.errs.length) toast(dutyRes.errs.join(' · '), 'error')
+    else if (dutyRes?.later.length) toast(`Записано. За часовете на ${dutyRes.later.join(', ')} — реши по-късно (жълтата лента под реда)`)
+    else if (dutyRes) toast(dutyRes.orders ? `Записано — и ${dutyRes.orders} ${dutyRes.orders === 1 ? 'заповед' : 'заповеди'} за заместник на заместника` : 'Записано — с всички часове')
+    else toast(subbable ? 'Записано' : 'Отсъствието е записано — колегите го виждат в „Днес отсъстват“')
     // Заместник на заместника: новият заместник поема и часовете, които отсъстващият е замествал в тези дни
     if (covering.length) {
       const who = newRow.absentName, by = newRow.substituteName
@@ -572,7 +622,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       const pr: any = await saveLeavePeriods(editId, eExtra)
       if (pr?.error) { toast(pr.error, 'error'); setESaving(false); router.refresh(); return }
     }
-    toast(eExtra.length ? `Записано — ${eExtra.length + 1} периода, един заместник, една заповед` : 'Записът е обновен')
+    // часовете, в които отсъстващият сам замества колеги (при редакция — заповедите се издават под реда на титуляря)
+    const dutyRes = duties.length ? await applyDuties(eAbsent, false) : null
+    if (dutyRes?.errs.length) toast(dutyRes.errs.join(' · '), 'error')
+    else toast(eExtra.length ? `Записано — ${eExtra.length + 1} периода, един заместник, една заповед` : 'Записът е обновен')
     router.refresh()   // части/конфликти (заместник на заместника) се смятат на сървъра
     closeEdit(); setESaving(false)
   }
@@ -761,6 +814,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               </div>
             )}
           </div>
+
+          <CoverDuties duties={duties} picks={dutyPicks} onPick={(id, p) => setDutyPicks(m => ({ ...m, [id]: p }))}
+            people={pedStaff()} absentId={absentId} absentName={staff.find(x => x.id === absentId) ? `${staff.find(x => x.id === absentId)!.first_name} ${staff.find(x => x.id === absentId)!.last_name}` : ''}
+            defaultTo={multiOpen ? '' : subId} />
 
           <div className="border-t border-slate-100 pt-3 space-y-2.5">
             <div className="text-xs text-slate-500">Заповед за заместване</div>
@@ -1103,6 +1160,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </div>
               )}
             </div>
+
+            <CoverDuties duties={duties} picks={dutyPicks} onPick={(id, p) => setDutyPicks(m => ({ ...m, [id]: p }))}
+              people={pedStaff()} absentId={eAbsent} absentName={staff.find(x => x.id === eAbsent) ? `${staff.find(x => x.id === eAbsent)!.first_name} ${staff.find(x => x.id === eAbsent)!.last_name}` : ''}
+              defaultTo={multiOpen ? '' : eSub} />
 
             {overlapBox}
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
