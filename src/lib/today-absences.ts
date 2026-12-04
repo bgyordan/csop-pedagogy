@@ -47,20 +47,28 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
   const subsQ = (acting: boolean) => supabase.from('substitutions')
     .select(`id, date_from, date_to, bsch_eligible, absent_staff_id, substitute_staff_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role, position), sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)${acting ? ', acting:staff_profiles!substitutions_acting_staff_id_fkey(first_name, last_name)' : ''}`)
     .lte('date_from', today).gte('date_to', today)
-  const [subsRes, { data: assigns }, teaching] = await Promise.all([
+  const [subsRes, { data: assigns }, teaching, ncRes] = await Promise.all([
     subsQ(true),
     supabase.from('substitution_assignments')
       .select('substitution_id, substitute_staff_id, sub:staff_profiles!substitution_assignments_substitute_staff_id_fkey(first_name, last_name)')
       .lte('date_from', today).gte('date_to', today),
     teachingStaffIds(supabase),
+    // днес без заместник на заместника (поето по съвместяване) — преди SQL файла 2026-12-04 — празно
+    supabase.from('substitution_no_cover').select('substitution_id, staff_id').lte('date_from', today).gte('date_to', today),
   ])
+  // заместник, който днес отсъства, а децата са поети по съвместяване — не се показва (без подробности кой поема)
+  const noCover = new Set<string>(((ncRes as any)?.error ? [] : (ncRes as any)?.data || []).map((n: any) => `${n.substitution_id}|${n.staff_id}`))
+  const coveredBy = new Set<string>(Array.from(noCover).map(k => k.split('|')[0]))
   // преди SQL файла 2026-11-05_substitutions_acting.sql — без „кой изпълнява функциите на директор“
   const { data: subs } = subsRes.error ? await subsQ(false) : subsRes
   // заместник, който днес сам отсъства (заместник на заместника още не е посочен) — отбелязваме го
   const absentToday = new Set((subs || []).map((s: any) => s.absent_staff_id))
   const nm = (id: string | null, p: any) => p ? `${full(p)}${id && absentToday.has(id) ? ' (отсъства!)' : ''}` : ''
   const extra: Record<string, string[]> = {}
-  ;(assigns || []).forEach((a: any) => { (extra[a.substitution_id] ||= []).push(nm(a.substitute_staff_id, a.sub)) })
+  ;(assigns || []).forEach((a: any) => {
+    const list = (extra[a.substitution_id] ||= [])
+    if (!noCover.has(`${a.substitution_id}|${a.substitute_staff_id}`)) list.push(nm(a.substitute_staff_id, a.sub))
+  })
 
   // учебен календар от най-ранното начало до днес
   const list = (subs || []).filter((s: any) => s.absent)
@@ -89,13 +97,17 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
         ? (s.acting ? full(s.acting) : '')
         : opts.hideMgmt && isMgmt(s)
           ? ''   // ЗДУД / ЗДАСД — за колегите без кой води часовете
-          : extra[s.id]?.length ? extra[s.id].join(', ') : nm(s.substitute_staff_id, s.sub),
+          : extra[s.id]?.length ? extra[s.id].join(', ')
+          : extra[s.id] || noCover.has(`${s.id}|${s.substitute_staff_id}`) ? ''   // днес без заместник (съвместяване)
+          : nm(s.substitute_staff_id, s.sub),
       np: !!s.bsch_eligible,
       acting: s.absent?.role === 'director' ? (s.acting ? full(s.acting) : '—') : '',
       to: s.date_to,
       from: s.date_from as string,
+      keep: coveredBy.has(s.id),   // заместван е, днес по съвместяване — остава видим като отсъстващ
     }))
-    .filter((r: TodayAbsence & { from: string }) => opts.all || !!r.by || firstSchoolDayIsToday(r.from))
+    .filter((r: TodayAbsence & { from: string; keep: boolean }) => opts.all || !!r.by || r.keep || firstSchoolDayIsToday(r.from))
+    .map(({ keep, ...r }: TodayAbsence & { from: string; keep: boolean }) => r)
     .map(({ from, ...r }: TodayAbsence & { from: string }) => (opts.all ? { ...r, from } : r))
     .sort((a: TodayAbsence, b: TodayAbsence) => a.absent.localeCompare(b.absent, 'bg'))
 }

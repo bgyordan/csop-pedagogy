@@ -30,6 +30,8 @@ export interface SubRow {
   partOrders: { staffId: string; name: string; from: string; to: string; orderNumber: string | null }[]
   // заместник, който отсъства в дни, в които замества тук → кой поема
   conflicts: { staffId: string; name: string; from: string; to: string; suggestedId?: string | null }[]
+  // дни, в които заместникът отсъства, а заместник на заместника не е нужен (поето по съвместяване)
+  noCover: { id: string; staffId: string; name: string; from: string; to: string }[]
 }
 export default async function SubstitutionsPage({ searchParams }: { searchParams: Promise<{ y?: string; todo?: string }> }) {
   const supabase = await createClient()
@@ -51,6 +53,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   const curYear = y === 'all' ? null : (years.find(v => v.id === y) || years.find(v => v.is_current) || years[years.length - 1] || null)
   const idx = curYear ? years.indexOf(curYear) : -1
   const dayBefore = (iso: string) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) }
+  const dayAfter = (iso: string) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
   const winFrom = curYear && idx > 0 ? curYear.start_date : null
   const winTo = curYear && idx < years.length - 1 ? dayBefore(years[idx + 1].start_date) : null
   const inWindow = <T extends { gte: any; lte: any }>(q: T): T => {
@@ -61,7 +64,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   }
 
   // Всичко за списъка се чете наведнъж (успоредно), а не едно след друго
-  const [mainRes, grpRes, asgRes, staffRes, teaching] = await Promise.all([
+  const [mainRes, grpRes, asgRes, staffRes, teaching, ncRes] = await Promise.all([
     inWindow(supabase
       .from('substitutions')
       .select(`id, date_from, date_to, reason, absent_staff_id, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, over_norm,
@@ -78,7 +81,29 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     supabase.from('staff_profiles').select('id, first_name, last_name, role').eq('is_active', true),
     // с преподавателска заетост (разписание / ИЧ / учебен план) — заместват се, независимо от ролята
     teachingStaffIds(supabase),
+    // дни без заместник на заместника (поето по съвместяване); преди SQL файла 2026-12-04 — празно
+    inWindow(supabase.from('substitution_no_cover')
+      .select('id, substitution_id, staff_id, date_from, date_to, st:staff_profiles!substitution_no_cover_staff_id_fkey(first_name, last_name)'))
+      .order('date_from'),
   ])
+  const noCoverBy: Record<string, SubRow['noCover']> = {}
+  ;(((ncRes as any).error ? [] : (ncRes as any).data) || []).forEach((n: any) => {
+    ;(noCoverBy[n.substitution_id] ||= []).push({ id: n.id, staffId: n.staff_id, name: n.st ? `${n.st.first_name} ${n.st.last_name}` : '—', from: n.date_from, to: n.date_to })
+  })
+  // [from, to] без дните, отбелязани „без заместник“ — какво още чака решение
+  const minus = (from: string, to: string, cuts: { from: string; to: string }[]) => {
+    let parts = [{ from, to }]
+    cuts.forEach(c => {
+      parts = parts.flatMap(p => {
+        if (c.to < p.from || c.from > p.to) return [p]
+        const out: { from: string; to: string }[] = []
+        if (c.from > p.from) out.push({ from: p.from, to: dayBefore(c.from) })
+        if (c.to < p.to) out.push({ from: dayAfter(c.to), to: p.to })
+        return out
+      })
+    })
+    return parts
+  }
   const data = mainRes.data
   const asg = asgRes.data
   const staffRaw = staffRes.data
@@ -125,8 +150,12 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     const out: SubRow['conflicts'] = []
     cov.forEach(c => (absencesBy[c.staffId] || []).forEach(a => {
       if (a.id === r.id || a.to < c.from || a.from > c.to) return
-      const from = a.from > c.from ? a.from : c.from, to = a.to < c.to ? a.to : c.to
-      if (!out.some(x => x.staffId === c.staffId && x.from === from && x.to === to)) out.push({ staffId: c.staffId, name: c.name, from, to, suggestedId: a.subId })
+      const lo = a.from > c.from ? a.from : c.from, hi = a.to < c.to ? a.to : c.to
+      // дните, решени „без заместник (съвместяване)“, не чакат повече
+      const cuts = (noCoverBy[r.id] || []).filter(n => n.staffId === c.staffId)
+      minus(lo, hi, cuts).forEach(({ from, to }) => {
+        if (!out.some(x => x.staffId === c.staffId && x.from === from && x.to === to)) out.push({ staffId: c.staffId, name: c.name, from, to, suggestedId: a.subId })
+      })
     }))
     return out
   }
@@ -166,6 +195,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     assigns: assignsBy[r.id] || [],
     partOrders: partOrdersOf(r),
     conflicts: conflictsOf(r),
+    noCover: noCoverBy[r.id] || [],
   }))
 
   const staff = (staffRaw || []).map((s: any) => ({ ...s, teaching: teaching.has(s.id) }))

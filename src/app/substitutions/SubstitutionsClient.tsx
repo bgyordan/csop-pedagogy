@@ -5,7 +5,7 @@ import { smartMatch } from '@/lib/search'
 import { createClient } from '@/lib/supabase/client'
 import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, Download, AlertTriangle, FileText } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
-import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
+import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, markNoCover, undoNoCover, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
 import RegistryOrderPick from './RegistryOrderPick'
 import { SortHeader } from '@/components/registry/RegistryParts'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
@@ -44,6 +44,23 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     setBusyKey(null)
     if (res?.error) { toast(res.error, 'error'); return }
     toast(r.hasOrder ? 'Дните са прехвърлени — издай заповедта за новия заместник' : 'Дните са прехвърлени')
+    router.refresh()
+  }
+  // Заместник на заместника не е нужен — децата са поети по съвместяване (без заповед и без лекторски)
+  async function doNoCover(r: SubRow, c: SubRow['conflicts'][number]) {
+    const k = cKey(r, c)
+    setBusyKey(k)
+    const res: any = await markNoCover(r.id, c.staffId, c.from, c.to)
+    setBusyKey(null)
+    if (res?.error) { toast(res.error, 'error'); return }
+    toast('Отбелязано — без заместник в тези дни (съвместяване)')
+    router.refresh()
+  }
+  async function doUndoNoCover(id: string) {
+    setBusyKey(`nc|${id}`)
+    const res: any = await undoNoCover(id)
+    setBusyKey(null)
+    if (res?.error) { toast(res.error, 'error'); return }
     router.refresh()
   }
   // „Разписанието е пълно“ — ръчно потвърждение, когато системата смята, че часовете не стигат
@@ -386,7 +403,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
            reason: r.reason, hasOrder: !!r.substitution_order_id, bsch: r.bsch_eligible === true, ktArticle: r.kt_article,
       manualNumber: r.manual_order_number || null, manualDate: r.manual_order_date || null, noOrder: r.no_order_needed === true,
       overNorm: r.over_norm !== false,
-      assigns: [], partOrders: [], conflicts: [],
+      assigns: [], partOrders: [], conflicts: [], noCover: [],
     } as SubRow
   }
   const selectCols = `id, date_from, date_to, reason, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, kt_article, over_norm,
@@ -921,8 +938,27 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 disabled:opacity-50">
                       {busyKey === k ? <Loader2 size={12} className="animate-spin" /> : <ArrowRight size={12} />} Прехвърли дните
                     </button>
+                    <button onClick={() => doNoCover(r, c)} disabled={busyKey === k}
+                      title="Децата са поети по съвместяване — без заместник на заместника, без заповед и без лекторски"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+                      Без заместник (съвместяване)
+                    </button>
                   </div>
                 )})}
+              </div>
+            )}
+            {r.noCover.length > 0 && (
+              <div className="px-4 pb-2 pt-1.5 border-t border-slate-100 space-y-1" onClick={e => e.stopPropagation()}>
+                {r.noCover.map(n => (
+                  <div key={n.id} className="flex flex-wrap items-center gap-2 text-[11px] font-light text-slate-500">
+                    <UserX size={12} className="text-slate-400 shrink-0" />
+                    <span><span className="text-slate-700">{n.name}</span> отсъства {n.from === n.to ? fmt(n.from) : `${fmt(n.from)} – ${fmt(n.to)}`} — без заместник (съвместяване), без лекторски</span>
+                    <button onClick={() => doUndoNoCover(n.id)} disabled={busyKey === `nc|${n.id}`} title="Отмени — пак ще пита кой поема дните"
+                      className="ml-auto p-1 rounded-md text-slate-300 hover:text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+                      {busyKey === `nc|${n.id}` ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
             {r.partOrders.length > 0 && (
