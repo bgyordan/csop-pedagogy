@@ -601,6 +601,33 @@ export async function reassignCoverage(substitutionId: string, fromStaffId: stri
   return { success: true }
 }
 
+// Заместник на заместника НЕ Е НУЖЕН: заместникът отсъства, но децата са поети по съвместяване.
+// Без нова заповед и без лекторски — дните на отсъстващия заместник и без това отпадат от декларациите му.
+// Записът само пази следа и маха предупреждението „кой поема часовете“.
+export async function markNoCover(substitutionId: string, staffId: string, from: string, to: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Не сте влезли' }
+  if (!substitutionId || !staffId || !from || !to || from > to) return { error: 'Невалиден период' }
+  const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single()
+  const { error } = await supabase.from('substitution_no_cover').insert({
+    substitution_id: substitutionId, staff_id: staffId, date_from: from, date_to: to, created_by: me?.id || null,
+  })
+  if (error) return { error: /does not exist|schema cache/i.test(error.message) ? 'Пуснете SQL файла 2026-12-04_substitution_no_cover.sql' : error.message }
+  revalidatePath('/substitutions')
+  return { success: true }
+}
+
+export async function undoNoCover(id: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Не сте влезли' }
+  const { error } = await supabase.from('substitution_no_cover').delete().eq('id', id)
+  if (error) return { error: error.message }
+  revalidatePath('/substitutions')
+  return { success: true }
+}
+
 // Отделна заповед за част от заместването (заместник на заместника): само дните/часовете на този колега,
 // които не са в издадената заповед. Ако вече има своя заповед — изтегля се пак, със същия номер.
 export async function generatePartOrder(substitutionId: string, staffId: string, forceHours: boolean = false) {
