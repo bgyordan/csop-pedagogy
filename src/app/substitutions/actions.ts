@@ -601,6 +601,60 @@ export async function reassignCoverage(substitutionId: string, fromStaffId: stri
   return { success: true }
 }
 
+// ── КОГО ЗАМЕСТВА ОТСЪСТВАЩИЯТ в тези дни ──
+// Когато колега отсъства, трябва да се покрият ВСИЧКИ часове, които е щял да работи: и неговите (разписанието),
+// и тези, в които той замества друг. Тук — вторите: по едно на всяко заместване, с дните и часовете.
+// Пропускат се дните, вече отбелязани „без заместник (съвместяване)“, и тези, вече прехвърлени на друг.
+export type CoverDuty = { subId: string; titular: string; from: string; to: string; hasOrder: boolean; days: { iso: string; hours: string[] }[]; runs: { from: string; to: string }[] }
+export async function getCoverDuties(staffId: string, from: string, to: string): Promise<CoverDuty[]> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user || !staffId || !from || !to || from > to) return []
+  const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
+  const { data: subs } = await supabase.from('substitutions')
+    .select('id, absent_staff_id, substitute_staff_id, date_from, date_to, substitution_order_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name)')
+    .lte('date_from', to).gte('date_to', from).neq('absent_staff_id', staffId)
+  if (!subs?.length) return []
+  const assignMap = await assignmentsBySub(supabase, subs.map((x: any) => x.id))
+  const nc = await supabase.from('substitution_no_cover').select('substitution_id, date_from, date_to').eq('staff_id', staffId).lte('date_from', to).gte('date_to', from)
+  const noCover: Record<string, Range[]> = {}
+  ;(nc.error ? [] : nc.data || []).forEach((n: any) => { (noCover[n.substitution_id] ||= []).push({ from: n.date_from, to: n.date_to }) })
+
+  const out: CoverDuty[] = []
+  for (const sub of subs as any[]) {
+    const ranges = coverageOf(sub, assignMap[sub.id])[staffId]
+    if (!ranges) continue
+    const lo = sub.date_from > from ? sub.date_from : from
+    const hi = sub.date_to < to ? sub.date_to : to
+    const byTerm = await slotsByTerm(supabase, sub.absent_staff_id, cy?.id)
+    const days = (await workdays(supabase, lo, hi))
+      .filter(w => inRanges(w.iso, ranges) && !inRanges(w.iso, noCover[sub.id] || []))
+      .map(w => ({
+        iso: w.iso,
+        hours: coveredItems(w.iso, byTerm[w.term].filter(x => x.day === w.dow).sort((a, b) => a.period - b.period), ranges)
+          .map(x => `${PERIOD_LABEL[x.period] ?? x.period}${x.period <= 7 ? '. час' : ''} · ${x.cls}${x.subject ? ' — ' + x.subject : ''}`),
+      }))
+      .filter(d => d.hours.length > 0)
+    if (!days.length) continue
+    // непрекъснати отрязъци без дните „без заместник“ — за прехвърлянето (да не прехвърли и тях)
+    let runs = [{ from: days[0].iso, to: days[days.length - 1].iso }]
+    ;(noCover[sub.id] || []).forEach(c => {
+      runs = runs.flatMap(r => {
+        if (c.to < r.from || c.from > r.to) return [r]
+        const parts: { from: string; to: string }[] = []
+        if (c.from > r.from) parts.push({ from: r.from, to: addDays(c.from, -1) })
+        if (c.to < r.to) parts.push({ from: addDays(c.to, 1), to: r.to })
+        return parts
+      })
+    })
+    out.push({
+      subId: sub.id, titular: sub.absent ? `${sub.absent.first_name} ${sub.absent.last_name}` : '—',
+      from: days[0].iso, to: days[days.length - 1].iso, hasOrder: !!sub.substitution_order_id, days, runs,
+    })
+  }
+  return out.sort((a, b) => a.from.localeCompare(b.from) || a.titular.localeCompare(b.titular, 'bg'))
+}
+
 // Заместник на заместника НЕ Е НУЖЕН: заместникът отсъства, но децата са поети по съвместяване.
 // Без нова заповед и без лекторски — дните на отсъстващия заместник и без това отпадат от декларациите му.
 // Записът само пази следа и маха предупреждението „кой поема часовете“.
