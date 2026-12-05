@@ -1,6 +1,6 @@
 // Помощник на приложението ЕИС. Нарочно НЕ пази страници и данни на устройството (лични данни на деца) —
 // единствената му работа е при липса на интернет да покаже понятна страница вместо грешка на браузъра.
-const CACHE = 'eis-offline-v1'
+const CACHE = 'eis-offline-v2'
 const OFFLINE = '/offline.html'
 
 self.addEventListener('install', e => {
