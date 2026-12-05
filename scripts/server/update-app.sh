@@ -24,7 +24,7 @@ say() { echo "[$(date '+%F %T')] $*"; }
 say "=== Обновяване на $PM2_NAME ($APP_DIR)"
 
 cd "$APP_DIR"
-lockhash() { cat package-lock.json bun.lock bun.lockb 2>/dev/null | sha1sum | cut -d' ' -f1; }
+lockhash() { { cat package-lock.json bun.lock bun.lockb 2>/dev/null || true; } | sha1sum | cut -d' ' -f1; }
 OLD_LOCK_HASH="$(lockhash)"
 git pull --ff-only
 NEW_REV="$(git rev-parse --short HEAD)"
@@ -32,8 +32,9 @@ say "Код: $NEW_REV"
 
 # 1) Копие за компилиране — всичко без .next и node_modules (вкл. .env.local)
 say "Копие за компилиране в $BUILD_DIR"
-mkdir -p "$BUILD_DIR"
-rsync -a --delete --exclude '.next' --exclude 'node_modules' --exclude '.git' "$APP_DIR"/ "$BUILD_DIR"/
+rm -rf "$BUILD_DIR"; mkdir -p "$BUILD_DIR"
+tar -C "$APP_DIR" --exclude=./.next --exclude=./.next-prev --exclude=./node_modules --exclude=./node_modules-prev --exclude=./.git -cf - . \
+  | tar -C "$BUILD_DIR" -xf -
 
 # 2) Зависимости в копието (работещото приложение не се пипа)
 cd "$BUILD_DIR"
