@@ -74,16 +74,28 @@ say "Рестартиран $PM2_NAME → $NEW_REV"
 # 5) Проверка след рестарт; при неуспех — връщане към предишната версия
 PORT="$(pm2 jlist | python3 -c "import json,sys;a=[p for p in json.load(sys.stdin) if p['name']=='$PM2_NAME'];print((a[0]['pm2_env'].get('env',{}) or {}).get('PORT','') if a else '')" 2>/dev/null || true)"
 [ -z "$PORT" ] && { [ "$PM2_NAME" = "csop-web" ] && PORT=3001 || PORT=3000; }
+# Истинска страница, не само пренасочване: ЕИС → /auth/login (без вход), сайт → /
+if [ -z "${CHECK_PATH:-}" ]; then
+  if [ "$PM2_NAME" = "csop" ]; then CHECK_PATH="/auth/login"; else CHECK_PATH="/"; fi
+fi
 ok=0
-for i in $(seq 1 15); do
+for i in $(seq 1 20); do
   sleep 2
-  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" || true)"
-  if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then ok=1; break; fi
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT$CHECK_PATH" || true)"
+  [ "$code" = "200" ] && { ok=1; break; }
 done
+# и няма свежи грешки в лога на PM2 след рестарта
 if [ "$ok" = 1 ]; then
-  say "ОК — отговаря на порт $PORT (HTTP $code)"
+  sleep 2
+  ERRLOG="$(pm2 jlist | python3 -c "import json,sys;a=[p for p in json.load(sys.stdin) if p['name']=='$PM2_NAME'];print(a[0]['pm2_env'].get('pm_err_log_path','') if a else '')" 2>/dev/null || true)"
+  if [ -n "$ERRLOG" ] && [ -f "$ERRLOG" ] && tail -n 20 "$ERRLOG" | grep -qE "is not a function|Cannot find module|React Client Manifest"; then
+    if tail -n 20 "$ERRLOG" | grep -q "$(date '+%Y-%m-%dT%H:%M')"; then ok=0; code="грешка в лога"; fi
+  fi
+fi
+if [ "$ok" = 1 ]; then
+  say "ОК — $CHECK_PATH на порт $PORT отговаря (HTTP $code)"
 else
-  say "ГРЕШКА — не отговаря след рестарт. Връщам предишната версия."
+  say "ГРЕШКА — $CHECK_PATH на порт $PORT: $code. Връщам предишната версия."
   if [ -d "$PREV_DIR/.next" ]; then rm -rf .next && mv "$PREV_DIR/.next" .next; fi
   if [ -d "$PREV_DIR/node_modules" ]; then rm -rf node_modules && mv "$PREV_DIR/node_modules" node_modules; fi
   pm2 restart "$PM2_NAME" --update-env --time
