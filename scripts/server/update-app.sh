@@ -16,6 +16,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-$HOME/csop-pedagogy}"
 PM2_NAME="${PM2_NAME:-csop}"
 BUILD_DIR="${BUILD_DIR:-$HOME/.build-$PM2_NAME}"
+PREV_DIR="$HOME/.prev-$PM2_NAME"   # предишната версия (за връщане), извън папката на кода
 LOG_DIR="$HOME/logs"
 mkdir -p "$LOG_DIR"
 exec > >(tee -a "$LOG_DIR/update-$PM2_NAME.log") 2>&1
@@ -41,7 +42,12 @@ cd "$BUILD_DIR"
 if { [ -f bun.lock ] || [ -f bun.lockb ]; } && command -v bun >/dev/null; then
   RUN="bun run"; bun install --frozen-lockfile
 elif [ -f package-lock.json ]; then
-  RUN="npm run"; npm ci --no-audit --no-fund
+  RUN="npm run"
+  if ! npm ci --no-audit --no-fund; then
+    # локален package-lock.json (не е в git), останал от стара версия → нов
+    say "package-lock.json не съвпада с package.json — npm install"
+    npm install --no-audit --no-fund
+  fi
 else
   RUN="npm run"; npm install --no-audit --no-fund
 fi
@@ -54,13 +60,17 @@ say "Компилацията е готова"
 # 4) Подмяна: нова компилация (+ node_modules, ако са се сменили) и рестарт
 cd "$APP_DIR"
 NEW_LOCK_HASH="$(lockhash)"
-rm -rf .next-prev node_modules-prev
-[ -d .next ] && mv .next .next-prev
+rm -rf "$PREV_DIR" .next-prev node_modules-prev; mkdir -p "$PREV_DIR"
+[ -d .next ] && mv .next "$PREV_DIR/.next"
 mv "$BUILD_DIR/.next" .next
 if [ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" ] || [ ! -d node_modules ]; then
   say "Зависимостите са сменени — подменям и node_modules"
-  [ -d node_modules ] && mv node_modules node_modules-prev
+  [ -d node_modules ] && mv node_modules "$PREV_DIR/node_modules"
   mv "$BUILD_DIR/node_modules" node_modules
+fi
+# ако package-lock.json не е в git (локален), пазим обновения, за да съвпада следващия път
+if [ -f "$BUILD_DIR/package-lock.json" ] && ! git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
+  cp "$BUILD_DIR/package-lock.json" package-lock.json
 fi
 pm2 restart "$PM2_NAME" --update-env --time
 say "Рестартиран $PM2_NAME → $NEW_REV"
@@ -78,8 +88,8 @@ if [ "$ok" = 1 ]; then
   say "ОК — отговаря на порт $PORT (HTTP $code)"
 else
   say "ГРЕШКА — не отговаря след рестарт. Връщам предишната версия."
-  if [ -d .next-prev ]; then rm -rf .next && mv .next-prev .next; fi
-  if [ -d node_modules-prev ]; then rm -rf node_modules && mv node_modules-prev node_modules; fi
+  if [ -d "$PREV_DIR/.next" ]; then rm -rf .next && mv "$PREV_DIR/.next" .next; fi
+  if [ -d "$PREV_DIR/node_modules" ]; then rm -rf node_modules && mv "$PREV_DIR/node_modules" node_modules; fi
   pm2 restart "$PM2_NAME" --update-env --time
   exit 1
 fi
