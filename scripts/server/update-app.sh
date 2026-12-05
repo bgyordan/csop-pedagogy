@@ -25,8 +25,6 @@ say() { echo "[$(date '+%F %T')] $*"; }
 say "=== Обновяване на $PM2_NAME ($APP_DIR)"
 
 cd "$APP_DIR"
-lockhash() { { cat package-lock.json bun.lock bun.lockb 2>/dev/null || true; } | sha1sum | cut -d' ' -f1; }
-OLD_LOCK_HASH="$(lockhash)"
 git pull --ff-only
 NEW_REV="$(git rev-parse --short HEAD)"
 say "Код: $NEW_REV"
@@ -57,17 +55,15 @@ say "Компилация..."
 NEXT_TELEMETRY_DISABLED=1 $RUN build
 say "Компилацията е готова"
 
-# 4) Подмяна: нова компилация (+ node_modules, ако са се сменили) и рестарт
+# 4) Подмяна: нова компилация + нейните node_modules, после рестарт
 cd "$APP_DIR"
-NEW_LOCK_HASH="$(lockhash)"
 rm -rf "$PREV_DIR" .next-prev node_modules-prev; mkdir -p "$PREV_DIR"
 [ -d .next ] && mv .next "$PREV_DIR/.next"
 mv "$BUILD_DIR/.next" .next
-if [ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" ] || [ ! -d node_modules ]; then
-  say "Зависимостите са сменени — подменям и node_modules"
-  [ -d node_modules ] && mv node_modules "$PREV_DIR/node_modules"
-  mv "$BUILD_DIR/node_modules" node_modules
-fi
+# node_modules винаги идват от копието — точно тези, с които е компилирано
+# (иначе нова компилация + стари библиотеки = срив, напр. „ensureInstrumentation is not a function“)
+[ -d node_modules ] && mv node_modules "$PREV_DIR/node_modules"
+mv "$BUILD_DIR/node_modules" node_modules
 # ако package-lock.json не е в git (локален), пазим обновения, за да съвпада следващия път
 if [ -f "$BUILD_DIR/package-lock.json" ] && ! git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
   cp "$BUILD_DIR/package-lock.json" package-lock.json
