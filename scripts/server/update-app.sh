@@ -68,6 +68,8 @@ mv "$BUILD_DIR/node_modules" node_modules
 if [ -f "$BUILD_DIR/package-lock.json" ] && ! git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
   cp "$BUILD_DIR/package-lock.json" package-lock.json
 fi
+ERRLOG="$(pm2 jlist | python3 -c "import json,sys;a=[p for p in json.load(sys.stdin) if p['name']=='$PM2_NAME'];print(a[0]['pm2_env'].get('pm_err_log_path','') if a else '')" 2>/dev/null || true)"
+ERR_BEFORE=0; [ -n "$ERRLOG" ] && [ -f "$ERRLOG" ] && ERR_BEFORE="$(wc -l < "$ERRLOG")"
 pm2 restart "$PM2_NAME" --update-env --time
 say "Рестартиран $PM2_NAME → $NEW_REV"
 
@@ -84,12 +86,12 @@ for i in $(seq 1 20); do
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT$CHECK_PATH" || true)"
   [ "$code" = "200" ] && { ok=1; break; }
 done
-# и няма свежи грешки в лога на PM2 след рестарта
+# и няма НОВИ грешки в лога на PM2 (само редовете след рестарта)
 if [ "$ok" = 1 ]; then
   sleep 2
-  ERRLOG="$(pm2 jlist | python3 -c "import json,sys;a=[p for p in json.load(sys.stdin) if p['name']=='$PM2_NAME'];print(a[0]['pm2_env'].get('pm_err_log_path','') if a else '')" 2>/dev/null || true)"
-  if [ -n "$ERRLOG" ] && [ -f "$ERRLOG" ] && tail -n 20 "$ERRLOG" | grep -qE "is not a function|Cannot find module|React Client Manifest"; then
-    if tail -n 20 "$ERRLOG" | grep -q "$(date '+%Y-%m-%dT%H:%M')"; then ok=0; code="грешка в лога"; fi
+  if [ -n "$ERRLOG" ] && [ -f "$ERRLOG" ] && \
+     tail -n +"$((ERR_BEFORE + 1))" "$ERRLOG" | grep -qE "is not a function|Cannot find module|React Client Manifest"; then
+    ok=0; code="нова грешка в лога"
   fi
 fi
 if [ "$ok" = 1 ]; then
