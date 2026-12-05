@@ -10,15 +10,46 @@
   img{width:72px;height:72px;border-radius:18px}
   h1{font-size:1.15rem;margin:1rem 0 .4rem}
   p{font-size:.9rem;line-height:1.5;color:#475569;margin:0 0 1.25rem}
+  .small{font-size:.78rem;color:#64748b;margin:1rem 0 0}
   button{font:inherit;font-size:.9rem;padding:.6rem 1.4rem;border:0;border-radius:.8rem;background:#0f2240;color:#fff;cursor:pointer}
 </style>
 </head>
 <body>
   <div class="card">
     <img src="/icons/eis-192.png" alt="">
-    <h1>Няма връзка с интернет</h1>
-    <p>Системата работи само с връзка. Проверете Wi‑Fi или мобилните данни и опитайте пак.</p>
+    <h1 id="t">Няма връзка с интернет</h1>
+    <p id="m">Системата работи само с връзка. Проверете Wi‑Fi или мобилните данни и опитайте пак.</p>
     <button onclick="location.reload()">Опитай пак</button>
+    <p class="small" id="s"></p>
   </div>
+<script>
+  // Разграничава „няма интернет на устройството“ от „сървърът на ЕИС не отговаря“
+  // и опитва отново сам на всеки 10 секунди; щом ЕИС отговори — връща към страницата.
+  (function () {
+    var t = document.getElementById('t'), m = document.getElementById('m'), s = document.getElementById('s');
+    function show() {
+      if (navigator.onLine) {
+        t.textContent = 'Сървърът на ЕИС не отговаря';
+        m.textContent = 'Интернетът на устройството работи, но системата временно не е достъпна. Опитваме отново автоматично.';
+      } else {
+        t.textContent = 'Няма връзка с интернет';
+        m.textContent = 'Системата работи само с връзка. Проверете Wi‑Fi или мобилните данни.';
+      }
+    }
+    var n = 0;
+    function check() {
+      show();
+      n++;
+      s.textContent = 'Проверка ' + n + ' · ' + new Date().toLocaleTimeString('bg-BG');
+      fetch('/manifest.webmanifest?ping=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (r.ok) location.reload(); })
+        .catch(function () {});
+    }
+    window.addEventListener('online', check);
+    window.addEventListener('offline', show);
+    check();
+    setInterval(check, 10000);
+  })();
+</script>
 </body>
 </html>

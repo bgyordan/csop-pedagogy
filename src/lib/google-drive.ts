@@ -49,6 +49,12 @@ async function drive(path: string, init: RequestInit = {}, maxRetries = 3) {
     // четене — винаги; запис (POST/PATCH) — само при 429/503, когато Google със сигурност не е изпълнил заявката (без дубликати)
     const safe = !init.method || init.method === 'GET' || res.status === 429 || res.status === 503
     if (RETRY.has(res.status) && safe && attempt < maxRetries) { await sleep(400 * 2 ** attempt + Math.random() * 300); continue }
+    // Очакван случай: адрес без Google профил (напр. някои @edu.mon.bg) — Google отказва права без покана по имейл.
+    // Извикващите го прихващат като „няма такъв акаунт“; колегата има достъп през другия си акаунт. Не пълним лога.
+    const reason = j?.error?.errors?.[0]?.reason
+    if (res.status === 400 && reason === 'invalidSharingRequest') {
+      throw new Error(j?.error?.message || 'Адресът няма Google профил')
+    }
     // в лога на сървъра (pm2 logs csop) — коя заявка и какво точно казва Google
     console.error('[drive]', res.status, init.method || 'GET', decodeURIComponent(path).slice(0, 300), JSON.stringify(j?.error || {}).slice(0, 500))
     throw new Error(j?.error?.message || `Drive грешка ${res.status}`)
