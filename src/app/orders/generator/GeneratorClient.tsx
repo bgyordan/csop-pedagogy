@@ -95,12 +95,15 @@ export default function GeneratorClient(p: Props) {
   const [showInvalid, setShowInvalid] = useState(false)
   const [busy, setBusy] = useState<'' | 'word' | 'reg'>('')
   const [saveTplOpen, setSaveTplOpen] = useState(false)
+  // избор при вписване: нов номер или някой от резервираните
+  const [regChoice, setRegChoice] = useState<{ seq: number; reserved: ReservedOrder[] } | null>(null)
   const dirty = useRef(false)
 
   const setUrl = (q: string) => { if (typeof window !== 'undefined') window.history.replaceState(null, '', `/orders/generator${q}`) }
 
   function start(t: OrderTemplate, init?: Partial<Draft>, asNew = true) {
-    const base: Data = { ...(t.defaults?.(ctx) || {}), __date: todayIso(), __control: controlFor(t.control), __deliver: 'all', __index: guessIndex(t, p.nomenclature) }
+    // defaults на шаблона са последни — може да сменят напр. връчването („…и на счетоводството“)
+    const base: Data = { __date: todayIso(), __control: controlFor(t.control), __deliver: 'all', __index: guessIndex(t, p.nomenclature), ...(t.defaults?.(ctx) || {}) }
     setTpl(t)
     setData(init?.data ? { ...base, ...init.data, ...(asNew ? { __date: todayIso() } : {}) } : base)
     setBody(init?.body || null)
@@ -176,12 +179,12 @@ export default function GeneratorClient(p: Props) {
   }, [data, body])
 
   // ─── действия ───
-  async function downloadWord(number?: string | null) {
+  async function downloadWord(number?: string | null, dateOverride?: string) {
     if (!shown) return
     setBusy('word')
     try {
       const { generateOrderDocx } = await import('@/lib/docx-order')
-      await generateOrderDocx({ body: shown, number: number ?? reg?.number ?? null, date, director: ctx.director?.name || '', people })
+      await generateOrderDocx({ body: shown, number: number ?? reg?.number ?? null, date: dateOverride || date, director: ctx.director?.name || '', people })
     } catch (e: any) { notify(`Word файлът не се създаде: ${e?.message || e}`) }
     setBusy('')
   }
@@ -196,11 +199,22 @@ export default function GeneratorClient(p: Props) {
     if (!date) { notify('Изберете дата на заповедта.'); return }
     setBusy('reg')
     const seq = await nextOrderSeq(supabase, date)
+    // има ли резервирани номера — тогава питаме: нов номер или резервиран
+    const { data: rs } = await supabase.from('orders').select('id, number, date, seq, description')
+      .eq('is_reserved', true).order('date', { ascending: true }).order('seq', { ascending: true })
+    if (rs && rs.length) { setRegChoice({ seq, reserved: rs as ReservedOrder[] }); setBusy(''); return }
     const ok = await confirmDialog(
       `Заповедта „${subject}“ ще бъде вписана в Книгата за заповеди с № ${orderNumber(seq, date)}.\n\nСлед вписването: изтеглете Word, разпечатайте, подпишете и прикачете сканираното копие към записа в „Заповеди“.`,
       { title: 'Вписване в Книгата за заповеди', confirmLabel: 'Впиши' },
     )
     if (!ok) { setBusy(''); return }
+    await registerNew(seq)
+  }
+
+  /** Вписване с нов пореден номер (датата е тази от „Реквизити“) */
+  async function registerNew(seq: number) {
+    if (!tpl) return
+    setBusy('reg')
     // номерът се взима отново точно преди записа — някой може да е вписал заповед междувременно
     const seq2 = await nextOrderSeq(supabase, date)
     const number = orderNumber(seq2, date)
@@ -221,6 +235,37 @@ export default function GeneratorClient(p: Props) {
     notify(seq2 !== seq ? `Вписана с № ${number} (номерът се смени — междувременно е вписана друга заповед).` : `Вписана в Книгата: № ${number}`, 'success')
     setBusy('')
     await downloadWord(number)
+  }
+
+  /** Вписване в резервиран номер: номерът и датата са на резервацията (напр. от септември), заповедта приема нейната дата */
+  async function registerReserved(r: ReservedOrder) {
+    if (!tpl) return
+    setRegChoice(null)
+    setBusy('reg')
+    const { data: upd, error } = await supabase.from('orders').update({
+      title: subject, nomenclature_item: data.__index || null, is_reserved: false,
+      description: 'Създадена с генератора на заповеди (в резервиран номер)',
+    }).eq('id', r.id).eq('is_reserved', true).select('id')
+    if (error || !upd || !upd.length) {
+      notify(error ? `Грешка при вписването: ${error.message}` : `Номер ${r.number} вече не е свободен — изберете друг.`)
+      setBusy(''); return
+    }
+    const rDate = String(r.date).slice(0, 10)
+    const nextData = { ...data, __date: rDate }
+    dirty.current = false
+    setData(nextData)
+    if (p.ready) {
+      const row = { order_id: r.id, order_number: r.number, registered_at: new Date().toISOString(), title: subject, data: nextData, body, order_date: rDate, updated_at: new Date().toISOString() }
+      if (draftId) await supabase.from('order_drafts').update(row).eq('id', draftId)
+      else {
+        const { data: ins } = await supabase.from('order_drafts').insert({ ...row, template_key: tpl.key, kind: 'draft', created_by: p.meId }).select('*').single()
+        if (ins) { setDraftId(ins.id); setUrl(`?d=${ins.id}`); setDrafts(ds => [ins as Draft, ...ds]) }
+      }
+    }
+    setReg({ order_id: r.id, number: r.number })
+    notify(`Вписана в резервирания № ${r.number}`, 'success')
+    setBusy('')
+    await downloadWord(r.number, rDate)
   }
 
   async function saveAsTemplate(name: string) {
@@ -407,6 +452,8 @@ export default function GeneratorClient(p: Props) {
       </div>
 
       {saveTplOpen && <NameDialog initial={tpl.title} onClose={() => setSaveTplOpen(false)} onSave={saveAsTemplate} />}
+      {regChoice && <RegisterDialog subject={subject} newNumber={orderNumber(regChoice.seq, date)} reserved={regChoice.reserved}
+        onClose={() => setRegChoice(null)} onNew={() => { setRegChoice(null); registerNew(regChoice.seq) }} onReserved={registerReserved} />}
     </div>
   )
 }
@@ -666,6 +713,56 @@ function NameDialog({ initial, onClose, onSave }: { initial: string; onClose: ()
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={onClose} className="px-3 py-2 rounded-xl text-xs text-slate-600 bg-slate-100 hover:bg-slate-200">Отказ</button>
           <button disabled={!name.trim()} onClick={() => onSave(name.trim())} className="px-4 py-2 rounded-xl text-xs font-medium text-white bg-[#0f2240] disabled:opacity-50">Запази</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type ReservedOrder = { id: string; number: string; date: string; seq: number | null; description: string | null }
+
+/** При вписване, когато има резервирани номера: нов пореден номер или резервиран (номерът и датата са на резервацията) */
+function RegisterDialog({ subject, newNumber, reserved, onClose, onNew, onReserved }: {
+  subject: string; newNumber: string; reserved: ReservedOrder[]
+  onClose: () => void; onNew: () => void; onReserved: (r: ReservedOrder) => void
+}) {
+  const [pick, setPick] = useState<string>('new')
+  const chosen = reserved.find(r => r.id === pick)
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
+        <h3 className="text-sm font-semibold text-[#0f2240]">Вписване в Книгата за заповеди</h3>
+        <p className="text-xs text-slate-500 mt-1 line-clamp-2">{subject}</p>
+        <div className="mt-4 space-y-1.5 max-h-[50vh] overflow-y-auto pr-1">
+          <label className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${pick === 'new' ? 'border-[#0f2240] bg-slate-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+            <input type="radio" checked={pick === 'new'} onChange={() => setPick('new')} className="accent-[#0f2240]" />
+            <span className="flex-1 min-w-0">
+              <span className="block text-[13px] text-slate-800">Нов номер</span>
+              <span className="block text-[11px] text-slate-500 tabular-nums">№ {newNumber}</span>
+            </span>
+          </label>
+          <div className="text-[11px] uppercase tracking-widest text-slate-400 pt-2 pb-0.5 px-1">Резервирани номера</div>
+          {reserved.map(r => (
+            <label key={r.id} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${pick === r.id ? 'border-amber-400 bg-amber-50' : 'border-amber-100 bg-amber-50/40 hover:bg-amber-50'}`}>
+              <input type="radio" checked={pick === r.id} onChange={() => setPick(r.id)} className="accent-amber-600" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[13px] text-slate-800 tabular-nums">№ {r.number}</span>
+                {r.description && <span className="block text-[11px] text-slate-500 truncate">{r.description}</span>}
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500 mt-3">
+          {chosen
+            ? `Заповедта приема номера и датата на резервацията (${dmy(String(chosen.date).slice(0, 10))} г.).`
+            : 'След вписването: изтеглете Word, разпечатайте, подпишете и прикачете сканираното копие.'}
+        </p>
+        <div className="flex justify-end gap-2 mt-4">
+          <button onClick={onClose} className="px-3 py-2 rounded-xl text-xs text-slate-600 bg-slate-100 hover:bg-slate-200">Отказ</button>
+          <button onClick={() => (chosen ? onReserved(chosen) : onNew())}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-white bg-[#0f2240] hover:bg-[#1a3358]">
+            {chosen ? `Впиши в № ${chosen.number.split('/')[0]}` : 'Впиши с нов номер'}
+          </button>
         </div>
       </div>
     </div>

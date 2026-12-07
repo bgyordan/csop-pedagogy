@@ -103,6 +103,33 @@ const student = (c: Ctx, id: any) => {
 const commission = (c: Ctx, chair: any, members: any) =>
   `Председател: ${who(c, chair, 'председател')}\nЧленове:\n${whoList(c, ids(members).filter(x => x !== chair), 'членове')}`
 
+/** „8,18“ / „8.18“ → 8.18; празно или невалидно → null */
+function eurAmount(v: any): number | null {
+  const n = Number(String(v ?? '').trim().replace(/\s/g, '').replace(',', '.'))
+  return String(v ?? '').trim() && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+}
+/** 0–999 с думи; neuter — „едно/две“ (евро), иначе „един/два“ (цент) */
+function bgNum(n: number, neuter: boolean): string {
+  const ones = ['нула', neuter ? 'едно' : 'един', neuter ? 'две' : 'два', 'три', 'четири', 'пет', 'шест', 'седем', 'осем', 'девет']
+  const teens = ['десет', 'единадесет', 'дванадесет', 'тринадесет', 'четиринадесет', 'петнадесет', 'шестнадесет', 'седемнадесет', 'осемнадесет', 'деветнадесет']
+  const tens = ['', '', 'двадесет', 'тридесет', 'четиридесет', 'петдесет', 'шестдесет', 'седемдесет', 'осемдесет', 'деветдесет']
+  const hundreds = ['', 'сто', 'двеста', 'триста', 'четиристотин', 'петстотин', 'шестстотин', 'седемстотин', 'осемстотин', 'деветстотин']
+  if (n < 10) return ones[n]
+  const parts: string[] = []
+  const h = Math.floor(n / 100), r = n % 100
+  if (h) parts.push(hundreds[h])
+  if (r >= 20) { parts.push(tens[Math.floor(r / 10)]); if (r % 10) parts.push(ones[r % 10]) }
+  else if (r >= 10) parts.push(teens[r - 10])
+  else if (r) parts.push(ones[r])
+  return parts.length > 1 ? `${parts.slice(0, -1).join(' ')} и ${parts[parts.length - 1]}` : parts[0]
+}
+/** 8.18 → „осем евро и осемнадесет цента“ */
+export function eurWords(v: number): string {
+  const e = Math.floor(v + 1e-9), ct = Math.round((v - e) * 100)
+  const eur = `${bgNum(e, true)} евро`
+  return ct ? `${eur} и ${bgNum(ct, false)} ${ct === 1 ? 'цент' : 'цента'}` : eur
+}
+
 const YES_NO = [{ value: 'yes', label: 'Да' }, { value: 'no', label: 'Не' }]
 
 // ─── каталог ──────────────────────────────────────────────────────────────
@@ -186,6 +213,42 @@ export const TEMPLATES: OrderTemplate[] = [
       else pts.push('Утвърденият документ да се доведе до знанието на служителите на центъра срещу подпис.')
       if (d.publish === 'yes') pts.push('Документът да се публикува на интернет страницата на центъра.')
       return { basis, verb: 'УТВЪРЖДАВАМ', points: pts, people: ids(d.responsible) }
+    },
+  },
+
+  {
+    key: 'parent_workshops', group: 'org', icon: 'heart', tint: 4,
+    title: 'Работилници за родители',
+    blurb: 'Организиране за учебната година — водещи, ставка на астрономически час, отчитане и изплащане',
+    indexHint: /възнагр|заплат|организац|дейност/i, control: 'director',
+    fields: [
+      { key: 'leaders', label: 'Водещи на работилниците', kind: 'staffs', required: true },
+      { key: 'year', label: 'Учебна година', kind: 'text', required: true, placeholder: '2026/2027', half: true },
+      { key: 'rate', label: 'Ставка (€ за астр. час)', kind: 'text', required: true, placeholder: '8,18', half: true },
+      { key: 'from', label: 'От', kind: 'date', half: true },
+      { key: 'to', label: 'До', kind: 'date', half: true },
+    ],
+    defaults: c => {
+      const y = (c.yearName.match(/(\d{4})\s*\/\s*(\d{4})/) || []) as string[]
+      return { year: c.yearName || '', rate: '8,18', __deliver: 'acc', ...(y[1] ? { from: `${y[1]}-09-15`, to: `${y[2]}-06-30` } : {}) }
+    },
+    subject: d => `Организиране на „Работилници за родители“ през учебната ${d.year || '…'} година`,
+    build: (d, c) => {
+      const rate = eurAmount(d.rate)
+      const rateText = rate === null ? MISSING('ставка')
+        : `**${rate.toFixed(2).replace('.', ',')} €** (${eurWords(rate)})`
+      return {
+        basis: `${ZPUO}, във връзка с Колективния трудов договор за системата на предучилищното и училищното образование и Вътрешните правила за работната заплата (ВПРЗ) на ЦСОП – гр. Варна`,
+        verb: 'НАРЕЖДАМ',
+        points: [
+          `Организирам провеждането на инициативата „Работилници за родители“ – групова работа с родителите на децата и учениците в ЦСОП – гр. Варна, през учебната ${val(d.year, 'учебна година')} година${has(d.from) || has(d.to) ? `, ${periodText(d.from, d.to)}` : ''}.`,
+          `Определям за водещи на работилниците:\n${whoList(c, d.leaders, 'водещи')}`,
+          'Работилниците се провеждат извън преките задължения на водещите по норматив. За всяка проведена работилница водещият отразява датата, часа (от – до), темата, продължителността в астрономически часове и броя на присъстващите родители.',
+          `За реално проведените работилници на водещите да се изплаща възнаграждение в размер на ${rateText} за един астрономически час реално отработено време.`,
+          'Изплащането да се извършва по банков път след представяне на месечен отчет-протокол за проведените часове, утвърден от директора, и подадена декларация от водещия – до 10-о число на месеца, следващ отчетния.',
+        ],
+        people: ids(d.leaders),
+      }
     },
   },
 
