@@ -682,6 +682,70 @@ export async function undoNoCover(id: string) {
   return { success: true }
 }
 
+// ── Дни без заместник (при разпределение по дни между няколко колеги) ──
+// Учебен ден, в който отсъстващият има часове, а никой от разпределението не го покрива
+// (и не е отбелязан „нарочно без заместник“). Връща непрекъснати отрязъци по заместване.
+export async function getCoverageGaps(items: {
+  id: string; absentId: string; from: string; to: string
+  assigns: { from: string; to: string }[]; okCuts: { from: string; to: string }[]
+}[]): Promise<Record<string, { from: string; to: string; days: string[] }[]>> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  const out: Record<string, { from: string; to: string; days: string[] }[]> = {}
+  if (!user || items.length === 0) return out
+  const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
+  const lo = items.reduce((m, x) => x.from < m ? x.from : m, items[0].from)
+  const hi = items.reduce((m, x) => x.to > m ? x.to : m, items[0].to)
+  await workdays(supabase, lo, hi)   // календарът — с едно четене за всички
+  const absents = Array.from(new Set(items.map(x => x.absentId)))
+  const slots = await Promise.all(absents.map(a => slotsByTerm(supabase, a, cy?.id)))
+  const byAbsent: Record<string, Record<number, Slot[]>> = Object.fromEntries(absents.map((a, i) => [a, slots[i]]))
+  for (const it of items) {
+    const bt = byAbsent[it.absentId]
+    const known = bt[1].length > 0 || bt[2].length > 0
+    const wds = await workdays(supabase, it.from, it.to)
+    const runs: { from: string; to: string; days: string[] }[] = []
+    let cur: { from: string; to: string; days: string[] } | null = null
+    for (const w of wds) {
+      const hasHours = !known || bt[w.term].some(s => s.day === w.dow)
+      const covered = it.assigns.some(a => a.from <= w.iso && a.to >= w.iso)
+      const ok = it.okCuts.some(c => c.from <= w.iso && c.to >= w.iso)
+      if (hasHours && !covered && !ok) {
+        if (cur) { cur.to = w.iso; cur.days.push(w.iso) } else { cur = { from: w.iso, to: w.iso, days: [w.iso] }; runs.push(cur) }
+      } else if (covered || ok) cur = null   // покрит / нарочно непокрит ден прекъсва отрязъка; ден без часове — не
+    }
+    if (runs.length) out[it.id] = runs
+  }
+  return out
+}
+
+// Ден без заместник → колега го поема: нов ред в разпределението (без заповед).
+// Ако заповедта за заместването вече е издадена — под реда излиза „Поема дни“ за отделна заповед.
+export async function assignGapDays(substitutionId: string, toStaffId: string, from: string, to: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Не сте влезли' }
+  if (!toStaffId) return { error: 'Избери кой поема дните' }
+  if (!from || !to || from > to) return { error: 'Невалиден период' }
+  const { data: sub } = await supabase.from('substitutions')
+    .select('absent_staff_id, over_norm, bsch_eligible').eq('id', substitutionId).single()
+  if (!sub) return { error: 'Заместването не е намерено' }
+  if (toStaffId === sub.absent_staff_id) return { error: 'Не може отсъстващият да замества сам себе си' }
+  const { data: rows } = await supabase.from('substitution_assignments')
+    .select('substitute_staff_id, date_from, date_to').eq('substitution_id', substitutionId).order('date_from')
+  if ((rows || []).some((r: any) => r.date_from <= to && r.date_to >= from)) return { error: 'Част от тези дни вече са разпределени — обнови страницата' }
+  const { error } = await supabase.from('substitution_assignments').insert({
+    substitution_id: substitutionId, substitute_staff_id: toStaffId, date_from: from, date_to: to,
+    over_norm: sub.bsch_eligible === true ? true : sub.over_norm !== false, order_id: null,
+  })
+  if (error) return { error: error.message }
+  // представителният заместник е този с най-ранния ден (както при запис от формата)
+  const first: any = (rows || [])[0]
+  if (!first || from < first.date_from) await supabase.from('substitutions').update({ substitute_staff_id: toStaffId }).eq('id', substitutionId)
+  revalidatePath('/substitutions')
+  return { success: true }
+}
+
 // Отделна заповед за част от заместването (заместник на заместника): само дните/часовете на този колега,
 // които не са в издадената заповед. Ако вече има своя заповед — изтегля се пак, със същия номер.
 export async function generatePartOrder(substitutionId: string, staffId: string, forceHours: boolean = false) {

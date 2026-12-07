@@ -3,6 +3,8 @@ import { teachingStaffIds } from '@/lib/teaching-staff'
 import { redirect } from 'next/navigation'
 import { BackButton } from '@/components/ui/BackButton'
 import SubstitutionsClient from './SubstitutionsClient'
+import { getCoverageGaps } from './actions'
+import { isOpenEnd } from '@/lib/open-end'
 export const dynamic = 'force-dynamic'
 export interface SubRow {
   id: string
@@ -32,6 +34,10 @@ export interface SubRow {
   conflicts: { staffId: string; name: string; from: string; to: string; suggestedId?: string | null }[]
   // дни, в които заместникът отсъства, а заместник на заместника не е нужен (поето по съвместяване)
   noCover: { id: string; staffId: string; name: string; from: string; to: string }[]
+  // разпределение по дни: учебни дни с часове на отсъстващия, които никой не покрива → кой поема
+  gaps: { from: string; to: string; days: string[] }[]
+  // дни, отбелязани „нарочно без заместник“ (напр. първия ден)
+  gapOk: { id: string; from: string; to: string }[]
 }
 export default async function SubstitutionsPage({ searchParams }: { searchParams: Promise<{ y?: string; todo?: string }> }) {
   const supabase = await createClient()
@@ -195,8 +201,20 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     assigns: assignsBy[r.id] || [],
     partOrders: partOrdersOf(r),
     conflicts: conflictsOf(r),
-    noCover: noCoverBy[r.id] || [],
+    // „нарочно без заместник“ се пази като ред в substitution_no_cover със staff_id = отсъстващия
+    noCover: (noCoverBy[r.id] || []).filter(n => n.staffId !== r.absent_staff_id),
+    gaps: [],
+    gapOk: (noCoverBy[r.id] || []).filter(n => n.staffId === r.absent_staff_id).map(n => ({ id: n.id, from: n.from, to: n.to })),
   }))
+  // Дни без заместник — само при разпределение по дни (един заместник покрива целия период),
+  // с крайна дата и в текущата учебна година (часовете се четат от текущото разписание)
+  const curStart = years.find(v => v.is_current)?.start_date || ''
+  const gapItems = rows
+    .filter(r => r.assigns.length > 0 && !isOpenEnd(r.dateTo) && r.dateTo >= curStart)
+    .map(r => ({ id: r.id, absentId: r.absentStaffId, from: r.dateFrom, to: r.dateTo,
+      assigns: r.assigns.map(a => ({ from: a.from, to: a.to })), okCuts: r.gapOk }))
+  const gapsBy = gapItems.length ? await getCoverageGaps(gapItems) : {}
+  rows.forEach(r => { r.gaps = gapsBy[r.id] || [] })
 
   const staff = (staffRaw || []).map((s: any) => ({ ...s, teaching: teaching.has(s.id) }))
 
