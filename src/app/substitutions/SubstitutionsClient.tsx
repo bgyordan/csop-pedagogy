@@ -5,7 +5,7 @@ import { smartMatch } from '@/lib/search'
 import { createClient } from '@/lib/supabase/client'
 import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, Download, AlertTriangle, FileText } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
-import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, markNoCover, undoNoCover, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
+import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
 import RegistryOrderPick from './RegistryOrderPick'
 import { SortHeader } from '@/components/registry/RegistryParts'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
@@ -65,6 +65,27 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     const res: any = await undoNoCover(id)
     setBusyKey(null)
     if (res?.error) { toast(res.error, 'error'); return }
+    router.refresh()
+  }
+  // Ден без заместник (разпределение по дни) → колега го поема или е нарочно без заместник
+  const gKey = (r: SubRow, g: SubRow['gaps'][number]) => `gap|${r.id}|${g.from}`
+  async function doAssignGap(r: SubRow, g: SubRow['gaps'][number]) {
+    const k = gKey(r, g)
+    if (!pick[k]) { toast('Избери кой поема дните', 'error'); return }
+    setBusyKey(k)
+    const res: any = await assignGapDays(r.id, pick[k], g.from, g.to)
+    setBusyKey(null)
+    if (res?.error) { toast(res.error, 'error'); return }
+    toast(r.hasOrder || r.manualNumber ? 'Записано — заповедта е издадена без тези дни, издай отделна заповед под реда' : 'Записано')
+    router.refresh()
+  }
+  async function doGapOk(r: SubRow, g: SubRow['gaps'][number]) {
+    const k = gKey(r, g)
+    setBusyKey(k)
+    const res: any = await markNoCover(r.id, r.absentStaffId, g.from, g.to)
+    setBusyKey(null)
+    if (res?.error) { toast(res.error, 'error'); return }
+    toast('Отбелязано — нарочно без заместник')
     router.refresh()
   }
   // „Разписанието е пълно“ — ръчно потвърждение, когато системата смята, че часовете не стигат
@@ -128,7 +149,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const needsOrder = (r: SubRow) => (!!r.substituteName || !!r.assigns?.length)
     && !r.hasOrder && !r.manualNumber && !r.noOrder && !sharedOrderWithFirst(r)
   // „За действие“: няма заместник, няма заповед или заповедта е „без часове“
-  const isTodo = (r: SubRow) => needsSub(r) || needsOrder(r) || (r.hasOrder && !!r.noHours)
+  const isTodo = (r: SubRow) => needsSub(r) || needsOrder(r) || (r.hasOrder && !!r.noHours) || (r.gaps?.length ?? 0) > 0
   const isAbsentOnly = (r: any) => !r.substituteName && !(r.assigns?.length) && !canSubstitute(r.absentRole) && !staff.find(s => s.id === r.absentStaffId)?.teaching
   const [genId, setGenId] = useState<string | null>(null)
   const [overNormMap, setOverNormMap] = useState<Record<string, boolean>>(() => Object.fromEntries(initial.map(r => [r.id, r.overNorm !== false])))
@@ -476,7 +497,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
            reason: r.reason, hasOrder: !!r.substitution_order_id, bsch: r.bsch_eligible === true, ktArticle: r.kt_article,
       manualNumber: r.manual_order_number || null, manualDate: r.manual_order_date || null, noOrder: r.no_order_needed === true,
       overNorm: r.over_norm !== false,
-      assigns: [], partOrders: [], conflicts: [], noCover: [],
+      assigns: [], partOrders: [], conflicts: [], noCover: [], gaps: [], gapOk: [],
     } as SubRow
   }
   const selectCols = `id, date_from, date_to, reason, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, kt_article, over_norm,
@@ -497,6 +518,28 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return `За този служител вече има заместване за ${list}. Редактирайте съществуващото (смяна на основанието, дните или заместника), вместо да въвеждате ново.`
   }
 
+  // Разпределение по дни: кои учебни дни с часове на отсъстващия остават без заместник
+  // (същото правило като балончето „Непокрити“ в календара) → питаме преди запис
+  async function confirmGaps(): Promise<boolean> {
+    const known = Object.keys(absHours).length > 0
+    const WD = ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота']
+    const lbl = (iso: string) => `${WD[new Date(iso + 'T00:00').getDay()]} ${iso.slice(8, 10)}.${iso.slice(5, 7)}`
+    const out: string[] = []
+    schoolDays.forEach(iso => {
+      const hs = absHours[iso] || []
+      if (known && !hs.length) return
+      const split = Object.keys(dayMap).filter(k => k.startsWith(iso + '|'))
+      if (split.length) {
+        const miss = hs.filter(h => !dayMap[`${iso}|${h.period}`]).length
+        if (miss) out.push(`${lbl(iso)} (${miss} ч.)`)
+      } else if (!dayMap[iso]) out.push(lbl(iso))
+    })
+    if (!out.length) return true
+    return confirmDialog(
+      `Без заместник ${out.length === 1 ? 'остава' : 'остават'}: ${out.join(', ')}.\n\nЗа ${out.length === 1 ? 'този ден' : 'тези дни'} няма да има заповед и лекторски. Да запазя ли така?`,
+      { title: 'Ден без заместник', confirmLabel: 'Запази така' })
+  }
+
   async function saveNew() {
     if (!absentId || !from || !to) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (nExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
@@ -507,6 +550,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (kErr) { toast(kErr, 'error'); return }
     const dup = await overlapMsg(absentId, from, to)
     if (dup) { toast(dup, 'error'); return }
+    if (subbable && multiOpen && !await confirmGaps()) return
     setSaving(true)
     const primary = !subbable ? '' : multiOpen ? firstOwner(dayMap, schoolDays) : subId
     const { data, error } = await supabase.from('substitutions').insert({
@@ -622,6 +666,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (kErr) { toast(kErr, 'error'); return }
     const dup = await overlapMsg(eAbsent, eFrom, eTo, editId)
     if (dup) { toast(dup, 'error'); return }
+    if (multiOpen && !await confirmGaps()) return
     setESaving(true)
     const primary = multiOpen ? firstOwner(dayMap, schoolDays) : eSub
     const { data, error } = await supabase.from('substitutions').update({
@@ -1055,6 +1100,40 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                     </button>
                   </div>
                 )})}
+              </div>
+            )}
+            {r.gaps.length > 0 && (
+              <div className="px-4 pb-2.5 pt-2 border-t border-amber-100 bg-amber-50/50 rounded-b-2xl space-y-1.5" onClick={e => e.stopPropagation()}>
+                {r.gaps.map(g => { const k = gKey(r, g); return (
+                  <div key={k} className="flex flex-wrap items-center gap-2 text-xs text-amber-800">
+                    <AlertTriangle size={13} className="text-amber-500 shrink-0" />
+                    <span><b className="font-medium">Без заместник:</b> {g.days.map(d => fmt(d).slice(0, 5)).join(', ')} — кой поема часовете на {r.absentName}?</span>
+                    <div className="w-56"><PersonCombo people={pedStaff()} value={pick[k] ?? ''} onChange={v => setPick(p => ({ ...p, [k]: v }))} placeholder="Кой поема…" excludeId={r.absentStaffId} /></div>
+                    <button onClick={() => doAssignGap(r, g)} disabled={busyKey === k || !pick[k]}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 disabled:opacity-50">
+                      {busyKey === k ? <Loader2 size={12} className="animate-spin" /> : <ArrowRight size={12} />} Поема
+                    </button>
+                    <button onClick={() => doGapOk(r, g)} disabled={busyKey === k}
+                      title="Денят остава без заместник умишлено (напр. първия ден) — без заповед и без лекторски"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+                      Нарочно без заместник
+                    </button>
+                  </div>
+                )})}
+              </div>
+            )}
+            {r.gapOk.length > 0 && (
+              <div className="px-4 pb-2 pt-1.5 border-t border-slate-100 space-y-1" onClick={e => e.stopPropagation()}>
+                {r.gapOk.map(n => (
+                  <div key={n.id} className="flex flex-wrap items-center gap-2 text-[11px] font-light text-slate-500">
+                    <UserX size={12} className="text-slate-400 shrink-0" />
+                    <span>{n.from === n.to ? fmt(n.from) : `${fmt(n.from)} – ${fmt(n.to)}`} — нарочно без заместник, без лекторски</span>
+                    <button onClick={() => doUndoNoCover(n.id)} disabled={busyKey === `nc|${n.id}`} title="Отмени — пак ще пита кой поема"
+                      className="ml-auto p-1 rounded-md text-slate-300 hover:text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+                      {busyKey === `nc|${n.id}` ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
             {r.noCover.length > 0 && (
