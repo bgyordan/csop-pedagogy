@@ -19,7 +19,10 @@ BUILD_DIR="${BUILD_DIR:-$HOME/.build-$PM2_NAME}"
 PREV_DIR="$HOME/.prev-$PM2_NAME"   # предишната версия (за връщане), извън папката на кода
 LOG_DIR="$HOME/logs"
 mkdir -p "$LOG_DIR"
-exec > >(tee -a "$LOG_DIR/update-$PM2_NAME.log") 2>&1
+# Изходът минава през tee (за дневника) и програмите мислят, че не пишат в терминал → махат цветовете.
+# Затова цветовете се включват изрично, когато скриптът е пуснат от терминал; в дневника отиват без цветови кодове.
+if [ -t 1 ]; then export FORCE_COLOR=1 npm_config_color=always; fi
+exec > >(tee >(sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$LOG_DIR/update-$PM2_NAME.log")) 2>&1
 
 say() { echo "[$(date '+%F %T')] $*"; }
 say "=== Обновяване на $PM2_NAME ($APP_DIR)"
