@@ -8,14 +8,15 @@ import { declarationPeriods, defaultPeriod, deadlineOf, sofiaTodayIso, DEADLINE_
 import { effectiveRates, type LecturerRates } from '@/lib/lecturer-rates'
 import { generateLecturerPaymentOrder, generateMonthlyNPDeclaration, generateMonthlyBudgetDeclaration, generateMonthlyDeclarationsBatch } from '@/lib/docx-substitution'
 import { downloadLecturerDeclarations, declPeriodLabel } from '@/lib/lecturer-decl'
+import WorkshopsCheck from './WorkshopsCheck'
 import { getCheckMonth, getCellDetail, setCheck, getSubDeclarations, getOverDeclPreview, type Check as CheckT, type CheckKind, type CheckRow, type DetailLine } from './actions'
 
-type Tab = 'sub' | 'over'
+type Tab = 'sub' | 'over' | 'ws'
 type Filter = 'all' | 'missing' | 'todo' | 'ok' | 'issue'
 type StateKey = 'current' | 'waiting' | 'missing' | 'received' | 'ok' | 'issue' | 'changed' | 'paid'
 
 const fmt = (iso: string) => iso ? iso.slice(0, 10).split('-').reverse().join('.') : ''
-const KIND_LABEL: Record<CheckKind, string> = { sub_budget: 'Бюджет', sub_np: 'НП', over: 'Над норматив' }
+const KIND_LABEL: Record<CheckKind, string> = { sub_budget: 'Бюджет', sub_np: 'НП', over: 'Над норматив', workshop: 'Работилници' }
 
 const STATE: Record<StateKey, { label: string; cls: string; dot: string }> = {
   current:  { label: 'текущ месец',               cls: 'bg-slate-50 text-slate-400 border-slate-200',      dot: 'bg-slate-300' },
@@ -206,10 +207,10 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
       {label} <span className="px-1.5 rounded-full text-[10px] bg-slate-100 text-slate-500">{count(k)}</span>
     </button>
   )
-  const bigTab = (k: Tab, label: string, n: number) => (
+  const bigTab = (k: Tab, label: string, n?: number) => (
     <button onClick={() => { setTab(k); setFilter('all'); setOpen(null) }}
       className={`relative z-10 flex-1 sm:flex-none sm:min-w-[180px] px-5 py-2.5 rounded-xl text-sm transition ${tab === k ? 'bg-white shadow-sm text-[#0f2240] font-medium' : 'text-slate-500 hover:text-slate-700'}`}>
-      {label} <span className={`ml-1 text-xs ${tab === k ? 'text-slate-400' : 'text-slate-400'}`}>{n}</span>
+      {label} {n !== undefined && <span className={`ml-1 text-xs ${tab === k ? 'text-slate-400' : 'text-slate-400'}`}>{n}</span>}
     </button>
   )
 
@@ -242,9 +243,12 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
       <div className="flex p-1 rounded-2xl bg-slate-100 w-full sm:w-fit">
         {bigTab('sub', 'Заместване', subCount)}
         {bigTab('over', 'Над норматив', overCount)}
+        {bigTab('ws', 'Работилници')}
       </div>
 
-      {(tab === 'sub' || over) && (
+      {tab === 'ws' && <WorkshopsCheck period={{ from: month.from, to: month.to, label: month.label }} today={today} />}
+
+      {tab !== 'ws' && (tab === 'sub' || over) && (
         <>
           {/* лента: филтри · търсене · заповед */}
           <div className="flex flex-wrap items-center gap-2">
