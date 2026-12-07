@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Users, FileText, BookOpen, ScrollText,
   Calendar, Shield, UserCircle, LogOut,
   Building2, Menu, X, GitBranch, BarChart3, FileSpreadsheet,
-  Inbox, ClipboardList, ListChecks, FileSignature, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Lightbulb, Cake } from 'lucide-react'
+  Inbox, ClipboardList, ListChecks, FileSignature, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Lightbulb, Cake, HeartHandshake } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { UserRole, ROLE_LABELS } from '@/types'
 import WhatsNewModal from './WhatsNewModal'
@@ -39,6 +39,7 @@ interface NavItem {
   defaultOpen?: boolean   // групата е отворена по подразбиране
   notMgmt?: boolean       // не за управата (тя го има в своя група)
   also?: string[]         // други адреси, при които пунктът свети (напр. табовете на профила)
+  workshopLeader?: boolean // само за водещите на „Работилници за родители“ (по заповедта за годината)
 }
 const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard size={16} /> },
@@ -151,6 +152,8 @@ const navItems: NavItem[] = [
       // едно място: бутонът за декларациите (един файл с всички видове) + моите замествания и часове над норматив
       // логопедите също имат лекторски над норматив (своя декларация „По Образец 1“)
       { href: '/my-lecturer', label: 'Моите лекторски', icon: <GraduationCap size={14} />, roles: ['class_teacher', 'teacher', 'educator', 'speech_therapist'] },
+      // водещите по заповедта (психолози и др.) — по 8,18 € на астрономически час
+      { href: '/my-workshops', label: 'Работилници за родители', icon: <HeartHandshake size={14} />, workshopLeader: true },
     ],
   },
   // Документи — за всички (Портфолио — без помощния персонал)
@@ -313,6 +316,24 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     })
   }
   const [isCouncil, setIsCouncil] = useState(false)
+  // водещ на „Работилници за родители“ за текущата година (без SQL файла — просто не)
+  const [isWorkshopLeader, setIsWorkshopLeader] = useState(false)
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const [{ data: prof }, { data: cy }] = await Promise.all([
+        supabase.from('staff_profiles').select('id').eq('user_id', user.id).maybeSingle(),
+        supabase.from('academic_years').select('id').eq('is_current', true).maybeSingle(),
+      ])
+      if (!prof || !cy) return
+      const { data, error } = await supabase.from('parent_workshop_leaders').select('staff_id')
+        .eq('academic_year_id', (cy as any).id).eq('staff_id', (prof as any).id).limit(1)
+      if (active && !error) setIsWorkshopLeader((data || []).length > 0)
+    })()
+    return () => { active = false }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let active = true
     ;(async () => {
@@ -384,6 +405,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   const effectiveRoles: UserRole[] = [userRole]
     function canSee(item: NavItem): boolean {
     if (item.href === '/dashboard') return true
+    if (item.workshopLeader) return isWorkshopLeader
     if (isSecretary) return item.section === 'delo' || item.section === 'settings'
      if (item.hideFromCoordinator && isCoordinator) return false
     if (item.notMgmt && isMgmt) return false

@@ -8,7 +8,7 @@ import { loadLecturerRates, effectiveRates } from '@/lib/lecturer-rates'
 // „Отчитане лекторски“ — контролният лист по хартиените декларации.
 // Самата декларация е на хартия; тук се пазят само отметките: получена → ОК / несъответствие → изплатена.
 
-export type CheckKind = 'over' | 'sub_budget' | 'sub_np'
+export type CheckKind = 'over' | 'sub_budget' | 'sub_np' | 'workshop'
 export type Check = {
   staffId: string; kind: CheckKind; from: string; to: string
   receivedAt: string | null; status: 'ok' | 'issue' | null; note: string | null
