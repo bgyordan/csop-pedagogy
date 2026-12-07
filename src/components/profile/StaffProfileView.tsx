@@ -8,6 +8,7 @@ import {
   BookOpen, Users, HeartPulse, CalendarDays, CalendarClock, GraduationCap, Award, ClipboardCheck, Landmark,
   BookUser, Images, FolderOpen, Pencil, AlertTriangle, CheckCircle2, Clock, Briefcase, School, Building2,
   ListTodo, Star, Shield, Sparkles, ArrowRight, BookMarked,
+  HeartHandshake,
 } from 'lucide-react'
 import { ROLE_LABELS, type UserRole } from '@/types'
 import { getFullName } from '@/lib/utils'
@@ -46,6 +47,9 @@ export default async function StaffProfileView({ supabase, me, tab: askedTab, se
   const isPed = PP_ROLES.includes(role)
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
   const { data: year } = await supabase.from('academic_years').select('id, name, start_date, end_date').eq('is_current', true).maybeSingle()
+  // водещ на „Работилници за родители“ за годината (без SQL файла — просто не)
+  const { data: wsLead } = await supabase.from('parent_workshop_leaders').select('staff_id').eq('academic_year_id', year?.id).eq('staff_id', me.id).limit(1)
+  const isWsLeader = (wsLead || []).length > 0
 
   // Общото за всички табове (картата горе): паралелки, портфолио, атестиране, участия
   const [students, { data: pp }, { data: ppItems }, { data: evalRows }, { data: attestHist }, { data: committees }, { data: council }] = await Promise.all([
@@ -131,6 +135,7 @@ export default async function StaffProfileView({ supabase, me, tab: askedTab, se
       { show: hasSchedule, href: scheduleHref, label: THER.includes(role) ? 'График на терапиите' : my('Моето разписание', 'Разписание'), hint: my('седмицата ми', 'седмицата'), icon: <CalendarClock size={18} />, tone: 'bg-sky-50 text-sky-700' },
       { show: self && (THER.includes(role) || THER.includes(therapyRole || '')), href: '/my-activities', label: 'Списък за терапия', hint: 'деца и сесии', icon: <HeartPulse size={18} />, tone: 'bg-rose-50 text-rose-700' },
       { show: self && (TEACH.includes(role) || role === 'speech_therapist'), href: '/my-lecturer', label: 'Моите лекторски', hint: 'замествания, над норматив', icon: <GraduationCap size={18} />, tone: 'bg-indigo-50 text-indigo-700' },
+      { show: self && isWsLeader, href: '/my-workshops', label: 'Работилници за родители', hint: 'проведени работилници, декларация', icon: <HeartHandshake size={18} />, tone: 'bg-rose-50 text-rose-700' },
       { show: self, href: '/calendar', label: 'Календар', hint: 'срокове, заседания, събития', icon: <CalendarDays size={18} />, tone: 'bg-teal-50 text-teal-700' },
       { show: self, href: '/evaluation', label: 'ДТВ и оценки', hint: 'оценъчни карти, комисии', icon: <Award size={18} />, tone: 'bg-amber-50 text-amber-700' },
       { show: self && isPed, href: '/attestation', label: 'Атестиране', hint: 'самооценка, портфолио, карта', icon: <BookMarked size={18} />, tone: 'bg-indigo-50 text-indigo-700' },
