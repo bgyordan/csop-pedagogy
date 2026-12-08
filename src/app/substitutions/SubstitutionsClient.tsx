@@ -146,7 +146,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const needsSub = (r: SubRow) => !r.substituteName && !r.assigns?.length && !r.noSchoolDays
     && (canSubstitute(r.absentRole) || !!staff.find(s => s.id === r.absentStaffId)?.teaching)
   // има заместник, но заповедта още не е издадена (нито е отбелязана ръчна / „без заповед“ / обща с период 1)
-  const needsOrder = (r: SubRow) => (!!r.substituteName || !!r.assigns?.length)
+  const needsOrder = (r: SubRow) => (!!r.substituteName || !!r.assigns?.length) && !r.noSchoolDays
     && !r.hasOrder && !r.manualNumber && !r.noOrder && !sharedOrderWithFirst(r)
   // „За действие“: няма заместник, няма заповед или заповедта е „без часове“
   const isTodo = (r: SubRow) => needsSub(r) || needsOrder(r) || (r.hasOrder && !!r.noHours) || (r.gaps?.length ?? 0) > 0
@@ -1109,6 +1109,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   </button>
                 ) : (r as any).noOrder ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 shrink-0">Без заповед</span>
+                ) : r.noSchoolDays ? (
+                  <span className="text-[11px] text-slate-400 shrink-0" title="Целият период е в неучебни дни — няма часове, заповед не трябва. Отвори редакцията и запази, за да се махне заместникът.">неучебни дни — без заповед</span>
                 ) : sharedOrderWithFirst(r) ? (
                   <span className="text-[11px] text-slate-400 shrink-0" title="Отпуск в няколко периода — една заповед за всички периоди, издава се от период 1">обща заповед — от период 1</span>
                 ) : r.substituteId ? (

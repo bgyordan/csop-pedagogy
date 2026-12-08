@@ -92,6 +92,8 @@ export default function EditCorrespondenceModal({ item, onClose, staff = [] }: P
         const oldL = all(leave), newL = all(periods)
         if (desc.includes(oldL)) desc = desc.replace(oldL, newL)
         else periods.forEach(p => { const a = leave.find(x => x.id === p.id); if (a) desc = desc.replace(lbl(a.from, a.to), lbl(p.from, p.to)) })
+        // забележката е пипана на ръка и старият период не е намерен в нея → казваме, вместо да мълчим
+        if (oldL !== newL && desc === description && description.trim()) notify(`Отсъствието е с новия период (${newL}), но текстът в забележката не се обнови сам — поправете го на ръка.`)
       }
     }
 

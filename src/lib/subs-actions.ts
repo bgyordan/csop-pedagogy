@@ -65,9 +65,23 @@ export async function getSubActions(supabase: any): Promise<SubActions> {
     })
   }
   const waiting = waitingRaw.map(row)
-  const noOrder = list
+  const noOrderRaw = list
     .filter((s: any) => hasSub(s) && !s.substitution_order_id && !s.manual_order_number && s.no_order_needed !== true && !sharedWithFirst(s))
-    .map(row)
+  // заместник за неучебни дни (ваканция) → заповед не трябва
+  const fin = noOrderRaw.filter((s: any) => !isOpenEnd(s.date_to))
+  let noOrderList = noOrderRaw
+  if (fin.length) {
+    const lo = fin.reduce((m: string, s: any) => s.date_from < m ? s.date_from : m, fin[0].date_from)
+    const hi = fin.reduce((m: string, s: any) => s.date_to > m ? s.date_to : m, fin[0].date_to)
+    const { data: cal2 } = await supabase.from('academic_calendar_days').select('date, is_school_day').gte('date', lo).lte('date', hi)
+    const days2 = (cal2 || []) as { date: string; is_school_day: boolean }[]
+    noOrderList = noOrderRaw.filter((s: any) => {
+      if (isOpenEnd(s.date_to)) return true
+      const inR = days2.filter(d => d.date >= s.date_from && d.date <= s.date_to)
+      return !(inR.length > 0 && !inR.some(d => d.is_school_day))
+    })
+  }
+  const noOrder = noOrderList.map(row)
 
   // издадени заповеди без качен файл
   const orderIds = Array.from(new Set(list.map((s: any) => s.substitution_order_id).filter(Boolean))) as string[]
