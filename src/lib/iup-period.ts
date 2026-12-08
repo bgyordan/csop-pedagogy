@@ -120,13 +120,28 @@ export function iupEntryComplete(e: IupEntry) {
 /** Колоните на monthly_absences заедно с редовете по деца — за броене кои паралелки са попълнени изцяло. */
 export const IUP_ROWS_SELECT = 'class_id, month, year, entries:absence_entries(student_id, planned_hours, realized_hours, reason)'
 
+// ── Прието от ръководството ──
+// Частни случаи (отписано и върнато дете и т.н.), които системата не може да обхване: ЗДУД/директорът
+// натиска „Приеми както е“ и отчетът се брои за подаден навсякъде. Пази се в warning_acks (kind = 'iup').
+export const IUP_ACK_KIND = 'iup'
+export const iupAckRef = (classId: string, year: number, month: number) => `${classId}:${year}-${month}`
+
+/** Приетите отчети (ref-ове) — празно, ако таблицата я няма. */
+export async function iupAccepted(supabase: any): Promise<Set<string>> {
+  const { data, error } = await supabase.from('warning_acks').select('ref').eq('kind', IUP_ACK_KIND)
+  if (error) return new Set()
+  return new Set((data || []).map((r: any) => r.ref))
+}
+
 /** Паралелките, подали ВСИЧКИ дължими отчети на прозореца (rows = monthly_absences: class_id, month, year).
  *  Ако редовете носят entries (IUP_ROWS_SELECT) — отчетът се брои само когато всички деца в него са попълнени.
- *  created (по желание): class_id → дата на създаване; месеците преди нея не се искат. */
+ *  created (по желание): class_id → дата на създаване; месеците преди нея не се искат.
+ *  accepted (по желание): приетите от ръководството отчети (iupAckRef) — броят се за подадени. */
 export function iupDoneClasses(
   rows: { class_id: string; month: number; year: number; entries?: IupEntry[] | null }[] | null | undefined,
   P: IupPeriod,
   created?: Map<string, string | null | undefined>,
+  accepted?: Set<string>,
 ) {
   const have = new Map<string, Set<string>>()
   ;(rows || []).forEach(r => {
@@ -139,7 +154,7 @@ export function iupDoneClasses(
   const done = new Set<string>()
   ids.forEach(id => {
     const s = have.get(id) || new Set<string>()
-    if (iupMonthsFor(P.months, created?.get(id)).every(x => s.has(`${x.year}-${x.month}`))) done.add(id)
+    if (iupMonthsFor(P.months, created?.get(id)).every(x => s.has(`${x.year}-${x.month}`) || !!accepted?.has(iupAckRef(id, x.year, x.month)))) done.add(id)
   })
   return done
 }

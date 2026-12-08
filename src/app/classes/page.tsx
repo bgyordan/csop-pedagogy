@@ -6,7 +6,7 @@ import { Settings2, CalendarClock, Users, Check } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import { getFullName } from '@/lib/utils'
 import CoudTabs from './CoudTabs'
-import { iupPeriod, inIup, iupDoneClasses, IUP_ROWS_SELECT } from '@/lib/iup-period'
+import { iupPeriod, inIup, iupDoneClasses, iupAccepted, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import ClassesTable, { type ClassRow } from './ClassesTable'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
 export default async function ClassesPage({
@@ -98,7 +98,7 @@ export default async function ClassesPage({
     : { data: [] as any[] }
   const filledSched = new Set((filled || []).map((x: any) => x.schedule_id))
   const hasSchedule = new Set((scheds || []).filter((x: any) => filledSched.has(x.id)).map((x: any) => x.class_id))
-  const iupSet = iupDoneClasses(iupDone as any, P, new Map((classes || []).map((c: any) => [c.id, c.created_at])))   // нова паралелка — само месеците, в които е съществувала
+  const iupSet = iupDoneClasses(iupDone as any, P, new Map((classes || []).map((c: any) => [c.id, c.created_at])), await iupAccepted(supabase))   // нова паралелка — само месеците, в които е съществувала
     const teachersByClass = new Map<string, string[]>()
   const teacherIdByClass = new Map<string, string>()
   assignments?.forEach((a: any) => {

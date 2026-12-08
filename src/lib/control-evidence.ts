@@ -1,7 +1,7 @@
 // Справка от системата за констативния протокол: какво показват данните за проверения служител към деня на проверката.
 // Взима се с бутон в черновата и се заключва с протокола (control_checks.evidence).
 import type { Evidence } from './control'
-import { IUP_ROWS_SELECT, iupEntryComplete } from './iup-period'
+import { IUP_ROWS_SELECT, iupEntryComplete, iupAccepted, iupAckRef } from './iup-period'
 
 const MONTHS = ['', 'януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември']
 const REPORT_MONTHS = [9, 10, 11, 12, 1, 2, 3, 4, 5, 6]   // реализация на ИУП: отчет до 8-мо число на следващия месец (септември — заедно с октомври, до 8.11)
@@ -39,6 +39,7 @@ export async function buildEvidence(supabase: any, o: {
       ])
     : [{ data: [] }, { data: [] }, { data: [] }]
   const withTeam = new Set((teams || []).map((t: any) => t.student_id))
+  const accepted = classIds.length ? await iupAccepted(supabase) : new Set<string>()   // приетите от ръководството = подадени
 
   const people = o.staff.map(s => {
     const lines: string[] = []
@@ -50,9 +51,10 @@ export async function buildEvidence(supabase: any, o: {
       const mineIup = (iup || []).filter((r: any) => r.class_id === c.class_id)
       const full = (r: any) => (r.entries || []).length > 0 && (r.entries || []).every(iupEntryComplete)
       const done = new Set(mineIup.filter(full).map((r: any) => `${r.year}-${r.month}`))
+      due.forEach(d => { if (accepted.has(iupAckRef(c.class_id, d.year, d.month))) done.add(`${d.year}-${d.month}`) })
       const partial = new Set(mineIup.filter((r: any) => !full(r)).map((r: any) => `${r.year}-${r.month}`))
       const missing = due.filter(d => !done.has(`${d.year}-${d.month}`) && !partial.has(`${d.year}-${d.month}`)).map(d => MONTHS[d.month])
-      const incomplete = due.filter(d => partial.has(`${d.year}-${d.month}`)).map(d => MONTHS[d.month])
+      const incomplete = due.filter(d => partial.has(`${d.year}-${d.month}`) && !done.has(`${d.year}-${d.month}`)).map(d => MONTHS[d.month])
       lines.push(`Паралелка ${name} (класен ръководител): ${kids.length} ученици${noTeam ? `, ${noTeam} без определен ЕПЛР` : ''}.`)
       if (due.length) {
         const parts = [
