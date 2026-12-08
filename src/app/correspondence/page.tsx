@@ -10,7 +10,7 @@ const PAGE_SIZE = 20
 export default async function CorrespondencePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; direction?: string; dyear?: string; f?: string; sort?: string; new?: string }>
+  searchParams: Promise<{ q?: string; page?: string; direction?: string; dyear?: string; f?: string; sort?: string; new?: string; open?: string }>
 }) {
   const params = await searchParams
   const supabase = await createClient()
@@ -58,6 +58,11 @@ export default async function CorrespondencePage({
   ])
   // с преподавателска заетост — при отпуск се заместват, независимо от ролята
   const staff = (staffRaw || []).map((s: any) => ({ ...s, teaching: teaching.has(s.id) }))
+  // ?open=<id> — отваря документа (напр. от „по молба вх. №“ в Отсъствия и замествания), дори да не е на тази страница
+  const { data: openItem } = params.open
+    ? await supabase.from('correspondence').select('*').eq('id', params.open).maybeSingle()
+    : { data: null }
+
   return (
     <div className="p-4 md:p-8">
       <BackButton />
@@ -82,6 +87,7 @@ export default async function CorrespondencePage({
         searchValue={q}
         directionValue={direction}
         openNew={params.new === '1'}
+        openItem={openItem}
         filterValue={f}
         sortValue={sort}
         counts={{ all: allCount || 0, nofile: noFileCount || 0 }}

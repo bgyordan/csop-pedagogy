@@ -41,6 +41,8 @@ export interface SubRow {
   gapOk: { id: string; from: string; to: string }[]
   /** периодът е изцяло в неучебни дни по календара (ваканция, празници) → не чака заместник */
   noSchoolDays?: boolean
+  /** входящата молба, от която е дошло отсъствието (служител + датата на молбата) */
+  leaveDoc?: { id: string; number: string } | null
 }
 export default async function SubstitutionsPage({ searchParams }: { searchParams: Promise<{ y?: string; todo?: string }> }) {
   const supabase = await createClient()
@@ -76,7 +78,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   const [mainRes, grpRes, asgRes, staffRes, teaching, ncRes] = await Promise.all([
     inWindow(supabase
       .from('substitutions')
-      .select(`id, date_from, date_to, reason, absent_staff_id, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, over_norm,
+      .select(`id, date_from, date_to, reason, absent_staff_id, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, over_norm, leave_order_date,
         absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role),
         sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`))
       .order('date_from', { ascending: false }),
@@ -209,6 +211,19 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     gaps: [],
     gapOk: (noCoverBy[r.id] || []).filter(n => n.staffId === r.absent_staff_id).map(n => ({ id: n.id, from: n.from, to: n.to })),
   }))
+  // Молбата във входящата кореспонденция, от която е дошло отсъствието: същият служител + датата на молбата
+  const withDoc = (data || []).filter((r: any) => r.leave_order_date)
+  if (withDoc.length) {
+    const ids = Array.from(new Set(withDoc.map((r: any) => r.absent_staff_id)))
+    const dates = Array.from(new Set(withDoc.map((r: any) => r.leave_order_date)))
+    const { data: docs } = await supabase.from('correspondence').select('id, number, staff_id, date')
+      .eq('direction', 'incoming').in('staff_id', ids).in('date', dates)
+    const byKey: Record<string, { id: string; number: string }> = {}
+    ;(docs || []).forEach((c: any) => { byKey[`${c.staff_id}|${c.date}`] ||= { id: c.id, number: c.number } })
+    const lod: Record<string, string> = Object.fromEntries(withDoc.map((r: any) => [r.id, `${r.absent_staff_id}|${r.leave_order_date}`]))
+    rows.forEach(r => { if (lod[r.id]) r.leaveDoc = byKey[lod[r.id]] || null })
+  }
+
   // Отсъствие изцяло в неучебни дни (по календара) → не „чака заместник“.
   // Ако календарът няма дни за периода (напр. стара година) — не знаем, оставяме както е.
   const plain = rows.filter(r => !r.substituteId && !r.assigns.length && !isOpenEnd(r.dateTo))

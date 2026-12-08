@@ -31,6 +31,7 @@ interface Props {
   dyearOptions: { value: string; label: string }[]
   canEdit: boolean
   canDelete: boolean
+  openItem?: any | null
   currentUserId: string
   students: { id: string; first_name: string; last_name: string }[]
   staff: { id: string; first_name: string; last_name: string; role?: string | null; teaching?: boolean }[]
@@ -43,7 +44,7 @@ const GRID = 'md:grid-cols-[minmax(130px,175px)_92px_minmax(0,1fr)_minmax(0,1.6f
 export default function CorrespondenceClient({
   correspondence, totalCount, page, pageSize,
   searchValue, directionValue, openNew = false, filterValue, sortValue, counts, dyearValue, dyearOptions,
-  canEdit, canDelete, currentUserId, students, staff, nomenclature
+  canEdit, canDelete, currentUserId, students, staff, nomenclature, openItem = null
 }: Props) {
   const router = useRouter()
   const supabase = createClient()
@@ -78,7 +79,9 @@ export default function CorrespondenceClient({
   const [showForm, setShowForm] = useState(openNew)
   // Дошли от бърз бутон на таблото (?new=1) — махни го от адреса, за да не се отваря пак при презареждане
   useEffect(() => { if (openNew) router.replace(buildUrl({ page }), { scroll: false }) }, [])
-  const [viewItem, setViewItem] = useState<any | null>(null)
+  const [viewItem, setViewItem] = useState<any | null>(openItem)
+  // дошли с ?open=<id> — махни го от адреса, за да не се отваря пак при презареждане
+  useEffect(() => { if (openItem) router.replace(buildUrl({ page }), { scroll: false }) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const [editItem, setEditItem] = useState<any | null>(null)
 
   // Страничен панел: предишен/следващ запис, ↑/↓ и Esc, свежи данни след редакция
