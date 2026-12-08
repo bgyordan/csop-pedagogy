@@ -1053,6 +1053,13 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               <span className="text-sm text-slate-800 rounded-md px-2 py-1 flex items-center gap-1.5 min-w-0">
                 <span className="truncate">{r.absentName}</span>
                 {REASON_BADGE[r.reason] && <span className={`shrink-0 text-[10px] px-1.5 py-px rounded-full border ${REASON_BADGE[r.reason].cls}`}>{REASON_BADGE[r.reason].label}</span>}
+                {r.leaveDoc && (
+                  <a href={`/correspondence?open=${r.leaveDoc.id}`} onClick={e => e.stopPropagation()}
+                    title={`По молба вх. № ${r.leaveDoc.number} — отвори документа (оттам се редактира и периодът)`}
+                    className="shrink-0 inline-flex items-center gap-0.5 text-[11px] text-slate-400 hover:text-[#0f2240] hover:underline tabular-nums">
+                    <FileText size={11} />вх. {r.leaveDoc.number.split('/')[0]}
+                  </a>
+                )}
               </span>
               {multi ? (
                 <span className="flex items-center gap-1 flex-wrap min-w-0">
