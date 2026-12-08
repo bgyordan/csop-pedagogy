@@ -39,6 +39,8 @@ export interface SubRow {
   gaps: { from: string; to: string; days: string[] }[]
   // дни, отбелязани „нарочно без заместник“ (напр. първия ден)
   gapOk: { id: string; from: string; to: string }[]
+  /** периодът е изцяло в неучебни дни по календара (ваканция, празници) → не чака заместник */
+  noSchoolDays?: boolean
 }
 export default async function SubstitutionsPage({ searchParams }: { searchParams: Promise<{ y?: string; todo?: string }> }) {
   const supabase = await createClient()
@@ -207,6 +209,20 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     gaps: [],
     gapOk: (noCoverBy[r.id] || []).filter(n => n.staffId === r.absent_staff_id).map(n => ({ id: n.id, from: n.from, to: n.to })),
   }))
+  // Отсъствие изцяло в неучебни дни (по календара) → не „чака заместник“.
+  // Ако календарът няма дни за периода (напр. стара година) — не знаем, оставяме както е.
+  const plain = rows.filter(r => !r.substituteId && !r.assigns.length && !isOpenEnd(r.dateTo))
+  if (plain.length) {
+    const lo = plain.reduce((m, r) => r.dateFrom < m ? r.dateFrom : m, plain[0].dateFrom)
+    const hi = plain.reduce((m, r) => r.dateTo > m ? r.dateTo : m, plain[0].dateTo)
+    const { data: cal } = await supabase.from('academic_calendar_days').select('date, is_school_day').gte('date', lo).lte('date', hi)
+    const days = (cal || []) as { date: string; is_school_day: boolean }[]
+    plain.forEach(r => {
+      const inR = days.filter(d => d.date >= r.dateFrom && d.date <= r.dateTo)
+      r.noSchoolDays = inR.length > 0 && !inR.some(d => d.is_school_day)
+    })
+  }
+
   // Дни без заместник — само при разпределение по дни (един заместник покрива целия период),
   // с крайна дата и в текущата учебна година (часовете се четат от текущото разписание)
   const curStart = years.find(v => v.is_current)?.start_date || ''
