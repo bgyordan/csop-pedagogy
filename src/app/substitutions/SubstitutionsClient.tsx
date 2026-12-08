@@ -125,7 +125,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const [periodIdx, setPeriodIdx] = useState(-1)
   // „само отсъства“ — отпуск на колега, който не се замества (специалист, помощник) и няма заместник:
   // въвежда се, за да се вижда в „Днес отсъстват“; в таблицата по подразбиране е скрит
-  const [showAbsentOnly, setShowAbsentOnly] = useState(false)
+  // „само отсъствия“ (без заместване — специалисти, помощници, неучебни дни) се виждат по подразбиране; филтърът ги скрива
+  const [showAbsentOnly, setShowAbsentOnly] = useState(true)
   // „за довършване“: бърз филтър на записите без заместник / без заповед
   const [todo, setTodo] = useState<null | 'nosub' | 'noorder'>(initialTodo ?? null)
   // вид: болничен / отпуск / друго
@@ -810,7 +811,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           <div className="relative flex-shrink-0">
             <button type="button" onClick={() => setMoreOpen(v => !v)}
               className={`inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl border transition-colors whitespace-nowrap ${
-                (npOnly || kind || periodIdx >= 0 || showAbsentOnly) ? 'bg-slate-100 border-slate-300 text-slate-800 font-medium' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                (npOnly || kind || periodIdx >= 0 || !showAbsentOnly) ? 'bg-slate-100 border-slate-300 text-slate-800 font-medium' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}>
               Още <ChevronDown size={12} className={moreOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
             </button>
@@ -838,12 +839,12 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   <input type="checkbox" checked={npOnly} onChange={e => setNpOnly(e.target.checked)} /> само по НП
                 </label>
                 {absentOnlyCount > 0 && (
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer" title="Колеги в отпуск, които не се заместват (специалисти, помощници)">
-                    <input type="checkbox" checked={showAbsentOnly} onChange={e => setShowAbsentOnly(e.target.checked)} /> и само отсъстващи ({absentOnlyCount})
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer" title="Отсъствия без заместване: специалисти, помощници, отпуск в неучебни дни">
+                    <input type="checkbox" checked={!showAbsentOnly} onChange={e => setShowAbsentOnly(!e.target.checked)} /> скрий само отсъствията ({absentOnlyCount})
                   </label>
                 )}
-                {(npOnly || kind || periodIdx >= 0 || showAbsentOnly) && (
-                  <button type="button" onClick={() => { setNpOnly(false); setKind(''); setPeriodIdx(-1); setShowAbsentOnly(false) }}
+                {(npOnly || kind || periodIdx >= 0 || !showAbsentOnly) && (
+                  <button type="button" onClick={() => { setNpOnly(false); setKind(''); setPeriodIdx(-1); setShowAbsentOnly(true) }}
                     className="text-[11px] text-slate-500 hover:text-slate-800 underline">изчисти</button>
                 )}
               </div>
