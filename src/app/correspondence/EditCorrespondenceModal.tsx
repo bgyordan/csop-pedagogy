@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { X, Loader2, Save, Lock, CalendarRange } from 'lucide-react'
+import { X, Loader2, Save, Lock, CalendarRange, Plus } from 'lucide-react'
 import { FormSection, FileDrop, useFormKeys, KeysHint } from '@/components/registry/FormParts'
 import { notify } from '@/components/ui/Toast'
 import { getLeaveLinks, saveLeaveEdits, type LeaveLink } from './actions'
@@ -52,14 +52,18 @@ export default function EditCorrespondenceModal({ item, onClose, staff = [] }: P
   const [nomenclature, setNomenclature] = useState<NomItem[]>([])
   // молба за отпуск → свързаните отсъствия (периодът се сменя и там)
   const [leave, setLeave] = useState<LeaveLink[]>([])
-  const [leaveEdit, setLeaveEdit] = useState<Record<string, { from: string; to: string }>>({})
+  // окончателният списък с периоди: id — съществуващо отсъствие, без id — нов период
+  type P = { key: string; id?: string; from: string; to: string }
+  const [periods, setPeriods] = useState<P[]>([])
   useEffect(() => {
     if (item.direction !== 'incoming' || !item.staff_id) return
     getLeaveLinks(item.id).then(r => {
       setLeave(r.absences)
-      setLeaveEdit(Object.fromEntries(r.absences.map(a => [a.id, { from: a.from, to: a.to }])))
+      setPeriods(r.absences.map(a => ({ key: a.id, id: a.id, from: a.from, to: a.to })))
     }).catch(() => {})
   }, [item.id])
+  const anyLocked = leave.some(a => a.locked)
+  const setP = (key: string, patch: Partial<P>) => setPeriods(ps => ps.map(p => p.key === key ? { ...p, ...patch } : p))
 
   const dir = item.direction
 
@@ -75,15 +79,20 @@ export default function EditCorrespondenceModal({ item, onClose, staff = [] }: P
     if (!subject) return
     setSaving(true)
 
-    // периодът на отпуска → отсъствията (+ текстът в забележката)
+    // периодите на отпуска → отсъствията (+ текстът в забележката)
     let desc = description
-    const changed = leave.filter(a => leaveEdit[a.id] && (leaveEdit[a.id].from !== a.from || leaveEdit[a.id].to !== a.to))
-    if (changed.length || (leave.length && date !== item.date)) {
-      const res: any = await saveLeaveEdits(item.id, date, changed.map(a => ({ id: a.id, ...leaveEdit[a.id] })))
+    const d = (x: string) => x.split('-').reverse().join('.')
+    const lbl = (f: string, t: string) => f === t ? d(f) : `${d(f)}–${d(t)}`
+    const all = (xs: { from: string; to: string }[]) => [...xs].sort((a, b) => a.from.localeCompare(b.from)).map(p => lbl(p.from, p.to)).join(', ')
+    const changed = periods.length !== leave.length || periods.some(p => { const a = leave.find(x => x.id === p.id); return !a || a.from !== p.from || a.to !== p.to })
+    if (changed || (leave.length && date !== item.date)) {
+      const res: any = await saveLeaveEdits(item.id, date, periods.map(p => ({ id: p.id, from: p.from, to: p.to })))
       if (res?.error) { notify(res.error); setSaving(false); return }
-      const d = (x: string) => x.split('-').reverse().join('.')
-      const lbl = (f: string, t: string) => f === t ? d(f) : `${d(f)}–${d(t)}`
-      changed.forEach(a => { desc = desc.replace(lbl(a.from, a.to), lbl(leaveEdit[a.id].from, leaveEdit[a.id].to)) })
+      if (changed) {
+        const oldL = all(leave), newL = all(periods)
+        if (desc.includes(oldL)) desc = desc.replace(oldL, newL)
+        else periods.forEach(p => { const a = leave.find(x => x.id === p.id); if (a) desc = desc.replace(lbl(a.from, a.to), lbl(p.from, p.to)) })
+      }
     }
 
     let fileUrl = item.file_url
@@ -183,27 +192,39 @@ export default function EditCorrespondenceModal({ item, onClose, staff = [] }: P
               {leave.length > 0 && (
                 <div className="rounded-2xl border border-sky-100 bg-sky-50/40 p-3 space-y-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-800 uppercase tracking-wider">
-                    <CalendarRange size={13} /> Отпуск — период в „Отсъствия и замествания“
+                    <CalendarRange size={13} /> Отпуск — {periods.length > 1 ? 'периоди' : 'период'} в „Отсъствия и замествания“
                   </div>
-                  {leave.map(a => {
-                    const v = leaveEdit[a.id] || { from: a.from, to: a.to }
+                  {periods.map((v, i) => {
+                    const a = leave.find(x => x.id === v.id)
+                    const lockedRow = !!a?.locked
                     return (
-                      <div key={a.id}>
+                      <div key={v.key}>
                         <div className="flex flex-wrap items-center gap-2">
-                          <input type="date" value={v.from} disabled={a.locked}
-                            onChange={e => setLeaveEdit(p => ({ ...p, [a.id]: { ...v, from: e.target.value, to: v.to < e.target.value ? e.target.value : v.to } }))}
+                          {periods.length > 1 && <span className="w-4 text-[11px] text-slate-400 tabular-nums">{i + 1}.</span>}
+                          <input type="date" value={v.from} disabled={lockedRow}
+                            onChange={e => setP(v.key, { from: e.target.value, to: v.to && v.to < e.target.value ? e.target.value : v.to })}
                             className="input w-40 disabled:opacity-60" />
                           <span className="text-slate-400">–</span>
-                          <input type="date" value={v.to} min={v.from} disabled={a.locked}
-                            onChange={e => setLeaveEdit(p => ({ ...p, [a.id]: { ...v, to: e.target.value } }))}
+                          <input type="date" value={v.to} min={v.from} disabled={lockedRow}
+                            onChange={e => setP(v.key, { to: e.target.value })}
                             className="input w-40 disabled:opacity-60" />
-                          {a.substituteName && <span className="text-[11px] text-slate-500 font-light">зам. {a.substituteName}</span>}
+                          {a?.substituteName && <span className="text-[11px] text-slate-500 font-light">зам. {a.substituteName}</span>}
+                          {!anyLocked && periods.length > 1 && (
+                            <button type="button" onClick={() => setPeriods(ps => ps.filter(p => p.key !== v.key))} title="Махни периода"
+                              className="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50"><X size={14} /></button>
+                          )}
                         </div>
-                        {a.locked && <div className="flex items-center gap-1 mt-1 text-[11px] text-amber-700"><Lock size={11} /> {a.lockReason}</div>}
+                        {lockedRow && <div className="flex items-center gap-1 mt-1 text-[11px] text-amber-700"><Lock size={11} /> {a!.lockReason}</div>}
                       </div>
                     )
                   })}
-                  <div className="text-[11px] text-slate-500 font-light">Новият период се записва и в отсъствието, и в текста на забележката.</div>
+                  {!anyLocked && (
+                    <button type="button" onClick={() => setPeriods(ps => [...ps, { key: `n${Date.now()}`, from: '', to: '' }])}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] text-sky-800 hover:bg-sky-100">
+                      <Plus size={13} /> Добави период
+                    </button>
+                  )}
+                  <div className="text-[11px] text-slate-500 font-light">Периодите се записват и в отсъствието, и в текста на забележката.</div>
                 </div>
               )}
 
