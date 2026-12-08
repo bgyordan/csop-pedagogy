@@ -143,7 +143,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return !!first && !first.hasOrder && first.substituteId === r.substituteId && !first.assigns?.length
   }
   // трябва му заместник (учител/възпитател или с часове), а още няма
-  const needsSub = (r: SubRow) => !r.substituteName && !r.assigns?.length
+  const needsSub = (r: SubRow) => !r.substituteName && !r.assigns?.length && !r.noSchoolDays
     && (canSubstitute(r.absentRole) || !!staff.find(s => s.id === r.absentStaffId)?.teaching)
   // има заместник, но заповедта още не е издадена (нито е отбелязана ръчна / „без заповед“ / обща с период 1)
   const needsOrder = (r: SubRow) => (!!r.substituteName || !!r.assigns?.length)
@@ -1038,7 +1038,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </span>
               ) : (
               <span className="text-sm text-slate-600 rounded-md px-2 py-1">
-                {r.substituteName || (canSubstitute(r.absentRole) || staff.find(s => s.id === r.absentStaffId)?.teaching
+                {r.substituteName || (r.noSchoolDays
+                  ? <span className="text-xs text-slate-400" title="Целият период е в неучебни дни по календара — няма часове за заместване">неучебни дни</span>
+                  : canSubstitute(r.absentRole) || staff.find(s => s.id === r.absentStaffId)?.teaching
                   ? <span className="inline-flex items-center gap-1 text-amber-700 text-xs"><UserX size={13} /> няма</span>
                   : <span className="text-xs text-slate-400">не се замества</span>)}
               </span>

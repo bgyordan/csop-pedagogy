@@ -1,6 +1,7 @@
 import { canBeSubstituted } from '@/lib/pedagogues'
 import { teachingStaffIds } from '@/lib/teaching-staff'
 import { sofiaToday } from '@/lib/today-absences'
+import { isOpenEnd } from '@/lib/open-end'
 
 // „Замествания — за действие“ (таблото на деловодството и на управата):
 // само това, по което има работа — същите правила като таба „За действие“ в „Отсъствия и замествания“.
@@ -47,10 +48,23 @@ export async function getSubActions(supabase: any): Promise<SubActions> {
   }
 
   const row = (s: any): SubAction => ({ id: s.id, absent: short(s.absent), by: hasSub(s) ? subsOf(s) : '', from: s.date_from, to: s.date_to })
-  const waiting = list
+  let waitingRaw = list
     .filter((s: any) => s.date_to >= today && !hasSub(s)
       && canBeSubstituted({ role: s.absent?.role, teaching: teaching.has(s.absent_staff_id) }))
-    .map(row)
+  // изцяло в неучебни дни по календара (ваканция, празници) → не чака заместник
+  const finite = waitingRaw.filter((s: any) => !isOpenEnd(s.date_to))
+  if (finite.length) {
+    const lo = finite.reduce((m: string, s: any) => s.date_from < m ? s.date_from : m, finite[0].date_from)
+    const hi = finite.reduce((m: string, s: any) => s.date_to > m ? s.date_to : m, finite[0].date_to)
+    const { data: cal } = await supabase.from('academic_calendar_days').select('date, is_school_day').gte('date', lo).lte('date', hi)
+    const days = (cal || []) as { date: string; is_school_day: boolean }[]
+    waitingRaw = waitingRaw.filter((s: any) => {
+      if (isOpenEnd(s.date_to)) return true
+      const inR = days.filter(d => d.date >= s.date_from && d.date <= s.date_to)
+      return !(inR.length > 0 && !inR.some(d => d.is_school_day))
+    })
+  }
+  const waiting = waitingRaw.map(row)
   const noOrder = list
     .filter((s: any) => hasSub(s) && !s.substitution_order_id && !s.manual_order_number && s.no_order_needed !== true && !sharedWithFirst(s))
     .map(row)
