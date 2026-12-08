@@ -1,6 +1,6 @@
 import { isOpenEnd } from '@/lib/open-end'
 import Link from 'next/link'
-import { iupPeriod, inIup, iupDoneClasses, IUP_ROWS_SELECT } from '@/lib/iup-period'
+import { iupPeriod, inIup, iupDoneClasses, iupAccepted, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import { createClient } from '@/lib/supabase/server'
 import { UserX, ClipboardList, HeartPulse, ArrowRight, CalendarClock } from 'lucide-react'
 import { getFullName, getMonthName } from '@/lib/utils'
@@ -52,7 +52,8 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
   // РЕАЛИЗАЦИЯ НА ИУП — кои паралелки не са подали (само докато прозорецът е отворен; просрочване няма)
   const iupClasses = (cta || []).filter((c: any) => inIup(c.class?.name))
   // подали ВСИЧКИ дължими отчети на прозореца (септ.+окт. са два; новата паралелка — само месеците, в които я има)
-  const done = iupDoneClasses(iup as any, P, new Map(iupClasses.map((c: any) => [c.class_id, c.class?.created_at])))
+  // приетите от ръководството („Приеми както е“) се броят за подадени
+  const done = iupDoneClasses(iup as any, P, new Map(iupClasses.map((c: any) => [c.class_id, c.class?.created_at])), await iupAccepted(supabase))
   const missingIup = !P.open ? [] : iupClasses
     .filter((c: any) => !done.has(c.class_id))
     .map((c: any) => ({ cls: roman(c.class?.name || ''), who: short(c.staff), raw: c.class?.name || '' }))

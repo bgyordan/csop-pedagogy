@@ -3,13 +3,13 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Save } from 'lucide-react'
+import { Save, CheckCircle2 } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { getMonthName } from '@/lib/utils'
 import { iupEntryProblem } from '@/lib/iup-period'
 import type { IupMember } from '@/lib/iup-members'
-import { getIupMembers } from '../../actions'
+import { getIupMembers, getIupAccept, setIupAccept, type IupAccept } from '../../actions'
 
 interface Entry {
   student_id: string
@@ -43,8 +43,25 @@ export default function AbsenceEditorPage() {
   const [saving, setSaving] = useState(false)
   const [monthlyId, setMonthlyId] = useState<string | null>(null)
   const [staleCount, setStaleCount] = useState(0)   // деца в записания отчет, които вече не са в паралелката
+  // „Приеми както е“ — ръководството приема непълния отчет (частен случай) и той се брои за подаден
+  const [canAccept, setCanAccept] = useState(false)
+  const [accept, setAccept] = useState<IupAccept | null>(null)
+  const [acceptNote, setAcceptNote] = useState('')
+  const [accepting, setAccepting] = useState(false)
 
   useEffect(() => { loadData() }, [classId, month])
+  useEffect(() => { getIupAccept(classId, month).then(r => { setCanAccept(r.canAccept); setAccept(r.accept) }) }, [classId, month])
+
+  async function toggleAccept(on: boolean) {
+    if (!on && !(await confirmDialog('Да се отмени ли приемането? Отчетът отново ще се води непълен.'))) return
+    setAccepting(true)
+    const res = await setIupAccept(classId, month, on, acceptNote)
+    setAccepting(false)
+    if ('error' in res) { toast(res.error, 'error'); return }
+    const r = await getIupAccept(classId, month)
+    setAccept(r.accept); setAcceptNote('')
+    toast(on ? 'Отчетът е приет — вече не се води непълен' : 'Приемането е отменено')
+  }
 
   async function loadData() {
     const { data: cls } = await supabase.from('classes').select('name').eq('id', classId).single()
@@ -216,6 +233,28 @@ export default function AbsenceEditorPage() {
         </button>
         </div>
       </div>
+
+      {/* ПРИЕТО ОТ РЪКОВОДСТВОТО — за частните случаи, които системата не може да обхване */}
+      {accept ? (
+        <div className="mb-4 px-4 py-3 rounded-xl border border-sky-200 bg-sky-50 text-sm text-sky-800 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <CheckCircle2 size={16} className="text-sky-600 shrink-0" />
+          <span><strong className="font-medium">Прието от ръководството</strong> — брои се за подаден, въпреки предупрежденията.</span>
+          <span className="text-xs text-sky-700/80">{accept.by}{accept.at ? ` · ${new Date(accept.at).toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia' })}` : ''}{accept.note ? ` · „${accept.note}“` : ''}</span>
+          {canAccept && (
+            <button onClick={() => toggleAccept(false)} disabled={accepting} className="ml-auto text-xs text-sky-700 hover:underline">Отмени приемането</button>
+          )}
+        </div>
+      ) : canAccept && monthlyId && !allFilled && (
+        <div className="mb-4 px-4 py-3 rounded-xl border border-slate-200 bg-white shadow-sm text-sm flex flex-wrap items-center gap-3">
+          <span className="text-slate-600">Частен случай? Приеми отчета както е — няма да се показва като непълен.</span>
+          <input value={acceptNote} onChange={e => setAcceptNote(e.target.value)} placeholder="Бележка (по желание)"
+            className="input text-sm flex-1 min-w-[180px]" />
+          <button onClick={() => toggleAccept(true)} disabled={accepting}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100">
+            <CheckCircle2 size={15} /> {accepting ? 'Приемане...' : 'Приеми както е'}
+          </button>
+        </div>
+      )}
 
       {staleCount > 0 && (
         <div className="mb-4 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">

@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { getMonthName, getFullName } from '@/lib/utils'
 import OutreachBadge from '@/components/OutreachBadge'
-import { iupPeriod, iupPrevious, iupOwes, inIup, iupEntryComplete, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
+import { iupPeriod, iupPrevious, iupOwes, inIup, iupEntryComplete, iupAccepted, iupAckRef, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
 import { computeIupMembers, iupKey, iupMoveNote } from '@/lib/iup-members'
 import { iupReader } from '@/lib/iup-reader'
 
@@ -72,7 +72,7 @@ export default async function AbsencesPage() {
   classes = classes.filter((c: any) => inIup(c.name))
 
   const classIds = classes.map((c: any) => c.id)
-  const [{ data: submitted }, { data: cta }, { data: enr }, members] = await Promise.all([
+  const [{ data: submitted }, { data: cta }, { data: enr }, members, accepted] = await Promise.all([
     supabase.from('monthly_absences')
       .select('class_id, month, submitted_at, entries:absence_entries(student_id, planned_hours, realized_hours, reason)')
       .eq('year', P.year)
@@ -87,6 +87,7 @@ export default async function AbsencesPage() {
       : Promise.resolve({ data: [] as any[] }),
     // кои деца трябва да са в отчета за месеца: сегашните + преместените и отписаните през него (lib/iup-members)
     computeIupMembers(iupReader(supabase), { classIds, months, yearId: currentYear?.id || '', yearStart: currentYear?.start_date }),
+    iupAccepted(supabase),   // „Приеми както е“ от ръководството
   ])
 
   // записан ли е отчет за паралелка + месец (+ кога и кои деца в него са попълнени)
@@ -114,13 +115,15 @@ export default async function AbsencesPage() {
   // преместени през месеца — отбелязват се под отчета и на двете паралелки
   const movedOf = (classId: string, month: number) => membersOf(classId, month).filter(m => m.inFrom || m.outOn)
   // състоянието на отчета ПО ДЕЦА: невъведено / частично (X от Y) / въведено (всички деца попълнени)
-  type IupState = { state: 'none' | 'partial' | 'done'; done: number; total: number; at: string | null }
+  // „accepted“ — непълен, но приет от ръководството (частен случай) → брои се за подаден
+  type IupState = { state: 'none' | 'partial' | 'done' | 'accepted'; done: number; total: number; at: string | null }
   const stateOf = (classId: string, month: number): IupState => {
     const info = subInfo(classId, month)
     const ids = expectedIds(classId, month)
-    if (!info) return { state: 'none', done: 0, total: ids.length, at: null }
+    const acc = accepted.has(iupAckRef(classId, months.find(m => m.month === month)?.year ?? P.year, month))
+    if (!info) return { state: acc ? 'accepted' : 'none', done: 0, total: ids.length, at: null }
     const done = ids.filter(id => info.complete.has(id)).length
-    return { state: done >= ids.length ? 'done' : 'partial', done, total: ids.length, at: info.at }
+    return { state: done >= ids.length ? 'done' : acc ? 'accepted' : 'partial', done, total: ids.length, at: info.at }
   }
 
   // Извън активен период — само класен вижда това съобщение
@@ -144,6 +147,8 @@ export default async function AbsencesPage() {
   const pill = (small?: boolean) => `inline-flex items-center gap-1 rounded-full font-medium ${small ? 'px-2.5 py-1 text-xs' : 'px-3 py-1 text-xs'}`
   const Badge = ({ st, small }: { st: IupState; small?: boolean }) => st.state === 'done' ? (
     <span className={`${pill(small)} bg-green-100 text-green-700`}>✓ Въведено</span>
+  ) : st.state === 'accepted' ? (
+    <span className={`${pill(small)} bg-sky-50 text-sky-700 border border-sky-200`} title={`Прието от ръководството · попълнени ${st.done} от ${st.total} деца`}>✓ Прието</span>
   ) : st.state === 'partial' ? (
     <span className={`${pill(small)} bg-amber-50 text-amber-700 border border-amber-200`} title={`Попълнени ${st.done} от ${st.total} деца`}>Частично {st.done}/{st.total}</span>
   ) : upcoming ? (
