@@ -405,10 +405,11 @@ export default function NewCorrespondenceForm({
       status: 'active',
       seq,
     }
-    const { error } = reserved
-      ? await supabase.from('correspondence').update({ ...row, created_by: undefined, is_reserved: false }).eq('id', reserved.id)
-      : await supabase.from('correspondence').insert(row)
+    const { data: savedDoc, error } = reserved
+      ? await supabase.from('correspondence').update({ ...row, created_by: undefined, is_reserved: false }).eq('id', reserved.id).select('id').maybeSingle()
+      : await supabase.from('correspondence').insert(row).select('id').maybeSingle()
     if (error) { notify(`Грешка: ${error.message}`); setSaving(false); return }
+    const docId: string | null = (savedDoc as any)?.id || reserved?.id || null
 
     // Автоматична заповед за отпуск (сценарий vacation, отметка включена)
     if (isVacation && createOrder) {
@@ -457,11 +458,20 @@ export default function NewCorrespondenceForm({
           const uuid = () => (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID()
             : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16) })
           const group = periods.length > 1 ? uuid() : null
+          // период изцяло в неучебни дни (ваканция, празници) → само отсъствие: без заместник и без заповед
+          const lo = periods.reduce((a, p) => p.from < a ? p.from : a, periods[0].from)
+          const hi = periods.reduce((a, p) => p.to > a ? p.to : a, periods[0].to)
+          const { data: cal } = await supabase.from('academic_calendar_days').select('date, is_school_day').gte('date', lo).lte('date', hi)
+          const holiday = (p: { from: string; to: string }) => {
+            const inR = (cal || []).filter((d: any) => d.date >= p.from && d.date <= p.to)
+            return inR.length > 0 && !inR.some((d: any) => d.is_school_day)
+          }
           const mk = (withGroup: boolean) => periods.map(p => ({
           ...(withGroup && group ? { leave_group: group } : {}),
           absent_staff_id: staffId || null,
           kt_article: ktArticle,
-          substitute_staff_id: absentCanBeSubstituted ? (substituteId || null) : null,
+          substitute_staff_id: absentCanBeSubstituted && !holiday(p) ? (substituteId || null) : null,
+          no_order_needed: holiday(p),
           date_from: p.from,
           date_to: p.to,
           reason: 'vacation',
@@ -474,6 +484,8 @@ export default function NewCorrespondenceForm({
           if (insRes.error && group && /leave_group/.test(insRes.error.message || '')) insRes = await supabase.from('substitutions').insert(mk(false)).select('id')
           if (insRes.error) throw new Error(insRes.error.message)
           const ins = insRes.data
+          // връзка към молбата (преди SQL файла 2026-12-08_substitutions_correspondence_link.sql — тихо се пропуска)
+          if (docId && ins?.length) await supabase.from('substitutions').update({ correspondence_id: docId }).in('id', ins.map((x: any) => x.id))
           // части с друг член — към записа за периода
           if (partsUsed.length > 0 && ins?.length === 1) await saveKtParts(ins[0].id, partsUsed)
         }

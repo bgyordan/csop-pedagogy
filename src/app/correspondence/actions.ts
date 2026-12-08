@@ -2,11 +2,25 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { deleteSubstitution, saveLeavePeriods } from '../substitutions/actions'
+import { deleteSubstitution, saveLeavePeriods, saveKtParts } from '../substitutions/actions'
 
-// Входяща кореспонденция ↔ отсъствие: молбата за отпуск създава отсъствие в „Отсъствия и замествания“,
-// но двете не са вързани с ключ — отсъствието се намира по служителя и датата на молбата
-// (substitutions.absent_staff_id = correspondence.staff_id и leave_order_date = correspondence.date).
+// Входяща кореспонденция ↔ отсъствие: молбата за отпуск създава отсъствие в „Отсъствия и замествания“.
+//  • от 08.12.2026: ключ substitutions.correspondence_id (SQL файл 2026-12-08_substitutions_correspondence_link.sql);
+//  • стари записи без ключ: служител + датата на молбата — САМО ако този документ е единственият входящ
+//    на служителя за деня (иначе не знаем чие е отсъствието и не пипаме нищо).
+const SEL = 'id, date_from, date_to, substitution_order_id, manual_order_number, substitute:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name), absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name)'
+
+async function linkedAbsences(supabase: any, c: { id: string; staff_id: string; date: string }): Promise<any[]> {
+  const byKey = await supabase.from('substitutions').select(SEL).eq('correspondence_id', c.id).order('date_from')
+  if (!byKey.error && byKey.data?.length) return byKey.data
+  const { count } = await supabase.from('correspondence').select('id', { count: 'exact', head: true })
+    .eq('direction', 'incoming').eq('staff_id', c.staff_id).eq('date', c.date)
+  if ((count || 0) !== 1) return []
+  let q = supabase.from('substitutions').select(SEL).eq('absent_staff_id', c.staff_id).eq('leave_order_date', c.date)
+  if (!byKey.error) q = q.is('correspondence_id', null)   // вързаните към друг документ — не са наши
+  const { data } = await q.order('date_from')
+  return data || []
+}
 
 export type LeaveLink = {
   id: string; from: string; to: string
@@ -29,9 +43,7 @@ export async function getLeaveLinks(correspondenceId: string): Promise<{ absence
   const empty = { absences: [], leaveOrder: null, absentName: '' }
   const { data: c } = await supabase.from('correspondence').select('id, number, date, staff_id, direction').eq('id', correspondenceId).maybeSingle()
   if (!c || !c.staff_id || c.direction !== 'incoming') return empty
-  const { data: subs } = await supabase.from('substitutions')
-    .select('id, date_from, date_to, substitution_order_id, manual_order_number, substitute:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name), absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name)')
-    .eq('absent_staff_id', c.staff_id).eq('leave_order_date', c.date).order('date_from')
+  const subs = await linkedAbsences(supabase, c as any)
   const ids = (subs || []).map((s: any) => s.id)
   const { data: asg } = ids.length
     ? await supabase.from('substitution_assignments').select('substitution_id').in('substitution_id', ids)
@@ -103,18 +115,43 @@ export async function saveLeaveEdits(correspondenceId: string, newDocDate: strin
     const main = existing[0]
     const { error: mErr } = await supabase.from('substitutions').update({ date_from: main.from, date_to: main.to }).eq('id', main.id!)
     if (mErr) return { error: 'Отсъствието не се промени: ' + mErr.message }
+    // части „по друг член от КТ“ — да останат в новите граници на периода
+    for (const p of moved) await clampKtParts(supabase, p.id!, p.from, p.to)
     const extra = sorted.filter(p => p !== main).map(p => ({ id: p.id, from: p.from, to: p.to }))
     if (extra.length || links.absences.length > 1) {
       const res: any = await saveLeavePeriods(main.id!, extra)
       if (res?.error) return { error: res.error }
     }
   }
-  if (newDocDate && newDocDate !== c.date) {
-    await supabase.from('substitutions').update({ leave_order_date: newDocDate }).eq('absent_staff_id', c.staff_id).eq('leave_order_date', c.date)
+  // всички отсъствия на молбата (вкл. новите периоди) → ключът към нея и (при сменена дата) датата на молбата
+  const finalIds = new Set<string>(periods.filter(p => p.id).map(p => p.id!))
+  const mainId = periods.find(p => p.id)?.id
+  if (mainId) {
+    const g: any = await supabase.from('substitutions').select('leave_group').eq('id', mainId).maybeSingle()
+    if (g.data?.leave_group) {
+      const { data: sib } = await supabase.from('substitutions').select('id').eq('leave_group', g.data.leave_group)
+      ;(sib || []).forEach((x: any) => finalIds.add(x.id))
+    }
+  }
+  const ids = Array.from(finalIds)
+  if (ids.length) {
+    await supabase.from('substitutions').update({ correspondence_id: correspondenceId }).in('id', ids)   // преди SQL — тихо нищо
+    if (newDocDate && newDocDate !== c.date) await supabase.from('substitutions').update({ leave_order_date: newDocDate }).in('id', ids)
   }
   revalidatePath('/correspondence')
   revalidatePath('/substitutions')
   return { ok: true }
+}
+
+/** Частите „по друг член“ на отсъствието — изрязани до новия период (изцяло извън него — махат се) */
+async function clampKtParts(supabase: any, substitutionId: string, from: string, to: string) {
+  const { data, error } = await supabase.from('substitution_kt_parts').select('date_from, date_to, kt_article').eq('substitution_id', substitutionId)
+  if (error || !data?.length) return
+  const next = data
+    .filter((p: any) => p.date_to >= from && p.date_from <= to)
+    .map((p: any) => ({ from: p.date_from < from ? from : p.date_from, to: p.date_to > to ? to : p.date_to, kt: p.kt_article }))
+  const same = next.length === data.length && next.every((p: any, i: number) => p.from === data[i].date_from && p.to === data[i].date_to)
+  if (!same) await saveKtParts(substitutionId, next)
 }
 
 /** Изтриване на кореспонденция — админ и деловодство. Отсъствията към молбата (без издадена заповед) — също. */

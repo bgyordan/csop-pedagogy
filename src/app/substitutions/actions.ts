@@ -380,6 +380,11 @@ export async function saveLeavePeriods(mainId: string, extra: { id?: string; fro
     const { error } = await supabase.from('substitutions').insert(add.map(p => ({ ...common, date_from: p.from, date_to: p.to, leave_group: group })))
     if (error) return { error: error.message }
   }
+  // връзката към молбата (correspondence_id) → и на новите периоди; преди SQL файла 2026-12-08 — тихо нищо
+  if (group) {
+    const lk: any = await supabase.from('substitutions').select('correspondence_id').eq('id', mainId).maybeSingle()
+    if (!lk.error && lk.data?.correspondence_id) await supabase.from('substitutions').update({ correspondence_id: lk.data.correspondence_id }).eq('leave_group', group).is('correspondence_id', null)
+  }
   revalidatePath('/substitutions')
   return { success: true }
 }
