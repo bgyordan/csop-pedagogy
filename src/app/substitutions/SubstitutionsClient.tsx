@@ -150,7 +150,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     && !r.hasOrder && !r.manualNumber && !r.noOrder && !sharedOrderWithFirst(r)
   // „За действие“: няма заместник, няма заповед или заповедта е „без часове“
   const isTodo = (r: SubRow) => needsSub(r) || needsOrder(r) || (r.hasOrder && !!r.noHours) || (r.gaps?.length ?? 0) > 0
-  const isAbsentOnly = (r: any) => !r.substituteName && !(r.assigns?.length) && !canSubstitute(r.absentRole) && !staff.find(s => s.id === r.absentStaffId)?.teaching
+  const isAbsentOnly = (r: any) => !r.substituteName && !(r.assigns?.length)
+    && (r.noSchoolDays || (!canSubstitute(r.absentRole) && !staff.find(s => s.id === r.absentStaffId)?.teaching))
   const [genId, setGenId] = useState<string | null>(null)
   const [overNormMap, setOverNormMap] = useState<Record<string, boolean>>(() => Object.fromEntries(initial.map(r => [r.id, r.overNorm !== false])))
   const [registerMap, setRegisterMap] = useState<Record<string, boolean>>({})
@@ -181,7 +182,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const [nLinked, setNLinked] = useState<RegistryOrder | null>(null)
   const [nOverNorm, setNOverNorm] = useState(true)
   const [absentId, setAbsentId] = useState('')
-  const newSubstitutable = !absentId || absentStaff().some(s => s.id === absentId)
+  const newSubstitutableRole = !absentId || absentStaff().some(s => s.id === absentId)
   const [subId, setSubId] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -244,6 +245,28 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multiOpen, pf, pt])
+
+  // Периодът е изцяло в неучебни дни по календара (ваканция, празници) → само отсъствие, без заместване.
+  // Само при един период и крайна дата; ако календарът няма дни за периода — не знаем (false).
+  const [holidayOnly, setHolidayOnly] = useState(false)
+  const pExtra = editId ? eExtra.length : nExtra.length
+  useEffect(() => {
+    if (!pf || !pt || isOpenEnd(pt) || pExtra > 0) { setHolidayOnly(false); return }
+    let cancelled = false
+    ;(async () => {
+      const { data } = await supabase.from('academic_calendar_days').select('is_school_day').gte('date', pf).lte('date', pt)
+      const days = (data || []) as { is_school_day: boolean }[]
+      if (!cancelled) setHolidayOnly(days.length > 0 && !days.some(d => d.is_school_day))
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pf, pt, pExtra])
+  // при издадена заповед редакцията не се опростява — заповедта си остава
+  const editIssued = !!editId && !!(rows.find(x => x.id === editId)?.hasOrder || rows.find(x => x.id === editId)?.manualNumber)
+  const eHoliday = !!editId && holidayOnly && !editIssued
+  // новото отсъствие: заместване само ако длъжността се замества и периодът не е изцяло неучебен
+  const newSubstitutable = newSubstitutableRole && !(!editId && holidayOnly)
+  const holidayNote = (f: string, t: string) => <div className="px-3 py-2 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl bg-slate-50/60">{f && t ? `${fmt(f)}${f !== t ? ` – ${fmt(t)}` : ''}` : 'Периодът'} — неучебни дни. Само отсъствие, без заместник и заповед.</div>
 
   // Часовете на отсъстващия по дни — за разделяне на ден по часове (напр. всеки ИЧ в ИФО от различен колега)
   type DayHours = Record<string, { period: number; label: string }[]>
@@ -682,17 +705,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (kErr) { toast(kErr, 'error'); return }
     const dup = await overlapMsg(eAbsent, eFrom, eTo, editId)
     if (dup) { toast(dup, 'error'); return }
-    const gapRuns = multiOpen ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
+    const useMulti = multiOpen && !eHoliday
+    const gapRuns = useMulti ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
     if (gapRuns === false) return
     setESaving(true)
-    const primary = multiOpen ? firstOwner(dayMap, schoolDays) : eSub
+    const primary = eHoliday ? '' : useMulti ? firstOwner(dayMap, schoolDays) : eSub
     const { data, error } = await supabase.from('substitutions').update({
       absent_staff_id: eAbsent, substitute_staff_id: primary || null,
-      date_from: eFrom, date_to: eTo, reason: reasonFromKt(eKtArticle), bsch_eligible: eBsch, kt_article: eKtArticle,
-      ...(eLinkedTouched ? { substitution_order_id: eNoOrder ? null : (eLinked?.id || null) } : {}),
-      manual_order_number: eLinked && !eNoOrder ? null : (eManualNumber.trim() || null),
-      manual_order_date: eLinked && !eNoOrder ? null : (eManualDate || null),
-      no_order_needed: eNoOrder,
+      date_from: eFrom, date_to: eTo, reason: reasonFromKt(eKtArticle), bsch_eligible: eHoliday ? false : eBsch, kt_article: eKtArticle,
+      // неучебни дни → само отсъствие: без заместник и без заповед
+      ...(eHoliday ? { substitution_order_id: null } : eLinkedTouched ? { substitution_order_id: eNoOrder ? null : (eLinked?.id || null) } : {}),
+      manual_order_number: eHoliday ? null : eLinked && !eNoOrder ? null : (eManualNumber.trim() || null),
+      manual_order_date: eHoliday ? null : eLinked && !eNoOrder ? null : (eManualDate || null),
+      no_order_needed: eHoliday ? true : eNoOrder,
       over_norm: eBsch ? true : eOverNorm,
     }).eq('id', editId).select(selectCols).single()
     if (error || !data) { toast('Грешка при запис', 'error'); setESaving(false); return }
@@ -701,10 +726,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (isDirectorId(eAbsent)) await saveActing(editId, eActing)
     const mapped: any = mapRow(data); mapped.absentStaffId = eAbsent
     mapped.orderNumber = (data as any).substitution_order_id ? (eLinked?.number || rows.find(x => x.id === editId)?.orderNumber || null) : null
-    const eRanges = multiOpen ? mapToRows(dayMap, schoolDays) : []
+    const eRanges = useMulti ? mapToRows(dayMap, schoolDays) : []
     const ar: any = await saveAssignments(editId, eRanges)
     if (ar?.error) { toast(ar.error, 'error'); setESaving(false); return }
-    if (multiOpen && gapRuns.length) await markGapRuns(editId, eAbsent, gapRuns)
+    if (useMulti && gapRuns.length) await markGapRuns(editId, eAbsent, gapRuns)
     mapped.assigns = toAssigns(eRanges)
     setRows(prev => prev.map(x => x.id === editId ? mapped : x))
     setOverNormMap(p => ({ ...p, [editId]: mapped.overNorm }))
@@ -859,8 +884,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             </div>
             <div>
               <label className="block text-xs text-slate-500 mb-1">Заместник</label>
-              {!newSubstitutable
+              {!newSubstitutableRole
                 ? <div className="px-3 py-2 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">Не се замества — колегите го виждат в „Днес отсъстват“</div>
+                : !editId && holidayOnly ? holidayNote(from, to)
                 : multiOpen
                 ? <div className="px-3 py-2 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">Задава се по дни долу ↓</div>
                 : <PersonCombo people={pedStaff()} value={subId} onChange={setSubId} placeholder="Търси по име…" excludeId={absentId} />}
@@ -1233,7 +1259,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Заместник</label>
-                {multiOpen
+                {eHoliday ? holidayNote(eFrom, eTo)
+                  : multiOpen
                   ? <div className="px-3 py-2 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">Задава се по дни долу ↓</div>
                   : <PersonCombo people={pedStaff(eSub)} value={eSub} onChange={setESub} placeholder="Търси по име…" excludeId={eAbsent} />}
               </div>
@@ -1257,17 +1284,17 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </select>
               </div>
               {eExtra.length === 0 && <div className="md:col-span-2"><KtPartsEditor parts={eKtParts} onChange={setEKtParts} from={eFrom} to={eTo} base={eKtArticle} /></div>}
-              <div className="md:col-span-2">
+              {!eHoliday && <div className="md:col-span-2">
                 <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm cursor-pointer transition-all ${eBsch ? 'bg-[#0f2240] text-white border-[#0f2240]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
                   <input type="checkbox" checked={eBsch} onChange={e => setEBsch(e.target.checked)} className="sr-only" />
                   По НП „Без свободен час"
                 </label>
-              </div>
-              {!eBsch && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} /></div>}
+              </div>}
+              {!eBsch && !eHoliday && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} /></div>}
             </div>
 
-            {/* Заповед: ръчно въведена или без заповед */}
-            <div className="border-t border-slate-100 pt-3 space-y-2">
+            {/* Заповед: ръчно въведена или без заповед (неучебни дни — няма) */}
+            {!eHoliday && <div className="border-t border-slate-100 pt-3 space-y-2">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Заповед за заместване</div>
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={eNoOrder} onChange={e => setENoOrder(e.target.checked)} className="rounded" />
@@ -1294,10 +1321,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </div>
               )}
               <p className="text-[11px] text-slate-400">Изберете заповедта от регистъра — номерът и датата в декларациите се вземат оттам. Ръчен номер — само ако не е заведена.</p>
-            </div>
+            </div>}
 
             {/* Няколко заместника */}
-            <div className="border-t border-slate-100 pt-3">
+            {!eHoliday && <div className="border-t border-slate-100 pt-3">
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={multiOpen} disabled={eExtra.length > 0} onChange={e => { setMultiOpen(e.target.checked); if (!e.target.checked) setDayMap({}) }} className="rounded" />
                 Няколко заместника{eExtra.length > 0 && <span className="text-[11px] text-slate-400">(само при един период)</span>}
@@ -1311,7 +1338,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                       : <SubstituteDayCanvas schoolDays={schoolDays} staff={pedStaff(...Object.values(dayMap)).filter(s => s.id !== eAbsent)} value={dayMap} onChange={setDayMap} hours={absHours} />}
                 </div>
               )}
-            </div>
+            </div>}
 
             <CoverDuties duties={duties} picks={dutyPicks} onPick={(id, p) => setDutyPicks(m => ({ ...m, [id]: p }))}
               people={pedStaff()} absentId={eAbsent} absentName={staff.find(x => x.id === eAbsent) ? `${staff.find(x => x.id === eAbsent)!.first_name} ${staff.find(x => x.id === eAbsent)!.last_name}` : ''}
