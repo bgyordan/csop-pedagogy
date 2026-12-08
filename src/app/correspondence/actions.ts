@@ -154,6 +154,37 @@ async function clampKtParts(supabase: any, substitutionId: string, from: string,
   if (!same) await saveKtParts(substitutionId, next)
 }
 
+/**
+ * Обратната посока: периодът на отсъствие от молба е сменен в „Отсъствия и замествания“ →
+ * текстът в забележката на молбата следва (същият формат като при входирането).
+ * Молбата се намира по ключа correspondence_id, а за стари записи — по служител + дата, само ако е единствена.
+ * Връща note, ако старият период не е намерен в текста (пипан на ръка).
+ */
+export async function syncLeaveNote(substitutionId: string, oldList: { from: string; to: string }[], newList: { from: string; to: string }[]): Promise<{ note?: string }> {
+  const { supabase, role } = await whoAmI()
+  if (!['admin', 'zdud', 'director', 'secretary'].includes(role)) return {}
+  const d = (x: string) => x.split('-').reverse().join('.')
+  const lbl = (xs: { from: string; to: string }[]) => [...xs].sort((a, b) => a.from.localeCompare(b.from)).map(p => p.from === p.to ? d(p.from) : `${d(p.from)}–${d(p.to)}`).join(', ')
+  const oldL = lbl(oldList), newL = lbl(newList)
+  if (oldL === newL) return {}
+  const { data: s, error } = await supabase.from('substitutions').select('absent_staff_id, leave_order_date, correspondence_id').eq('id', substitutionId).maybeSingle()
+  let corrId: string | null = error ? null : (s as any)?.correspondence_id || null
+  if (!corrId) {
+    const { data: s2 } = await supabase.from('substitutions').select('absent_staff_id, leave_order_date').eq('id', substitutionId).maybeSingle()
+    if (!s2?.leave_order_date) return {}
+    const { data: docs } = await supabase.from('correspondence').select('id').eq('direction', 'incoming').eq('staff_id', s2.absent_staff_id).eq('date', s2.leave_order_date)
+    if ((docs || []).length !== 1) return {}
+    corrId = docs![0].id
+  }
+  const { data: c } = await supabase.from('correspondence').select('id, number, description').eq('id', corrId).maybeSingle()
+  if (!c) return {}
+  const desc: string = c.description || ''
+  if (!desc.includes(oldL)) return { note: `Текстът в забележката на молба вх. № ${c.number} не се обнови сам (пипан е на ръка) — поправете го там.` }
+  await supabase.from('correspondence').update({ description: desc.replace(oldL, newL) }).eq('id', c.id)
+  revalidatePath('/correspondence')
+  return {}
+}
+
 /** Изтриване на кореспонденция — админ и деловодство. Отсъствията към молбата (без издадена заповед) — също. */
 export async function deleteCorrespondence(id: string): Promise<{ error?: string; note?: string }> {
   const { role } = await whoAmI()
