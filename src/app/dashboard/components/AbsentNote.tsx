@@ -32,6 +32,9 @@ const recent = (r: TodayAbsence, today: string) => {
 export default function AbsentNote({ rows, today, compact = false }: { rows: TodayAbsence[]; today: string; compact?: boolean }) {
   const [seen, setSeen] = useState<Set<string> | null>(null)
   const [open, setOpen] = useState(false)
+  // листчето е с постоянна големина: по 6 реда във всяка част, останалите — с „Повече…“
+  const [more, setMore] = useState(false)
+  const LIM = 6
   const subRows = rows.filter(r => !!r.by)
   const awayRows = rows.filter(r => !r.by)
 
@@ -114,7 +117,7 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
                 {subRows.length > 0 && (
                   <>
                     <div className="leading-[34px] text-[21px] text-slate-400">— заместват се</div>
-                    {subRows.map(r => (
+                    {(more ? subRows : subRows.slice(0, LIM)).map(r => (
                       <div key={r.id}>
                         <div className="flex items-baseline gap-3">
                           <span className="leading-[34px] text-[25px] text-[#0f2240] min-w-0 flex-1 truncate">
@@ -131,7 +134,7 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
                 {awayRows.length > 0 && (
                   <>
                     <div className="leading-[34px] text-[21px] text-slate-400">— отсъстват</div>
-                    {awayRows.map(r => (
+                    {(more ? awayRows : awayRows.slice(0, LIM)).map(r => (
                       <div key={r.id} className="flex items-baseline gap-3">
                         <span className="leading-[34px] text-[25px] text-[#0f2240] min-w-0 flex-1 truncate">
                           {r.absent}{isNew(r) && <span className="ml-2 text-[18px] text-rose-600">ново</span>}
@@ -142,6 +145,11 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
                   </>
                 )}
 
+                {!more && (subRows.length > LIM || awayRows.length > LIM) && (
+                  <button type="button" onClick={() => setMore(true)} className="leading-[34px] text-[21px] text-slate-500 hover:text-[#0f2240] underline decoration-dotted">
+                    Повече… (още {Math.max(0, subRows.length - LIM) + Math.max(0, awayRows.length - LIM)})
+                  </button>
+                )}
                 <div className="mt-4 flex justify-end">
                   <button type="button" onClick={ack}
                     className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border-2 border-[#0f2240]/70 text-[#0f2240] hover:bg-[#0f2240] hover:text-white transition-colors -rotate-[1deg]"

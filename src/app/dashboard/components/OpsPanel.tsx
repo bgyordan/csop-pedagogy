@@ -162,23 +162,30 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
                 : by && <div className="text-[12px] text-slate-500 truncate">замества: {by}</div>}
             </div>
           )
+          // постоянна големина: най-много 7 реда общо (първо чакащите), останалите — „още N“ към листчето/списъка
+          const LIM = 7
+          let left = LIM
+          const take = <T,>(xs: T[]) => { const t = xs.slice(0, Math.max(0, left)); left -= t.length; return t }
+          const wShow = take(waitingRows), sShow = take(subbed), aShow = take(away)
+          const hidden = allToday.length - wShow.length - sShow.length - aShow.length
           return (
-            <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
-              {waitingRows.length > 0 && (
+            <div className="space-y-3">
+              {wShow.length > 0 && (
                 <Group label="Чакат заместник" dot="bg-amber-400">
-                  {waitingRows.map(r => <Row key={r.id} fix name={sn(r.absent)} right={until(r.to)} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
+                  {wShow.map(r => <Row key={r.id} fix name={sn(r.absent)} right={until(r.to)} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
                 </Group>
               )}
-              {subbed.length > 0 && (
+              {sShow.length > 0 && (
                 <Group label="Заместват се">
-                  {subbed.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} by={r.by.split(', ').map(sn).join(', ')} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
+                  {sShow.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} by={r.by.split(', ').map(sn).join(', ')} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
                 </Group>
               )}
-              {away.length > 0 && (
+              {aShow.length > 0 && (
                 <Group label="Отсъстват">
-                  {away.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
+                  {aShow.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
                 </Group>
               )}
+              {hidden > 0 && <Link href="/substitutions" className="inline-flex items-center gap-1 text-[11.5px] text-slate-500 hover:text-[#0f2240]">Повече… (още {hidden}) <ArrowRight size={11} /></Link>}
             </div>
           )
         })()}
