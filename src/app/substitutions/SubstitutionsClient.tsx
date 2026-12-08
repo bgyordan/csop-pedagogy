@@ -519,25 +519,39 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   }
 
   // Разпределение по дни: кои учебни дни с часове на отсъстващия остават без заместник
-  // (същото правило като балончето „Непокрити“ в календара) → питаме преди запис
-  async function confirmGaps(): Promise<boolean> {
+  // (същото правило като балончето „Непокрити“ в календара) → питаме преди запис.
+  // „Запази така“ = тези дни са нарочно без заместник → връща ги на отрязъци, за да се отбележат
+  // (иначе после списъкът пита втори път). false = отказ.
+  async function confirmGaps(okCuts: { from: string; to: string }[] = []): Promise<false | { from: string; to: string }[]> {
     const known = Object.keys(absHours).length > 0
     const WD = ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота']
     const lbl = (iso: string) => `${WD[new Date(iso + 'T00:00').getDay()]} ${iso.slice(8, 10)}.${iso.slice(5, 7)}`
     const out: string[] = []
+    const runs: { from: string; to: string }[] = []
+    let cur: { from: string; to: string } | null = null
     schoolDays.forEach(iso => {
       const hs = absHours[iso] || []
-      if (known && !hs.length) return
+      if (known && !hs.length) return                       // ден без часове — не прекъсва отрязъка
+      if (okCuts.some(c => c.from <= iso && c.to >= iso)) { cur = null; return }   // вече е „нарочно без заместник“
       const split = Object.keys(dayMap).filter(k => k.startsWith(iso + '|'))
       if (split.length) {
         const miss = hs.filter(h => !dayMap[`${iso}|${h.period}`]).length
         if (miss) out.push(`${lbl(iso)} (${miss} ч.)`)
-      } else if (!dayMap[iso]) out.push(lbl(iso))
+        cur = null
+      } else if (!dayMap[iso]) {
+        out.push(lbl(iso))
+        if (cur) cur.to = iso; else { cur = { from: iso, to: iso }; runs.push(cur) }
+      } else cur = null
     })
-    if (!out.length) return true
-    return confirmDialog(
+    if (!out.length) return []
+    const ok = await confirmDialog(
       `Без заместник ${out.length === 1 ? 'остава' : 'остават'}: ${out.join(', ')}.\n\nЗа ${out.length === 1 ? 'този ден' : 'тези дни'} няма да има заповед и лекторски. Да запазя ли така?`,
       { title: 'Ден без заместник', confirmLabel: 'Запази така' })
+    return ok ? runs : false
+  }
+  // отбелязва потвърдените дни като „нарочно без заместник“ (тихо — грешка не спира записа)
+  async function markGapRuns(substitutionId: string, absent: string, runs: { from: string; to: string }[]) {
+    for (const r of runs) { try { await markNoCover(substitutionId, absent, r.from, r.to) } catch { /* noop */ } }
   }
 
   async function saveNew() {
@@ -550,7 +564,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (kErr) { toast(kErr, 'error'); return }
     const dup = await overlapMsg(absentId, from, to)
     if (dup) { toast(dup, 'error'); return }
-    if (subbable && multiOpen && !await confirmGaps()) return
+    const gapRuns = subbable && multiOpen ? await confirmGaps() : []
+    if (gapRuns === false) return
     setSaving(true)
     const primary = !subbable ? '' : multiOpen ? firstOwner(dayMap, schoolDays) : subId
     const { data, error } = await supabase.from('substitutions').insert({
@@ -577,6 +592,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (subbable && multiOpen) {
       const ar: any = await saveAssignments(data.id, mapToRows(dayMap, schoolDays))
       if (ar?.error) toast(ar.error, 'error')
+      else if (gapRuns.length) await markGapRuns(data.id, absentId, gapRuns)
     }
     let newRow: any = mapRow(data)
     if (orderMode === 'manual' && nLinked) newRow.orderNumber = nLinked.number
@@ -666,7 +682,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (kErr) { toast(kErr, 'error'); return }
     const dup = await overlapMsg(eAbsent, eFrom, eTo, editId)
     if (dup) { toast(dup, 'error'); return }
-    if (multiOpen && !await confirmGaps()) return
+    const gapRuns = multiOpen ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
+    if (gapRuns === false) return
     setESaving(true)
     const primary = multiOpen ? firstOwner(dayMap, schoolDays) : eSub
     const { data, error } = await supabase.from('substitutions').update({
@@ -687,6 +704,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     const eRanges = multiOpen ? mapToRows(dayMap, schoolDays) : []
     const ar: any = await saveAssignments(editId, eRanges)
     if (ar?.error) { toast(ar.error, 'error'); setESaving(false); return }
+    if (multiOpen && gapRuns.length) await markGapRuns(editId, eAbsent, gapRuns)
     mapped.assigns = toAssigns(eRanges)
     setRows(prev => prev.map(x => x.id === editId ? mapped : x))
     setOverNormMap(p => ({ ...p, [editId]: mapped.overNorm }))
