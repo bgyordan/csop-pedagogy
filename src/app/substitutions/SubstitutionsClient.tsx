@@ -17,6 +17,7 @@ import type { CoverDuty } from './actions'
 import type { SubRow } from './page'
 import { canSubstitute, canBeSubstituted } from '@/lib/pedagogues'
 import { isOpenEnd } from '@/lib/open-end'
+import { declarationPeriods, deadlineOf, sofiaTodayIso } from '@/lib/declaration-periods'
 
 import { reasonFromKt, KT_ARTICLES, fmt, orderRef, MONTHS_BG, firstOwner, mapToRows, rowsToMap, shortName, uniqueSubs, OverNormPick, PersonCombo, DateField, EndDateField, REASON_BADGE, schoolMonths, MorePeriods, type Staff, type AssignRow } from './sub-helpers'
 
@@ -514,7 +515,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       }
     }
     const items = [...collapsed].sort((a, b) => cmp(a, b) || a.dateFrom.localeCompare(b.dateFrom) || bg(a.absentName, b.absentName))
-    return items.length ? [{ key: 'all', label: '', items }] : []
+    if (!items.length) return []
+    // „За действие“: отсъствията, свършили в вече отчетен месец (след 10-о число на следващия) — отделно, най-долу
+    if (tab === 'todo') {
+      const today = sofiaTodayIso()
+      const openFrom = declarationPeriods('sub', today).filter(p => deadlineOf(p.to) >= today).map(p => p.from).sort()[0] || today
+      const cur = items.filter(r => isOpenEnd(r.dateTo) || r.dateTo >= openFrom)
+      const old = items.filter(r => !isOpenEnd(r.dateTo) && r.dateTo < openFrom)
+      if (old.length) return [
+        ...(cur.length ? [{ key: 'cur', label: 'Текущи', items: cur }] : []),
+        { key: 'old', label: 'От минали месеци (вече отчетени)', items: old },
+      ]
+    }
+    return [{ key: 'all', label: '', items }]
   }, [collapsed, sort, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function mapRow(r: any): SubRow {
