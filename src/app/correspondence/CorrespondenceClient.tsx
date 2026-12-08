@@ -10,6 +10,7 @@ import EditCorrespondenceModal from './EditCorrespondenceModal'
 import { Hl, SortHeader, FileAndActions, FilterChips, EmptyState } from '@/components/registry/RegistryParts'
 import { PANEL_WIDTH_CLS } from '@/components/registry/SidePanel'
 import { notify, confirmDialog } from '@/components/ui/Toast'
+import { getLeaveLinks, deleteCorrespondence } from './actions'
 
 interface NomenclatureItem {
   id: string; section_code: string; item_code: string; name: string; retention_years: string
@@ -49,9 +50,20 @@ export default function CorrespondenceClient({
 
   async function handleDelete(id: string, e: React.MouseEvent) {
     e.stopPropagation()
-    if (!await confirmDialog('Изтрий този запис? Действието е необратимо.')) return
-    const { error } = await supabase.from('correspondence').delete().eq('id', id)
-    if (error) { notify('Грешка при изтриване'); return }
+    const item = correspondence.find((c: any) => c.id === id)
+    // молба за отпуск → кои отсъствия ще се изтрият заедно с нея
+    const links = await getLeaveLinks(id).catch(() => null)
+    const d = (x: string) => x.split('-').reverse().join('.')
+    const gone = (links?.absences || []).filter(a => !(a.locked && a.lockReason.startsWith('има издадена')))
+    const kept = (links?.absences || []).filter(a => a.locked && a.lockReason.startsWith('има издадена'))
+    const lines = [`Изтрий № ${item?.number || ''}? Действието е необратимо.`]
+    if (gone.length) lines.push(`\nЗаедно с него се изтрива и отсъствието на ${links!.absentName}: ${gone.map(a => `${d(a.from)} – ${d(a.to)}`).join(', ')} („Отсъствия и замествания“).`)
+    if (kept.length) lines.push(`\nОтсъствието ${kept.map(a => `${d(a.from)} – ${d(a.to)}`).join(', ')} остава — има издадена заповед за заместване.`)
+    if (links?.leaveOrder) lines.push(`\nЗаповедта за отпуск № ${links.leaveOrder.number} остава в „Заповеди“.`)
+    if (!await confirmDialog(lines.join('\n'), { danger: true, confirmLabel: 'Изтрий' })) return
+    const res = await deleteCorrespondence(id)
+    if (res.error) { notify(res.error); return }
+    if (res.note) notify(res.note, 'success')
     router.refresh()
   }
 
