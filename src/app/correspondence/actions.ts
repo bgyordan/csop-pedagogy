@@ -2,7 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { deleteSubstitution } from '../substitutions/actions'
+import { deleteSubstitution, saveLeavePeriods } from '../substitutions/actions'
 
 // Входяща кореспонденция ↔ отсъствие: молбата за отпуск създава отсъствие в „Отсъствия и замествания“,
 // но двете не са вързани с ключ — отсъствието се намира по служителя и датата на молбата
@@ -51,32 +51,66 @@ export async function getLeaveLinks(correspondenceId: string): Promise<{ absence
   return { absences, leaveOrder: (o || [])[0] || null, absentName: a0 ? `${a0.first_name} ${a0.last_name}` : '' }
 }
 
-/** Редакция на молба: нови дати на отсъствията (само незаключените) и нова дата на документа → връзката се пази */
-export async function saveLeaveEdits(correspondenceId: string, newDocDate: string, changes: { id: string; from: string; to: string }[]) {
+/**
+ * Редакция на молба: окончателният списък с периоди (със `id` — съществуващ, без — нов период).
+ * Махнат период → отсъствието му се изтрива; нов → нов ред към същото заявление (leave_group), с данните на период 1.
+ * Заключено отсъствие (издадена заповед / разпределение по дни) не се променя; тогава не се добавят и не се махат периоди.
+ * Сменена дата на документа → и датата на молбата в отсъствията (по нея се намират).
+ */
+export async function saveLeaveEdits(correspondenceId: string, newDocDate: string, periods: { id?: string; from: string; to: string }[]) {
   const { supabase, role } = await whoAmI()
   if (!['admin', 'zdud', 'director', 'secretary'].includes(role)) return { error: 'Нямате права' }
   const { data: c } = await supabase.from('correspondence').select('id, date, staff_id').eq('id', correspondenceId).maybeSingle()
   if (!c || !c.staff_id) return { error: 'Документът не е намерен' }
   const links = await getLeaveLinks(correspondenceId)
-  for (const ch of changes) {
-    const l = links.absences.find(a => a.id === ch.id)
-    if (!l) return { error: 'Отсъствието не е намерено — обновете страницата' }
-    if (l.from === ch.from && l.to === ch.to) continue
-    if (l.locked) return { error: `Периодът ${l.from} – ${l.to} не може да се смени оттук: ${l.lockReason}` }
-    if (!ch.from || !ch.to || ch.from > ch.to) return { error: 'Невалиден период (от – до)' }
-    // да не се застъпва с друго отсъствие на същия служител
-    const { data: other } = await supabase.from('substitutions').select('date_from, date_to')
-      .eq('absent_staff_id', c.staff_id).neq('id', ch.id).lte('date_from', ch.to).gte('date_to', ch.from)
-    if ((other || []).length) {
-      const o: any = other![0]
-      return { error: `За този служител вече има отсъствие ${o.date_from.split('-').reverse().join('.')} – ${o.date_to.split('-').reverse().join('.')}, което се застъпва с новия период` }
-    }
-    const { error } = await supabase.from('substitutions').update({ date_from: ch.from, date_to: ch.to }).eq('id', ch.id)
-    if (error) return { error: 'Отсъствието не се промени: ' + error.message }
+  if (!links.absences.length) return { ok: true }
+  const d = (x: string) => x.split('-').reverse().join('.')
+
+  for (const p of periods) {
+    if (!p.from || !p.to || p.from > p.to) return { error: 'Попълнете от – до на всеки период („до“ не може да е преди „от“)' }
+    if (p.id && !links.absences.some(a => a.id === p.id)) return { error: 'Отсъствието не е намерено — обновете страницата' }
   }
-  // сменена дата на документа → и датата на молбата в отсъствията (по нея се намират)
-  if (newDocDate && newDocDate !== c.date && links.absences.length) {
-    await supabase.from('substitutions').update({ leave_order_date: newDocDate }).in('id', links.absences.map(a => a.id))
+  const sorted = [...periods].sort((a, b) => a.from.localeCompare(b.from))
+  for (let i = 1; i < sorted.length; i++) if (sorted[i].from <= sorted[i - 1].to) return { error: 'Периодите се застъпват' }
+
+  const keepIds = new Set(periods.filter(p => p.id).map(p => p.id!))
+  const removed = links.absences.filter(a => !keepIds.has(a.id))
+  const added = periods.filter(p => !p.id)
+  const moved = periods.filter(p => { const a = links.absences.find(x => x.id === p.id); return a && (a.from !== p.from || a.to !== p.to) })
+  const locked = links.absences.filter(a => a.locked)
+  if (locked.length && (removed.length || added.length)) return { error: `Периоди не се добавят и не се махат оттук: ${locked[0].lockReason}` }
+  for (const p of moved) {
+    const a = links.absences.find(x => x.id === p.id)!
+    if (a.locked) return { error: `Периодът ${d(a.from)} – ${d(a.to)} не може да се смени оттук: ${a.lockReason}` }
+  }
+  if (!periods.some(p => p.id)) return { error: 'Оставете поне един от досегашните периоди (новите се добавят към него)' }
+
+  if (removed.length || added.length || moved.length) {
+    // застъпване с други отсъствия на същия служител (извън тази молба)
+    const mine = new Set(links.absences.map(a => a.id))
+    const { data: others } = await supabase.from('substitutions').select('id, date_from, date_to').eq('absent_staff_id', c.staff_id)
+    for (const p of periods) {
+      const o = (others || []).find((x: any) => !mine.has(x.id) && x.date_from <= p.to && x.date_to >= p.from)
+      if (o) return { error: `Вече има отсъствие ${d(o.date_from)} – ${d(o.date_to)}, което се застъпва с периода ${d(p.from)} – ${d(p.to)}` }
+    }
+    // 1) махнатите периоди
+    for (const a of removed) {
+      const res: any = await deleteSubstitution(a.id)
+      if (res?.error) return { error: 'Периодът не се изтри: ' + res.error }
+    }
+    // 2) период 1 (най-ранният останал) — новите дати; 3) останалите + новите — към него
+    const existing = sorted.filter(p => p.id)
+    const main = existing[0]
+    const { error: mErr } = await supabase.from('substitutions').update({ date_from: main.from, date_to: main.to }).eq('id', main.id!)
+    if (mErr) return { error: 'Отсъствието не се промени: ' + mErr.message }
+    const extra = sorted.filter(p => p !== main).map(p => ({ id: p.id, from: p.from, to: p.to }))
+    if (extra.length || links.absences.length > 1) {
+      const res: any = await saveLeavePeriods(main.id!, extra)
+      if (res?.error) return { error: res.error }
+    }
+  }
+  if (newDocDate && newDocDate !== c.date) {
+    await supabase.from('substitutions').update({ leave_order_date: newDocDate }).eq('absent_staff_id', c.staff_id).eq('leave_order_date', c.date)
   }
   revalidatePath('/correspondence')
   revalidatePath('/substitutions')
