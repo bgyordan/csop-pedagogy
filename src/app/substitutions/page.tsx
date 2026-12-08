@@ -41,6 +41,8 @@ export interface SubRow {
   gapOk: { id: string; from: string; to: string }[]
   /** периодът е изцяло в неучебни дни по календара (ваканция, празници) → не чака заместник */
   noSchoolDays?: boolean
+  /** колко учебни дни има в периода (по календара); null/липсва — не знаем (без крайна дата или без календар) */
+  schoolDayCount?: number | null
   /** входящата молба, от която е дошло отсъствието (служител + датата на молбата) */
   leaveDoc?: { id: string; number: string } | null
 }
@@ -241,16 +243,24 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
 
   // Отсъствие изцяло в неучебни дни (по календара) → не „чака заместник“.
   // Ако календарът няма дни за периода (напр. стара година) — не знаем, оставяме както е.
-  // (и със записан заместник, ако заповедта още не е издадена — заповед за неучебни дни е без нито един час)
-  const plain = rows.filter(r => !r.hasOrder && !r.manualNumber && !isOpenEnd(r.dateTo))
-  if (plain.length) {
-    const lo = plain.reduce((m, r) => r.dateFrom < m ? r.dateFrom : m, plain[0].dateFrom)
-    const hi = plain.reduce((m, r) => r.dateTo > m ? r.dateTo : m, plain[0].dateTo)
-    const { data: cal } = await supabase.from('academic_calendar_days').select('date, is_school_day').gte('date', lo).lte('date', hi)
-    const days = (cal || []) as { date: string; is_school_day: boolean }[]
-    plain.forEach(r => {
+  // (и със записан заместник, ако заповедта още не е издадена — заповед за неучебни дни е без нито един час).
+  // Тук се броят и учебните дни на всеки период (за колоната „Период“).
+  const finite = rows.filter(r => !isOpenEnd(r.dateTo))
+  if (finite.length) {
+    const lo = finite.reduce((m, r) => r.dateFrom < m ? r.dateFrom : m, finite[0].dateFrom)
+    const hi = finite.reduce((m, r) => r.dateTo > m ? r.dateTo : m, finite[0].dateTo)
+    const days: { date: string; is_school_day: boolean }[] = []
+    for (let off = 0; ; off += 1000) {
+      const { data: cal } = await supabase.from('academic_calendar_days').select('date, is_school_day')
+        .gte('date', lo).lte('date', hi).order('date').range(off, off + 999)
+      days.push(...((cal || []) as any[]))
+      if (!cal || cal.length < 1000) break
+    }
+    finite.forEach(r => {
       const inR = days.filter(d => d.date >= r.dateFrom && d.date <= r.dateTo)
-      r.noSchoolDays = inR.length > 0 && !inR.some(d => d.is_school_day)
+      const school = inR.filter(d => d.is_school_day).length
+      r.schoolDayCount = inR.length ? school : null
+      if (!r.hasOrder && !r.manualNumber) r.noSchoolDays = inR.length > 0 && school === 0
     })
   }
 

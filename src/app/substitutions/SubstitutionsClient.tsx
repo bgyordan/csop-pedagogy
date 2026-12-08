@@ -455,6 +455,12 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     Object.values(m).forEach(l => l.sort((a, b) => a.from.localeCompare(b.from)))
     return m
   }, [rows])
+  // учебни дни в периода (при отпуск в няколко периода — сборът); null = не знаем (без крайна дата / без календар)
+  const dayCount = (r: SubRow): number | null => {
+    const list = r.group ? rows.filter(x => x.group?.id === r.group!.id) : [r]
+    if (list.some(x => x.schoolDayCount == null)) return null
+    return list.reduce((a, x) => a + (x.schoolDayCount || 0), 0)
+  }
   const collapsed = useMemo(() => {
     const seen = new Set<string>()
     const out: SubRow[] = []
@@ -1008,9 +1014,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       )}
 
       {/* Заглавен ред */}
-      <div className="hidden md:grid grid-cols-[88px_minmax(0,1.3fr)_minmax(0,1.3fr)_76px_76px_262px] gap-3 px-4 py-2.5 rounded-xl bg-slate-100 border-b border-slate-200">
+      <div className="hidden md:grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_132px_250px] gap-3 px-5 py-2.5 rounded-xl bg-slate-100 border-b border-slate-200">
         {/* клик върху заглавие = А–Я / най-ранните първо; пак клик = обратно (по подразбиране: № заповед, най-новите) */}
-        {([['Заповед', 'order'], ['Отсъстващ', 'absent'], ['Заместник', 'sub'], ['От', 'from'], ['До', 'to'], ['', undefined]] as const).map(([h, key], i) => (
+        {([['Отсъстващ', 'absent'], ['Заместник', 'sub'], ['Период', 'from'], ['Състояние', 'order']] as const).map(([h, key], i) => (
           <SortHeader key={i} label={h} sortKey={key} sort={sort} onSort={() => setSort(sort === `${key}_asc` ? `${key}_desc` : `${key}_asc`)} />
         ))}
       </div>
@@ -1042,17 +1048,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           const multi = r.assigns.length > 0
           const subs = multi ? uniqueSubs(r.assigns) : []
           const isOpen = openId === r.id
+          // отваря се при няколко заместника (кой кои дни) или ако има решени дни/части за показване
+          const doneParts = r.partOrders.filter(p => p.orderNumber)
+          const canOpen = multi || r.gapOk.length > 0 || r.noCover.length > 0 || doneParts.length > 0
           return (
             <div key={r.id} className={`bg-white border rounded-2xl transition-all group shadow-[0_1px_4px_rgba(15,34,64,0.06)] ${isTodo(r) ? 'border-l-[3px] border-l-amber-400' : ''} ${isOpen ? 'border-slate-400 shadow-[0_2px_8px_rgba(15,34,64,0.10)]' : 'border-slate-200 hover:border-slate-400 hover:shadow-[0_2px_8px_rgba(15,34,64,0.10)]'} ${idx % 2 === 1 && !isOpen ? 'bg-slate-50/40' : ''}`}>
-            <div onClick={multi ? () => toggleOpen(r) : undefined}
-              title={multi ? 'Покажи кой кои дни замества' : undefined}
-              className={`px-4 py-2 grid grid-cols-1 md:grid-cols-[88px_minmax(0,1.3fr)_minmax(0,1.3fr)_76px_76px_262px] gap-2 md:gap-3 md:items-center ${multi ? 'cursor-pointer' : ''}`}>
-              {(() => { const o = orderRef(r); return o
-                ? <span className="text-xs tabular-nums whitespace-nowrap" title={`Заповед № ${o.full}`}><span className="text-slate-700">№ {o.n}</span>{o.d && <span className="text-slate-400"> / {o.d}</span>}</span>
-                : <span className="text-xs text-slate-300" title={r.noOrder ? 'Без заповед' : 'Заповедта не е издадена'}>—</span> })()}
-              <span className="text-sm text-slate-800 rounded-md px-2 py-1 flex items-center gap-1.5 min-w-0">
+            <div onClick={canOpen ? () => (multi ? toggleOpen(r) : setOpenId(isOpen ? null : r.id)) : undefined}
+              title={multi ? 'Покажи кой кои дни замества' : canOpen ? 'Покажи решените дни' : undefined}
+              className={`px-3 py-2 grid grid-cols-1 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_132px_250px] gap-2 md:gap-3 md:items-center ${canOpen ? 'cursor-pointer' : ''}`}>
+              {/* ОТСЪСТВАЩ — блед червен фон */}
+              <span className="text-sm text-slate-800 rounded-lg px-2 py-1 flex items-center gap-1.5 min-w-0 bg-rose-50/70 border border-rose-100/80">
                 <span className="truncate">{r.absentName}</span>
                 {REASON_BADGE[r.reason] && <span className={`shrink-0 text-[10px] px-1.5 py-px rounded-full border ${REASON_BADGE[r.reason].cls}`}>{REASON_BADGE[r.reason].label}</span>}
+                {r.bsch && <span className="shrink-0 text-[10px] px-1.5 py-px rounded-full bg-white text-[#0f2240] border border-slate-300" title="По национална програма „Без свободен час“">НП</span>}
                 {r.leaveDoc && (
                   <a href={`/correspondence?open=${r.leaveDoc.id}`} onClick={e => e.stopPropagation()}
                     title={`По молба вх. № ${r.leaveDoc.number} — отвори документа (оттам се редактира и периодът)`}
@@ -1061,80 +1069,76 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   </a>
                 )}
               </span>
+              {/* ЗАМЕСТНИК — блед зелен фон, само когато има заместник */}
               {multi ? (
-                <span className="flex items-center gap-1 flex-wrap min-w-0">
+                <span className="flex items-center gap-1 flex-wrap min-w-0 rounded-lg px-2 py-1 bg-emerald-50/70 border border-emerald-100/80">
                   {subs.map((x, i) => { const c = PALETTE[i % PALETTE.length]; return (
                     <span key={x.staffId} title={x.name} className="text-[12px] px-2 py-0.5 rounded-full border whitespace-nowrap"
                       style={{ background: c.bg, borderColor: c.bd, color: c.tx }}>{shortName(x.name)}</span>
                   )})}
                   <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                 </span>
+              ) : r.substituteName ? (
+                <span className="text-sm text-slate-700 rounded-lg px-2 py-1 bg-emerald-50/70 border border-emerald-100/80 truncate flex items-center gap-1.5">
+                  <span className="truncate">{r.substituteName}</span>
+                  {canOpen && <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />}
+                </span>
               ) : (
-              <span className="text-sm text-slate-600 rounded-md px-2 py-1">
-                {r.substituteName || (r.noSchoolDays
-                  ? <span className="text-xs text-slate-400" title="Целият период е в неучебни дни по календара — няма часове за заместване">неучебни дни</span>
-                  : canSubstitute(r.absentRole) || staff.find(s => s.id === r.absentStaffId)?.teaching
-                  ? <span className="inline-flex items-center gap-1 text-amber-700 text-xs"><UserX size={13} /> няма</span>
-                  : <span className="text-xs text-slate-400">не се замества</span>)}
-              </span>
+                <span className="text-sm text-slate-300 px-2 py-1">—</span>
               )}
-              {/* отпуск в няколко периода — всеки период на свой ред и в „от“, и в „до“ */}
-              <span className="text-xs text-slate-500" title={r.group ? 'Отпуск в няколко периода по едно заявление — един заместник, една заповед' : undefined}>
-                {r.group
-                  ? (leavePeriods[r.group.id] || []).map(p => <span key={p.from} className="block leading-snug">{fmt(p.from)}</span>)
-                  : fmt(r.dateFrom)}
+              {/* ПЕРИОД — една клетка; отдолу колко учебни дни има в него */}
+              <span className="text-xs text-slate-600 tabular-nums leading-snug" title={r.group ? 'Отпуск в няколко периода по едно заявление — един заместник, една заповед' : undefined}>
+                {(r.group ? (leavePeriods[r.group.id] || []) : [{ from: r.dateFrom, to: r.dateTo }]).map(p => (
+                  <span key={p.from} className="block whitespace-nowrap">{p.from === p.to ? fmt(p.from) : `${fmt(p.from).slice(0, 5)} – ${fmt(p.to)}`}</span>
+                ))}
+                {dayCount(r) !== null && <span className="block text-[10.5px] text-slate-400">{dayCount(r) === 1 ? '1 уч. ден' : `${dayCount(r)} уч. дни`}</span>}
               </span>
-              <span className="text-xs text-slate-500">
-                {r.group
-                  ? (leavePeriods[r.group.id] || []).map(p => <span key={p.from} className="block leading-snug">{fmt(p.to)}</span>)
-                  : fmt(r.dateTo)}
-              </span>
+              {/* СЪСТОЯНИЕ — един цветен етикет и най-много едно действие */}
               <div className="flex items-center justify-end gap-1.5 flex-nowrap" onClick={e => e.stopPropagation()}>
-                {(r as any).bsch && <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-full bg-white text-[#0f2240] border border-slate-300 shrink-0" title="По национална програма">НП</span>}
-                {!r.bsch && overNormMap[r.id] === false && (r.hasOrder || (r as any).manualNumber || (r as any).noOrder) && <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0" title="В рамките на нормата — без заплащане">вътр.</span>}
-                {(r as any).manualNumber ? (
-                  <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title="Генерирай заповедта в Word с този номер (нищо ново не се завежда)"
-                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 shrink-0 hover:bg-slate-50 hover:text-[#0f2240] transition-colors disabled:opacity-50">
-                    {genId === r.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} {`Заповед № ${(r as any).manualNumber}`} <Download size={12} className="opacity-60" />
-                  </button>
-                ) : r.hasOrder && r.noHours ? (
-                  <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title="Издадена без часове — разписанието на отсъстващия беше непълно. Когато е готово, натисни: същият номер, вече с часовете."
-                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-white text-amber-700 border border-amber-300 shrink-0 hover:bg-amber-50 transition-colors disabled:opacity-50">
-                    {genId === r.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Без часове <Download size={12} className="opacity-60" />
-                  </button>
-                ) : r.hasOrder ? (
-                  <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title="Изтегли заповедта пак (същият номер)"
-                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 shrink-0 hover:bg-slate-50 hover:text-[#0f2240] transition-colors disabled:opacity-50">
-                    {genId === r.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Заповед издадена <Download size={12} className="opacity-60" />
-                  </button>
-                ) : (r as any).noOrder ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 shrink-0">Без заповед</span>
-                ) : r.noSchoolDays ? (
-                  <span className="text-[11px] text-slate-400 shrink-0" title="Целият период е в неучебни дни — няма часове, заповед не трябва. Отвори редакцията и запази, за да се махне заместникът.">неучебни дни — без заповед</span>
-                ) : sharedOrderWithFirst(r) ? (
-                  <span className="text-[11px] text-slate-400 shrink-0" title="Отпуск в няколко периода — една заповед за всички периоди, издава се от период 1">обща заповед — от период 1</span>
-                ) : r.substituteId ? (
-                  <>
-                    {(() => { const on = r.bsch ? true : (overNormMap[r.id] !== false); return (
-                    <button type="button" disabled={r.bsch}
-                      onClick={() => { if (!r.bsch) toggleOverNorm(r.id) }}
-                      className={`relative inline-flex items-center h-6 rounded-full border transition-colors shrink-0 select-none mr-1 ${r.bsch ? 'opacity-90 cursor-not-allowed' : ''}`}
-                      style={{ width: '104px', backgroundColor: on ? '#64748b' : '#e2e8f0', borderColor: on ? '#64748b' : '#cbd5e1' }}
-                      title={r.bsch ? 'По НП винаги е с лекторски' : 'Превключи: лекторски (над норматив) / вътрешно заместване'}>
-                      <span className={on ? 'absolute left-2.5 text-[10px] font-medium text-white' : 'absolute right-2 text-[10px] font-medium text-slate-600'}>
-                        {on ? 'Лект.' : 'Вътр. зам.'}
-                      </span>
-                      <span className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all" style={{ left: on ? 'calc(100% - 22px)' : '2px' }} />
+                {(() => {
+                  const o = orderRef(r)
+                  const chip = (cls: string, body: React.ReactNode, title?: string) => <span title={title} className={`inline-flex items-center gap-1 text-[11.5px] px-2 py-1 rounded-lg border whitespace-nowrap shrink-0 ${cls}`}>{body}</span>
+                  const dl = (title: string) => (
+                    <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title={title}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-[#0f2240] hover:bg-slate-100 disabled:opacity-50 shrink-0">
+                      {genId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
                     </button>
-                    )})()}
-                    <button onClick={() => genOrder(r.id)} disabled={genId === r.id}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border shrink-0 transition-colors hover:bg-slate-50 disabled:opacity-50"
-                      style={{ color: '#0f2240', borderColor: 'rgba(15,34,64,0.28)' }}>
-                      {genId === r.id ? <Loader2 size={12} className="animate-spin" /> : <>Създай заповед</>}
-                    </button>
-                  </>
-                ) : null}
-                <button onClick={() => startEdit(r)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-all" title="Редактирай"><Pencil size={14} /></button>
+                  )
+                  const inner = !r.bsch && overNormMap[r.id] === false
+                    ? <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0" title="В рамките на нормата — без заплащане">вътр.</span> : null
+                  if ((r as any).manualNumber) return <>{inner}{chip('bg-emerald-50 text-emerald-700 border-emerald-200', <><Check size={12} /> № {(r as any).manualNumber}</>, 'Ръчно издадена заповед')}{dl('Генерирай заповедта в Word с този номер (нищо ново не се завежда)')}</>
+                  if (r.hasOrder && r.noHours) return <>{chip('bg-amber-50 text-amber-800 border-amber-200', <>№ {o?.n} · без часове</>, 'Издадена без часове — разписанието беше непълно')}
+                    <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title="Същият номер, вече с часовете"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-50 disabled:opacity-50 shrink-0">
+                      {genId === r.id ? <Loader2 size={12} className="animate-spin" /> : 'Обнови'}
+                    </button></>
+                  if (r.hasOrder) return <>{inner}{chip('bg-emerald-50 text-emerald-700 border-emerald-200', <><Check size={12} /> № {o?.n}{o?.d && <span className="text-emerald-600/70">/{o.d}</span>}</>, `Заповед № ${o?.full || ''}`)}{dl('Изтегли заповедта пак (същият номер)')}</>
+                  if (r.noSchoolDays) return chip('bg-slate-50 text-slate-500 border-slate-200', 'Неучебни дни', 'Целият период е в неучебни дни — няма часове, заместник и заповед не трябват')
+                  if ((r as any).noOrder) return <>{inner}{chip('bg-slate-50 text-slate-500 border-slate-200', 'Без заповед')}</>
+                  if (sharedOrderWithFirst(r)) return chip('bg-slate-50 text-slate-500 border-slate-200', 'Обща заповед — период 1', 'Отпуск в няколко периода — една заповед, издава се от период 1')
+                  if (needsSub(r)) return <>{chip('bg-amber-50 text-amber-800 border-amber-200', 'Чака заместник')}
+                    <button onClick={() => startEdit(r)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-50 shrink-0">Избери</button></>
+                  if (r.substituteId || multi) {
+                    const on = r.bsch ? true : (overNormMap[r.id] !== false)
+                    return <>
+                      {chip('bg-sky-50 text-sky-800 border-sky-200', 'Готово за заповед')}
+                      <button type="button" disabled={r.bsch} onClick={() => { if (!r.bsch) toggleOverNorm(r.id) }}
+                        className={`relative inline-flex items-center h-6 rounded-full border transition-colors shrink-0 select-none ${r.bsch ? 'opacity-90 cursor-not-allowed' : ''}`}
+                        style={{ width: '58px', backgroundColor: on ? '#64748b' : '#e2e8f0', borderColor: on ? '#64748b' : '#cbd5e1' }}
+                        title={r.bsch ? 'По НП винаги е с лекторски' : on ? 'Лекторски (платено) — натисни за вътрешно заместване' : 'Вътрешно (без заплащане) — натисни за лекторски'}>
+                        <span className={on ? 'absolute left-1.5 text-[9.5px] font-medium text-white' : 'absolute right-1.5 text-[9.5px] font-medium text-slate-600'}>{on ? 'Лект.' : 'Вътр.'}</span>
+                        <span className="absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-all" style={{ left: on ? 'calc(100% - 20px)' : '2px' }} />
+                      </button>
+                      <button onClick={() => genOrder(r.id)} disabled={genId === r.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white border shrink-0 hover:bg-slate-50 disabled:opacity-50"
+                        style={{ color: '#0f2240', borderColor: 'rgba(15,34,64,0.28)' }}>
+                        {genId === r.id ? <Loader2 size={12} className="animate-spin" /> : 'Създай'}
+                      </button>
+                    </>
+                  }
+                  return chip('bg-slate-50 text-slate-500 border-slate-200', 'Само отсъствие', 'Длъжността не се замества — колегите го виждат в „Днес отсъстват“')
+                })()}
+                <button onClick={() => startEdit(r)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-all shrink-0" title="Редактирай"><Pencil size={14} /></button>
               </div>
             </div>
             {r.conflicts.length > 0 && (
@@ -1177,7 +1181,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 )})}
               </div>
             )}
-            {r.gapOk.length > 0 && (
+            {isOpen && r.gapOk.length > 0 && (
               <div className="px-4 pb-2 pt-1.5 border-t border-slate-100 space-y-1" onClick={e => e.stopPropagation()}>
                 {r.gapOk.map(n => (
                   <div key={n.id} className="flex flex-wrap items-center gap-2 text-[11px] font-light text-slate-500">
@@ -1191,7 +1195,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 ))}
               </div>
             )}
-            {r.noCover.length > 0 && (
+            {isOpen && r.noCover.length > 0 && (
               <div className="px-4 pb-2 pt-1.5 border-t border-slate-100 space-y-1" onClick={e => e.stopPropagation()}>
                 {r.noCover.map(n => (
                   <div key={n.id} className="flex flex-wrap items-center gap-2 text-[11px] font-light text-slate-500">
@@ -1205,9 +1209,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 ))}
               </div>
             )}
-            {r.partOrders.length > 0 && (
+            {r.partOrders.some(p => isOpen || !p.orderNumber) && (
               <div className="px-4 pb-2.5 pt-2 border-t border-slate-100 space-y-1.5" onClick={e => e.stopPropagation()}>
-                {r.partOrders.map(p => { const k = `part|${r.id}|${p.staffId}`; return (
+                {r.partOrders.filter(p => isOpen || !p.orderNumber).map(p => { const k = `part|${r.id}|${p.staffId}`; return (
                   <div key={k + (p.orderNumber || '')} className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                     <FileText size={13} className="text-slate-400 shrink-0" />
                     <span>Поема дни: <b className="font-medium text-slate-800">{p.name}</b> · {p.from === p.to ? fmt(p.from) : `${fmt(p.from)} – ${fmt(p.to)}`}</span>
@@ -1227,7 +1231,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 )})}
               </div>
             )}
-            {isOpen && (
+            {isOpen && multi && (
               <div className="px-4 pb-4 pt-3 border-t border-slate-100">
                 {openLoading
                   ? <div className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
