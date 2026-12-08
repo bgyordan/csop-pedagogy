@@ -5,6 +5,7 @@ import { BackButton } from '@/components/ui/BackButton'
 import SubstitutionsClient from './SubstitutionsClient'
 import { getCoverageGaps } from './actions'
 import { isOpenEnd } from '@/lib/open-end'
+import { declarationPeriods, deadlineOf, sofiaTodayIso } from '@/lib/declaration-periods'
 export const dynamic = 'force-dynamic'
 export interface SubRow {
   id: string
@@ -214,7 +215,15 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     .map(r => ({ id: r.id, absentId: r.absentStaffId, from: r.dateFrom, to: r.dateTo,
       assigns: r.assigns.map(a => ({ from: a.from, to: a.to })), okCuts: r.gapOk }))
   const gapsBy = gapItems.length ? await getCoverageGaps(gapItems) : {}
-  rows.forEach(r => { r.gaps = gapsBy[r.id] || [] })
+  // Само за неотчетени месеци: периодът е отчетен след срока за декларациите (10-о число на следващия месец).
+  // Стар непокрит ден (напр. 15.09 при издадена заповед) вече не се пита.
+  const today = sofiaTodayIso()
+  const openFrom = declarationPeriods('sub', today).filter(p => deadlineOf(p.to) >= today).map(p => p.from).sort()[0] || today
+  rows.forEach(r => {
+    r.gaps = (gapsBy[r.id] || [])
+      .map(g => { const days = g.days.filter(d => d >= openFrom); return days.length ? { ...g, from: days[0], days } : null })
+      .filter(Boolean) as SubRow['gaps']
+  })
 
   const staff = (staffRaw || []).map((s: any) => ({ ...s, teaching: teaching.has(s.id) }))
 
