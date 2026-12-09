@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import IfoTodayCard from '@/app/dashboard/components/IfoTodayCard'
+import NoticePage from '@/components/ui/NoticePage'
 export const dynamic = 'force-dynamic'
 
 // „ИФО днес“ — всички ИФО деца с часовете им за днешния ден (управа и помощници);
@@ -13,7 +14,13 @@ export default async function IfoTodayPage() {
     supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single(),
     supabase.from('academic_years').select('id').eq('is_current', true).single(),
   ])
-  if (!profile || !year || profile.role === 'secretary') redirect('/dashboard')
+  if (!profile) redirect('/dashboard')
+  if (profile.role === 'secretary') return <NoticePage title="„ИФО днес“ не е за деловодството"><p>Страницата е за ръководството, помощниците и учителите на ИФО деца.</p></NoticePage>
+  if (!year) return (
+    <NoticePage title="Няма зададена текуща учебна година">
+      <p>„ИФО днес“ чете разписанията на текущата година. Администратор задава коя е текущата от Администрация → Учебни години.</p>
+    </NoticePage>
+  )
   const all = ['support', 'admin', 'zdud', 'director'].includes(profile.role)
 
   return (
