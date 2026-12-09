@@ -4,12 +4,21 @@
 // Звездичка до страница я добавя в „Любими“ — те стоят най-горе в менюто.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { Search, CornerDownLeft, Star, Clock, Users, UserCircle, FileText, X } from 'lucide-react'
+import { Search, CornerDownLeft, Star, Clock, Users, UserCircle, FileText, X, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { cn, getFullName } from '@/lib/utils'
 import { useFavorites, useRecent, rememberVisit, type NavEntry } from './nav-memory'
 
-type Result = { key: string; kind: 'page' | 'recent' | 'student' | 'staff'; label: string; hint?: string; href: string }
+type Result = { key: string; kind: 'page' | 'recent' | 'student' | 'staff' | 'action'; label: string; hint?: string; href: string }
+
+// Бързи действия — показват се само ако човекът има съответната страница в менюто (needs)
+const ACTIONS: { label: string; href: string; needs: string; words: string }[] = [
+  { label: 'Нов входящ документ', href: '/correspondence?direction=incoming&new=1', needs: '/correspondence', words: 'нов входящ вх регистрирай молба заявление' },
+  { label: 'Нов изходящ документ', href: '/correspondence?direction=outgoing&new=1', needs: '/correspondence', words: 'нов изходящ изх писмо' },
+  { label: 'Нова заповед', href: '/orders?new=1', needs: '/orders', words: 'нова заповед рд' },
+  { label: 'Заявление за отпуск (НП)', href: '/leave-np', needs: '/leave-np', words: 'заявление отпуск нп' },
+  { label: 'Сигнал за сградата', href: '/facilities', needs: '/facilities', words: 'сигнал повреда сграда помещение' },
+]
 
 // търсене без значение от главни букви и „й/и“, „ъ/а“ — колегите често пишат на бързо
 function norm(s: string) {
@@ -79,18 +88,21 @@ export default function CommandPalette({ pages, canSearchStaff, open, onClose }:
 
   const results: Result[] = useMemo(() => {
     const term = norm(q)
+    const has = new Set(pages.map(p => p.href))
+    const acts: Result[] = ACTIONS.filter(a => has.has(a.needs) && (!term || norm(a.label + ' ' + a.words).includes(term)))
+      .slice(0, 3).map(a => ({ key: 'a' + a.href, kind: 'action' as const, label: a.label, hint: 'Действие', href: a.href }))
     if (!term) {
       const favs = favorites.map(f => ({ key: 'f' + f.href, kind: 'page' as const, label: f.label, hint: 'Любими', href: f.href }))
       const rec = recent.filter(r => r.href !== pathname && !favorites.some(f => f.href === r.href)).slice(0, 6)
         .map(r => ({ key: 'r' + r.href, kind: 'recent' as const, label: r.label, hint: 'Наскоро', href: r.href }))
-      return [...favs, ...rec]
+      return [...acts, ...favs, ...rec]
     }
     const pg = pages
       .filter(p => norm(p.label).includes(term) || (p.group && norm(p.group).includes(term)))
       .sort((a, b) => Number(!norm(a.label).startsWith(term)) - Number(!norm(b.label).startsWith(term)))
       .slice(0, 8)
       .map(p => ({ key: 'g' + p.href, kind: 'page' as const, label: p.label, hint: p.group, href: p.href }))
-    return [...pg, ...people]
+    return [...acts, ...pg, ...people]
   }, [q, pages, people, favorites, recent, pathname])
 
   useEffect(() => { setSel(0) }, [q])
@@ -115,11 +127,11 @@ export default function CommandPalette({ pages, canSearchStaff, open, onClose }:
   if (!open) return null
 
   const icon = (k: Result['kind']) =>
-    k === 'student' ? <Users size={15} /> : k === 'staff' ? <UserCircle size={15} /> : k === 'recent' ? <Clock size={15} /> : <FileText size={15} />
+    k === 'action' ? <Plus size={15} /> : k === 'student' ? <Users size={15} /> : k === 'staff' ? <UserCircle size={15} /> : k === 'recent' ? <Clock size={15} /> : <FileText size={15} />
 
   // групи със заглавия
   let lastHead = ''
-  const head = (r: Result) => r.kind === 'student' ? 'Ученици' : r.kind === 'staff' ? 'Служители'
+  const head = (r: Result) => r.kind === 'action' ? 'Бързи действия' : r.kind === 'student' ? 'Ученици' : r.kind === 'staff' ? 'Служители'
     : !q.trim() ? (r.hint === 'Любими' ? 'Любими' : 'Последно отваряни') : 'Страници'
 
   return (
