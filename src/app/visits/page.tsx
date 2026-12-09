@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import VisitsClient from './VisitsClient'
+import NoticePage from '@/components/ui/NoticePage'
 export const dynamic = 'force-dynamic'
 
 export default async function VisitsPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
@@ -20,7 +21,11 @@ export default async function VisitsPage({ searchParams }: { searchParams: Promi
     </div>
   )
   const list = (campaigns || []).filter((c: any) => isMgmt || (c.roles || []).includes(me.role))
-  if (!isMgmt && !list.length) redirect('/dashboard')
+  if (!isMgmt && !list.length) return (
+    <NoticePage title="Няма отворено посещение на час за вас">
+      <p>Когато ръководството обяви период за посещения, тук ще можете да изберете ден, час и тема.</p>
+    </NoticePage>
+  )
   const campaign: any = list.find((c: any) => c.id === sp.c) || list[0] || null
 
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
@@ -38,7 +43,11 @@ export default async function VisitsPage({ searchParams }: { searchParams: Promi
     ? await supabase.from('staff_profiles').select('id, first_name, last_name, role').in('role', ['class_teacher', 'teacher', 'educator']).eq('is_active', true).not('user_id', 'is', null).order('first_name')
     : { data: [] as any[] }
   // учителят, изключен от проверката (изнесена група, вече посетен) — не избира
-  if (!isMgmt && campaign && (campaign.excluded_staff || []).includes(me.id)) redirect('/dashboard')
+  if (!isMgmt && campaign && (campaign.excluded_staff || []).includes(me.id)) return (
+    <NoticePage title="Не участвате в тази проверка">
+      <p>Ръководството ви е изключило от „{campaign.title || 'посещение на час'}“ (напр. вече сте посетени или групата е изнесена). Не е нужно да избирате час.</p>
+    </NoticePage>
+  )
 
   // учителят: неговите часове от седмичното разписание (I и II срок) — за избора на час
   let lessons: { term: number; day: number; period: number; label: string; subject: string }[] = []

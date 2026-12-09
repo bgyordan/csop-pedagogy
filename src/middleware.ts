@@ -50,7 +50,11 @@ export async function middleware(request: NextRequest) {
     imp = null
   }
   if (imp && Date.now() > imp.until && request.method === 'GET') {
-    return NextResponse.redirect(new URL('/impersonate/stop', request.url))
+    // връща админа там, където е кликнал (не на таблото), и показва защо
+    const stop = new URL('/impersonate/stop', request.url)
+    stop.searchParams.set('expired', '1')
+    stop.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
+    return NextResponse.redirect(stop)
   }
 
   // Неактивен служител (напуснал, пенсиониран, в дълъг отпуск) не влиза в системата.
