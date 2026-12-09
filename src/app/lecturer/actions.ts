@@ -1,6 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { denyUnlessRole, MGMT_ROLES } from '@/lib/require-role'
+import { replaceRows } from '@/lib/safe-replace'
 import { revalidatePath } from 'next/cache'
 import { planDistribution, slotHours, classEndsFrom, latestEnd } from './distribute'
 import type { Ends, Grp } from './distribute'
@@ -412,16 +413,14 @@ export async function autoDistribute(staffId: string, w1: number | null, w2: num
     p.slots.forEach(x => out.push({ ...x, term })); missing += p.missing
   }
 
-  await m.supabase.from('lecturer_slots').delete().eq('staff_id', staffId).eq('academic_year_id', m.yearId).eq('is_manual', false)
-  if (out.length) {
-    const { error } = await m.supabase.from('lecturer_slots').insert(out.map(s => ({
-      staff_id: staffId, day: s.day, period: s.period, subject_id: s.subjectId,
-      holder_type: s.holderType, holder_label: s.holderLabel,
-      date_from: s.dateFrom, date_to: s.dateTo, term: s.term,
-      academic_year_id: m.yearId, created_by: m.me.id,
-    })))
-    if (error) return { error: error.message }
-  }
+  // автоматичните слотове се подменят „всичко или нищо“ (ръчните с катинарче остават)
+  const repErr = await replaceRows(m.supabase, 'lecturer_slots', { staff_id: staffId, academic_year_id: m.yearId, is_manual: false }, out.map(s => ({
+    staff_id: staffId, day: s.day, period: s.period, subject_id: s.subjectId,
+    holder_type: s.holderType, holder_label: s.holderLabel,
+    date_from: s.dateFrom, date_to: s.dateTo, term: s.term,
+    academic_year_id: m.yearId, created_by: m.me.id,
+  })))
+  if (repErr) return { error: repErr }
   // часовете — както ги брои навсякъде другаде (по седмици)
   const placed = out.reduce((a, s) => a + slotHours(dates, s.day, s.dateFrom, s.dateTo, ends), 0) + manualHours
   await m.supabase.from('lecturer_plans').update({ distributed_at: new Date().toISOString(), total_hours: placed })

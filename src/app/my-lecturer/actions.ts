@@ -95,7 +95,6 @@ export async function submitLecturerDeclaration(
     .select('id, status, period_from, period_to').eq('staff_id', me.id)
   const overlap = (existing || []).filter((e: any) => periodFrom <= e.period_to && periodTo >= e.period_from)
   if (overlap.some((e: any) => e.status !== 'submitted')) return { error: 'За част от този период декларацията вече е проверена — обърнете се към ЗДУД' }
-  if (overlap.length > 0) await supabase.from('lecturer_declarations').delete().in('id', overlap.map((e: any) => e.id))
 
   // ПРОВЕРКА: всяка дата трябва да е от изведените — учебен ден, в неговия час над норматив и в периода му,
   // и не в ден, в който ЕИС го води в отпуск/болничен. Колегата може само да маха („Редакция“), не да връща/добавя.
@@ -114,11 +113,23 @@ export async function submitLecturerDeclaration(
   }
 
   const totalHours = entries.reduce((a, e) => a + e.dates.length, 0)
+  // старата (неприключена) се заменя чак СЛЕД проверката; ако новата не се запише — старата се връща
+  let backup: any[] = []
+  if (overlap.length > 0) {
+    const ids = overlap.map((e: any) => e.id)
+    const { data: old } = await supabase.from('lecturer_declarations').select('*').in('id', ids)
+    backup = old || []
+    const { error: dErr } = await supabase.from('lecturer_declarations').delete().in('id', ids)
+    if (dErr) return { error: 'Старата декларация не се замени: ' + dErr.message }
+  }
   const { data: ins, error } = await supabase.from('lecturer_declarations').insert({
     staff_id: me.id, period_from: periodFrom, period_to: periodTo,
     entries, total_hours: totalHours, status: 'submitted', academic_year_id: cy?.id,
   }).select('id').single()
-  if (error) return { error: error.message }
+  if (error) {
+    if (backup.length) await supabase.from('lecturer_declarations').insert(backup)
+    return { error: error.message }
+  }
   revalidatePath('/my-lecturer')
   return { success: true, totalHours, id: ins?.id }
 }

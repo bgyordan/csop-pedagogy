@@ -121,11 +121,17 @@ export default function NewStudentPage() {
       if (sluzhebna) targetClassId = sluzhebna.id
     }
     if (targetClassId && year) {
-      await supabase.from('student_enrollments').insert({
+      const { error: enrErr } = await supabase.from('student_enrollments').insert({
         student_id: student.id,
         class_id: targetClassId,
         academic_year_id: year.id,
       })
+      if (enrErr) {
+        // ученикът е записан, но без паралелка — казваме, за да се зачисли от досието
+        toast('Ученикът е добавен, но НЕ е зачислен в паралелка: ' + enrErr.message + '. Зачислете го от досието.', 'error')
+        router.push(`/students/${student.id}`)
+        return
+      }
     }
 
     toast('Ученикът е добавен успешно')
