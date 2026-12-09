@@ -4,6 +4,7 @@ import { smartMatch } from '@/lib/search'
 import { canSubstitute, canBeSubstituted } from '@/lib/pedagogues'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { insertNumberedOrder, insertNumberedCorrespondence } from '@/lib/delo-seq'
 import { generateNpLeaveOrder } from '@/lib/docx-substitution'
 import { saveKtParts } from '@/app/substitutions/actions'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
@@ -25,14 +26,6 @@ function deloYearBounds(ref: Date): { start: string; end: string } {
 async function nextSeqCorr(supabase: any, direction: string, start: string, end: string): Promise<number> {
   const { data } = await supabase.from('correspondence')
     .select('seq').eq('direction', direction).gte('date', start).lte('date', end)
-    .order('seq', { ascending: false, nullsFirst: false }).limit(1)
-  const maxSeq = data && data[0] && typeof data[0].seq === 'number' ? data[0].seq : 0
-  return maxSeq + 1
-}
-// Пореден номер за заповеди (РД) за деловодната година
-async function nextSeqOrders(supabase: any, start: string, end: string): Promise<number> {
-  const { data } = await supabase.from('orders')
-    .select('seq').gte('date', start).lte('date', end)
     .order('seq', { ascending: false, nullsFirst: false }).limit(1)
   const maxSeq = data && data[0] && typeof data[0].seq === 'number' ? data[0].seq : 0
   return maxSeq + 1
@@ -372,11 +365,10 @@ export default function NewCorrespondenceForm({
     if (partsUsed.length > 0) { const kErr = ktPartsError(partsUsed, subFrom, subTo); if (kErr) { notify(kErr); return } }
     if (isVacation && absentInRegister && leavePeriods.length === 0) { notify(separateDays ? 'Моля добавете поне един ден на отпуска.' : 'Моля попълнете периода на отпуска (от – до).'); return }
     setSaving(true)
-    const { start: dStart, end: dEnd } = deloYearBounds(new Date(docDate))
-    // Резервиран номер: номерът и поредността остават същите, записът се обновява
-    const seq = reserved ? reserved.seq : await nextSeqCorr(supabase, direction, dStart, dEnd)
-    const num = String(seq).padStart(3, '0')
-    const docNumber = reserved ? reserved.number : `${num}/${docDate.split('-').reverse().join('.')}г.`
+    // Резервиран номер: номерът и поредността остават същите, записът се обновява.
+    // Нов номер се дава при самия запис (insertNumberedCorrespondence) — пази от двоен номер при едновременно вписване.
+    let docNumber = reserved ? reserved.number : ''
+    const seq = reserved ? reserved.seq : null
     let fileUrl = '', fileName = ''
     if (uploadedFile) {
       const ext = uploadedFile.name.split('.').pop()
@@ -407,27 +399,29 @@ export default function NewCorrespondenceForm({
     }
     const { data: savedDoc, error } = reserved
       ? await supabase.from('correspondence').update({ ...row, created_by: undefined, is_reserved: false }).eq('id', reserved.id).select('id').maybeSingle()
-      : await supabase.from('correspondence').insert(row).select('id').maybeSingle()
+      : await (async () => {
+          const { number: _n, seq: _s, date: _d, direction: _dir, ...rest } = row
+          const r = await insertNumberedCorrespondence(supabase, docDate, direction, rest)
+          if ('error' in r) return { data: null, error: { message: r.error } }
+          docNumber = r.number
+          return { data: { id: r.id }, error: null }
+        })()
     if (error) { notify(`Грешка: ${error.message}`); setSaving(false); return }
     const docId: string | null = (savedDoc as any)?.id || reserved?.id || null
 
     // Автоматична заповед за отпуск (сценарий vacation, отметка включена)
     if (isVacation && createOrder) {
       try {
-        const oSeq = await nextSeqOrders(supabase, dStart, dEnd)
-        const oNum = String(oSeq).padStart(3, '0')
-        const orderNumber = `${oNum}/${docDate.split('-').reverse().join('.')}г.`
-        await supabase.from('orders').insert({
-          number: orderNumber,
-          date: docDate,
+        const oRes = await insertNumberedOrder(supabase, docDate, {
           title: `Заповед за отпуск на ${fromWhom || ''}`.trim(),
           nomenclature_item: 'РД-10',
           description: `Издадена въз основа на Вх. ${docNumber} · Отпуск по ${ktLabel(ktArticle, partsUsed)} КТ${separateDays && leavePeriods.length > 1 ? ` · периоди: ${leaveLabel}` : ''}`,
                     file_url: fileUrl || null,
           file_name: fileName || null,
                     created_by: currentUserId,
-          seq: oSeq,
         })
+        if ('error' in oRes) throw new Error(oRes.error)
+        const orderNumber = oRes.number
         if (isNp) {
           try {
             await generateNpLeaveOrder({
@@ -438,7 +432,10 @@ export default function NewCorrespondenceForm({
             })
           } catch (_) {}
         }
-      } catch (_) { /* заповедта не бива да блокира деловодството */ }
+      } catch (e: any) {
+        // заповедта не бива да блокира деловодството — но казваме, за да се впише на ръка
+        notify(`Документът е вписан, но заповедта за отпуск не се създаде: ${e?.message || 'неизвестна грешка'}. Впишете я от „Заповеди“.`)
+      }
     }
 
 // Отпуск → регистър „Отсъствия и замествания“: ВИНАГИ (с или без заместник), за да се вижда кой отсъства.

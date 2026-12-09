@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { notify, confirmDialog } from '@/components/ui/Toast'
 import { smartMatch } from '@/lib/search'
-import { nextOrderSeq } from '@/lib/delo-seq'
+import { nextOrderSeq, insertNumberedOrder } from '@/lib/delo-seq'
 import {
   TEMPLATES, TEMPLATE_BY_KEY, GROUPS, compose, missingFields, orderNumber, guessIndex, has, dmy,
   type OrderTemplate, type Data, type OrderBody, type Ctx, type StaffLite, type StudentLite, type EplrTeam, type Group,
@@ -215,14 +215,13 @@ export default function GeneratorClient(p: Props) {
   async function registerNew(seq: number) {
     if (!tpl) return
     setBusy('reg')
-    // номерът се взима отново точно преди записа — някой може да е вписал заповед междувременно
-    const seq2 = await nextOrderSeq(supabase, date)
-    const number = orderNumber(seq2, date)
-    const { data: ord, error } = await supabase.from('orders').insert({
-      number, date, seq: seq2, title: subject, nomenclature_item: data.__index || null,
+    // номерът се дава при самия запис — пази от двоен номер, ако някой впише заповед междувременно
+    const res = await insertNumberedOrder(supabase, date, {
+      title: subject, nomenclature_item: data.__index || null,
       description: 'Създадена с генератора на заповеди', created_by: p.meId,
-    }).select('id').single()
-    if (error || !ord) { notify(`Грешка при вписването: ${error?.message || 'неизвестна'}`); setBusy(''); return }
+    })
+    if ('error' in res) { notify(`Грешка при вписването: ${res.error}`); setBusy(''); return }
+    const ord = { id: res.id }, seq2 = res.seq, number = res.number
     if (p.ready) {
       const row = { order_id: ord.id, order_number: number, registered_at: new Date().toISOString(), title: subject, data, body, order_date: date, updated_at: new Date().toISOString() }
       if (draftId) await supabase.from('order_drafts').update(row).eq('id', draftId)
