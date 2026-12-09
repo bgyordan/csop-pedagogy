@@ -5,6 +5,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { canSubstitute } from '@/lib/pedagogues'
 import { isOpenEnd } from '@/lib/open-end'
+import { iupPeriod, inIup, IUP_CLOSE_DAY } from '@/lib/iup-period'
+import { declarationPeriods } from '@/lib/declaration-periods'
 
 export type Notice = {
   key: string                       // устойчив ключ — по него се помни „видяно“
@@ -32,7 +34,7 @@ export async function getNotifications(): Promise<Notice[]> {
 
   const safe = async (fn: () => Promise<Notice[]>): Promise<Notice[]> => { try { return await fn() } catch { return [] } }
 
-  const parts = await Promise.all([
+  const parts: Notice[][] = await Promise.all([
     // 1. Документи за съгласуване, с които още не съм се запознал (или има нови файлове)
     safe(async () => {
       const { data: sets, error } = await supabase.from('council_sets').select('id, title, event_date')
@@ -151,8 +153,106 @@ export async function getNotifications(): Promise<Notice[]> {
         href: `/incidents?open=${c.id}`,
       }))
     }),
+    // 8. Класният: ИУП отчетът за прозореца (27-ми – 8-ми) още не е въведен
+    safe(async () => {
+      const P = iupPeriod()
+      if (!P.open) return []
+      const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
+      if (!cy) return []
+      const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id, class:classes(name)')
+        .eq('staff_id', me.id).eq('academic_year_id', cy.id)
+      const mine = (cta || []).filter((c: any) => inIup(c.class?.name))
+      if (!mine.length) return []
+      const { data: done } = await supabase.from('monthly_absences').select('class_id, month, year')
+        .in('class_id', mine.map((c: any) => c.class_id)).in('month', P.months.map(m => m.month))
+      const has = new Set((done || []).map((d: any) => `${d.class_id}:${d.year}-${d.month}`))
+      const lastDay = Number(today.slice(8, 10)) === IUP_CLOSE_DAY
+      return mine.flatMap((c: any) => P.months.filter(m => !has.has(`${c.class_id}:${m.year}-${m.month}`)).map(m => ({
+        key: `iup:${c.class_id}:${m.year}-${m.month}`, tone: (lastDay ? 'rose' : 'amber') as Notice['tone'],
+        title: `ИУП отчет: пар. ${c.class?.name || ''} — ${m.label}`,
+        hint: lastDay ? 'последен ден днес' : `до ${IUP_CLOSE_DAY}-о число`,
+        href: `/absences/${c.class_id}/${m.month}`,
+      })))
+    }),
+    // 9. Учителите с лекторски над норматив: седмицата за генериране на декларацията е сега, а още няма подадена
+    safe(async () => {
+      if (!['class_teacher', 'teacher', 'educator', 'speech_therapist'].includes(me.role)) return []
+      const p = declarationPeriods('over', today).find(x => x.genOpen)
+      if (!p) return []
+      const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
+      const [{ count: slots }, { data: decl }] = await Promise.all([
+        supabase.from('lecturer_slots').select('id', { count: 'exact', head: true }).eq('staff_id', me.id).eq('academic_year_id', cy?.id)
+          .lte('date_from', p.to).gte('date_to', p.from),
+        supabase.from('lecturer_declarations').select('id').eq('staff_id', me.id).lte('period_from', p.to).gte('period_to', p.from).limit(1),
+      ])
+      if (!slots || (decl || []).length) return []
+      return [{
+        key: `decl:${p.from}`, tone: (today === p.closesOn ? 'rose' : 'amber') as Notice['tone'],
+        title: `Декларация лекторски: ${p.label}`,
+        hint: `генерира се до ${dm(p.closesOn)}`, href: '/my-lecturer',
+      }]
+    }),
+    // 10. Подалият сигнал за сградата: има отговор/нов статус, който още не е видял
+    safe(async () => {
+      const { data, error } = await supabase.from('facility_issues').select('id, room, status, updated_at, reporter_seen_at')
+        .eq('reporter_id', me.id).neq('status', 'new').order('updated_at', { ascending: false }).limit(20)
+      if (error) return []
+      const L: Record<string, string> = { accepted: 'приет', done: 'свършено', cannot: 'не може да се направи' }
+      return (data || []).filter((i: any) => !i.reporter_seen_at || i.reporter_seen_at < i.updated_at).map((i: any) => ({
+        key: `fac:${i.id}:${i.status}:${i.updated_at}`, tone: 'blue' as const,
+        title: `Сигнал „${i.room}“: ${L[i.status] || i.status}`, hint: 'вижте отговора', href: '/facilities',
+      }))
+    }),
+    // 11. Учителят: родител е писал в онлайн стаята по негова публикация (непрочетено)
+    safe(async () => {
+      const { data, error } = await supabase.from('online_room_messages')
+        .select('id, created_at, post:online_room_posts!inner(student_id, author_id, student:students(first_name, last_name))')
+        .eq('from_parent', true).is('read_at', null).eq('post.author_id', me.id).order('created_at', { ascending: false }).limit(20)
+      if (error || !data?.length) return []
+      const byKid = new Map<string, any>()
+      data.forEach((m: any) => { if (!byKid.has(m.post.student_id)) byKid.set(m.post.student_id, m) })
+      return [...byKid.values()].map((m: any) => ({
+        key: `room:${m.id}`, tone: 'blue' as const,
+        title: `Родител писа в онлайн стаята${m.post.student ? ` — ${m.post.student.first_name} ${m.post.student.last_name}` : ''}`,
+        hint: dm(String(m.created_at).slice(0, 10)), href: `/students/${m.post.student_id}?tab=room`,
+      }))
+    }),
+    // 12. Деловодството и управата: файлове от училища, които чакат разпределяне („Обмен“)
+    safe(async () => {
+      if (!canSubs) return []
+      const { data, error } = await supabase.from('school_files').select('id, created_at').eq('status', 'inbox')
+        .order('created_at', { ascending: false }).limit(50)
+      if (error || !data?.length) return []
+      return [{
+        key: `exchange:${data[0].id}`, tone: 'blue' as const,
+        title: data.length === 1 ? '1 файл от училище чака разпределяне' : `${data.length} файла от училища чакат разпределяне`,
+        hint: 'Обмен с училища', href: '/exchange',
+      }]
+    }),
   ])
 
   const order = { rose: 0, amber: 1, blue: 2 }
   return parts.flat().sort((a, b) => order[a.tone] - order[b.tone]).slice(0, 40)
+}
+
+// ── „Видяно“ — в базата (notification_seen), за да е еднакво на всички устройства ──
+// Без SQL файла 2026-12-09_notification_seen.sql — връща null и камбанката ползва само браузъра.
+export async function getSeenNotices(): Promise<string[] | null> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+  const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).maybeSingle()
+  if (!me) return null
+  const { data, error } = await supabase.from('notification_seen').select('keys').eq('staff_id', me.id).maybeSingle()
+  if (error) return null
+  return data?.keys || []
+}
+
+export async function saveSeenNotices(keys: string[]): Promise<void> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return
+  const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).maybeSingle()
+  if (!me) return
+  await supabase.from('notification_seen').upsert({ staff_id: me.id, keys: keys.slice(0, 200), updated_at: new Date().toISOString() })
 }

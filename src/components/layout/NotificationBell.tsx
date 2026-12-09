@@ -1,12 +1,13 @@
 'use client'
 // Камбанка с известия в менюто: какво чака човека (съгласуване, протоколи, срокове, замествания).
-// „Видяно“ се помни в браузъра — броячът показва само новите; самите задачи стоят, докато не се свършат.
+// „Видяно“ се помни в базата (еднакво на всички устройства) и в браузъра (докато базата отговори);
+// броячът показва само новите; самите задачи стоят, докато не се свършат.
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import { Bell, CheckCheck, ChevronRight } from 'lucide-react'
-import { getNotifications, type Notice } from '@/lib/notifications-actions'
+import { getNotifications, getSeenNotices, saveSeenNotices, type Notice } from '@/lib/notifications-actions'
 import { cn } from '@/lib/utils'
 
 const SEEN_KEY = 'eis-notices-seen'
@@ -38,6 +39,13 @@ export default function NotificationBell({ mini, variant = 'sidebar' }: { mini?:
   useEffect(() => {
     const sync = () => setSeen(readSeen())
     sync(); load()
+    // видяното от друго устройство — сливаме с това от браузъра
+    getSeenNotices().then(db => {
+      if (!db) return
+      const merged = Array.from(new Set([...readSeen(), ...db]))
+      try { localStorage.setItem(SEEN_KEY, JSON.stringify(merged)) } catch {}
+      setSeen(merged)
+    }).catch(() => {})
     window.addEventListener(SEEN_EVT, sync)
     return () => window.removeEventListener(SEEN_EVT, sync)
   }, [load])
@@ -62,6 +70,7 @@ export default function NotificationBell({ mini, variant = 'sidebar' }: { mini?:
     setSeen(next)
     try { localStorage.setItem(SEEN_KEY, JSON.stringify(next)) } catch {}
     window.dispatchEvent(new Event(SEEN_EVT))
+    saveSeenNotices(next).catch(() => {})
   }
 
   const dot = (t: Notice['tone']) => t === 'rose' ? 'bg-rose-500' : t === 'amber' ? 'bg-amber-500' : 'bg-sky-500'
