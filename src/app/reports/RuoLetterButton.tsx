@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { FileText, Loader2, X, AlertTriangle } from 'lucide-react'
 import { generateRuoClassesLetter } from '@/lib/docx-generator'
 import { notify } from '@/components/ui/Toast'
+import { inst } from '@/lib/institution'
 interface Props {
   yearName: string
   classes: {
@@ -22,7 +23,7 @@ export default function RuoLetterButton({ yearName, classes, label = 'Писмо
   const [addressee, setAddressee] = useState(defaultAddressee || 'ДО Г-ЖА РАДЕВА')
   const [position, setPosition] = useState(defaultPosition || 'НАЧАЛНИК НА')
   const [institution, setInstitution] = useState(defaultInstitution || 'РУО ВАРНА')
-  const [director, setDirector] = useState('Светлана Иванова')
+  const [director, setDirector] = useState(() => inst().director)
 
   // Изключваме служебната паралелка (без класен/постоянни деца) от официалните списъци.
   const usable = classes.filter(c => !/служебна/i.test(c.className))

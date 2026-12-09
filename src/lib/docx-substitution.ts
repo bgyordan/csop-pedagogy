@@ -8,6 +8,7 @@ import { saveAs } from 'file-saver'
 import { formatDate } from './utils'
 import { PERIOD_LABEL, PERIOD_TIMES, byStartTime } from './periods'
 import { DEFAULT_RATES } from '@/lib/lecturer-rates'
+import { inst } from '@/lib/institution'
 
 function bold(text: string, size = 22): TextRun { return new TextRun({ text, bold: true, size }) }
 function normal(text: string, size = 22): TextRun { return new TextRun({ text, size }) }
@@ -278,7 +279,7 @@ export async function generateSubstitutionOrder(d: SubstOrderData) {
 
   children.push(new Paragraph({ children: [normal('Настоящата заповед да се връчи на лицето и на счетоводството за сведение и изпълнение.', 22)], spacing: { after: 300 } }))
   children.push(new Paragraph({ children: [bold('ДИРЕКТОР ЦСОП: ', 22), normal('.............................', 22)] }))
-  children.push(new Paragraph({ children: [normal('/ Светлана Иванова /', 20)] }))
+  children.push(new Paragraph({ children: [normal(`/ ${inst().director} /`, 20)] }))
   children.push(new Paragraph({ children: [normal('(подпис и печат)', 18)], spacing: { before: 40, after: 240 } }))
 
   children.push(new Paragraph({ children: [bold('Запознати:', 22)], spacing: { after: 80 } }))
@@ -1085,7 +1086,7 @@ export async function generateNpLeaveOrder(d: NpLeaveOrderData) {
   children.push(new Paragraph({
     tabStops: [{ type: 'right', position: 9600 }],
     children: [
-      normal('        / Светлана Иванова /', 20),
+      normal(`        / ${inst().director} /`, 20),
       new TextRun({ text: `\t/ ${d.absentName} /`, size: 20 }),
     ],
   }))
@@ -1163,7 +1164,7 @@ export async function generateLecturerFrameworkOrder(d: LecturerFrameworkData, m
     P('5. Контрол по изпълнението на заповедта възлагам на заместник-директора по учебната дейност.')
     children.push(new Paragraph({ spacing: { before: 60, after: 240 }, children: [normal(one ? 'Настоящата заповед да се доведе до знанието на заинтересованото лице за сведение и изпълнение.' : 'Настоящата заповед да се доведе до знанието на заинтересованите лица за сведение и изпълнение.', 20)] }))
     children.push(new Paragraph({ children: [bold('ДИРЕКТОР ЦСОП: ', 22), normal('.............................', 22)] }))
-    children.push(new Paragraph({ children: [normal('/ Светлана Иванова /', 20)], spacing: { after: 200 } }))
+    children.push(new Paragraph({ children: [normal(`/ ${inst().director} /`, 20)], spacing: { after: 200 } }))
     children.push(new Paragraph({ children: [bold(one ? 'Запознат(а):' : 'Запознати:', 20)], spacing: { after: 60 } }))
     list.forEach((t, i) => children.push(new Paragraph({ spacing: { after: 50 }, children: [normal(`${one ? '' : `${i + 1}. `}${t.name}     ..............................`, 20)] })))
     return { properties: { page: { margin: { top: 720, bottom: 720, left: 900, right: 900 } } }, children }
@@ -1273,13 +1274,13 @@ function paymentOrderChildren(d: LecturerPaymentData, budget: LecturerPaymentDat
 
   const P = (t: string) => children.push(new Paragraph({ alignment: AlignmentType.JUSTIFIED, spacing: { before: 80, after: 60 }, children: [normal(t, 20)] }))
   P(`${pt++}. Сумите да се изплатят с работната заплата в срока по чл. 10, ал. 3 от Вътрешните правила за работната заплата, като се начислят дължимите осигурителни вноски.`)
-  P(`${pt++}. Изпълнението на заповедта възлагам на Радка Георгиева – счетоводител.`)
+  P(`${pt++}. Изпълнението на заповедта възлагам на ${inst().accountant} – счетоводител.`)
   P(`${pt++}. Контрол по изпълнението на заповедта ще упражнявам лично.`)
   children.push(new Paragraph({ spacing: { before: 60, after: 240 }, children: [normal('Настоящата заповед да се доведе до знанието на заинтересованите лица за сведение и изпълнение.', 20)] }))
 
   children.push(new Paragraph({ children: [bold('ДИРЕКТОР ЦСОП: ', 22), normal('.............................', 22)] }))
-  children.push(new Paragraph({ children: [normal('/ Светлана Иванова /', 20)], spacing: { after: 200 } }))
-  children.push(new Paragraph({ children: [bold('Запознат: ', 20), normal('Радка Георгиева – счетоводител     ..............................', 20)] }))
+  children.push(new Paragraph({ children: [normal(`/ ${inst().director} /`, 20)], spacing: { after: 200 } }))
+  children.push(new Paragraph({ children: [bold('Запознат: ', 20), normal(`${inst().accountant} – счетоводител     ..............................`, 20)] }))
   return children
 }
 

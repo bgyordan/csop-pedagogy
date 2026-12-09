@@ -89,7 +89,7 @@ export async function generateDistributionPDF(rows: DistRow[], yearName: string)
   doc.setFont(FONT, 'normal')
   doc.setFontSize(9)
   doc.setTextColor(...SLATE)
-  doc.text('бул. „Петко Стайнов" №7, e-mail: info-400052@edu.mon.bg, тел. 0888 490 771', textX, 19.5)
+  doc.text('ул. „Петко Стайнов" №7, e-mail: info-400052@edu.mon.bg, тел. 0888 490 771', textX, 19.5)
 
   // Разделителна линия под бланката
   doc.setDrawColor(...NAVY)
@@ -194,7 +194,7 @@ export async function generateIntensityPDF(rows: IntensityRow[], yearName: strin
   doc.setFont(FONT, 'normal')
   doc.setFontSize(9)
   doc.setTextColor(...SLATE)
-  doc.text('бул. „Петко Стайнов" №7, e-mail: info-400052@edu.mon.bg, тел. 0888 490 771', pageW / 2, 18, { align: 'center' })
+  doc.text('ул. „Петко Стайнов" №7, e-mail: info-400052@edu.mon.bg, тел. 0888 490 771', pageW / 2, 18, { align: 'center' })
 
   doc.setDrawColor(...NAVY)
   doc.setLineWidth(0.4)
@@ -277,7 +277,7 @@ export async function generateTherapyListPDF(rows: TherapyListRow[], roleLabel: 
   doc.setFont(FONT, 'bold'); doc.setFontSize(11); doc.setTextColor(...NAVY)
   doc.text('Център за специална образователна подкрепа – гр. Варна', pageW / 2, 15, { align: 'center' })
   doc.setFont(FONT, 'normal'); doc.setFontSize(9); doc.setTextColor(...SLATE)
-  doc.text('бул. „Петко Стайнов" №7, e-mail: info-400052@edu.mon.bg, тел. 0888 490 771', pageW / 2, 20, { align: 'center' })
+  doc.text('ул. „Петко Стайнов" №7, e-mail: info-400052@edu.mon.bg, тел. 0888 490 771', pageW / 2, 20, { align: 'center' })
   doc.setDrawColor(...NAVY); doc.setLineWidth(0.4); doc.line(14, 28, pageW - 14, 28)
   // Утвърдил (под хедъра, вдясно)
   doc.setFont(FONT, 'bold'); doc.setFontSize(9); doc.setTextColor(...NAVY)
