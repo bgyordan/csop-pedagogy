@@ -47,12 +47,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/auth/login?error=auth_failed`)
   }
 
-  // Свързваме user_id с предварително създаден профил (по email)
-  await supabase
-    .from('staff_profiles')
-    .update({ user_id: user.id })
-    .eq('email', user.email)
-    .is('user_id', null)
+  // Свързваме user_id с предварително създаден профил (по email) — функция в базата, която пипа САМО
+  // собствения профил (SQL 2026-12-09_staff_profiles_lockdown.sql). Преди SQL файла — по стария начин.
+  const { error: linkErr } = await supabase.rpc('link_my_staff_profile')
+  if (linkErr) {
+    await supabase
+      .from('staff_profiles')
+      .update({ user_id: user.id })
+      .eq('email', user.email)
+      .is('user_id', null)
+  }
 
   // Проверяваме дали има профил — по user_id ИЛИ по email
   // (maybeSingle не хвърля грешка при 0 реда — избягва фалшив signOut)
