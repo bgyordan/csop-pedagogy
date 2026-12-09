@@ -8,20 +8,42 @@ import { sofiaToday } from '@/lib/today-absences'
 // „Замествания — за действие“ — с имена и дати, само това, по което има работа.
 //  card   — самостоятелна карта (деловодството);
 //  inline — секция в „Днес отсъстват“ на управата: там днешните без заместник вече се виждат,
-//           затова от „чакат заместник“ остават само предстоящите (от утре нататък).
+//           затова от „чакат заместник“ остават само предстоящите (от утре нататък);
+//  line   — като inline, но един ред само с броя („За действие: 2 заповеди без файл →“), без имената.
 const dm = (iso: string) => iso.split('-').reverse().slice(0, 2).join('.')
 const period = (r: SubAction) => r.from === r.to ? dm(r.from) : isOpenEnd(r.to) ? `от ${dm(r.from)}` : `${dm(r.from)}–${dm(r.to)}`
 const sn = (n: string) => n.split(', ').map(x => { const [f, l] = x.trim().split(/\s+/); return l ? `${f} ${l[0]}.` : f }).join(', ')
 const MAX = 4
 
-export default async function SubsActionsCard({ variant = 'card' }: { variant?: 'card' | 'inline' }) {
+export default async function SubsActionsCard({ variant = 'card' }: { variant?: 'card' | 'inline' | 'line' }) {
   const supabase = await createClient()
   return <SubsActionsView all={await getSubActions(supabase)} variant={variant} today={sofiaToday()} />
 }
 
-export function SubsActionsView({ all, variant, today }: { all: SubActions; variant: 'card' | 'inline'; today: string }) {
-  const waiting = variant === 'inline' ? all.waiting.filter(r => r.from > today) : all.waiting
+export function SubsActionsView({ all, variant, today }: { all: SubActions; variant: 'card' | 'inline' | 'line'; today: string }) {
+  const waiting = variant !== 'card' ? all.waiting.filter(r => r.from > today) : all.waiting
   const total = waiting.length + all.noOrder.length + all.noFile.length
+
+  if (variant === 'line') {
+    if (!total) return null
+    const parts = [
+      waiting.length > 0 && { href: '/substitutions?todo=nosub', text: `${waiting.length} ${waiting.length === 1 ? 'чака' : 'чакат'} заместник` },
+      all.noOrder.length > 0 && { href: '/substitutions?todo=noorder', text: `${all.noOrder.length} ${all.noOrder.length === 1 ? 'готово' : 'готови'} за заповед` },
+      all.noFile.length > 0 && { href: '/orders?f=nofile', text: `${all.noFile.length} ${all.noFile.length === 1 ? 'заповед' : 'заповеди'} без файл` },
+    ].filter(Boolean) as { href: string; text: string }[]
+    return (
+      <div className="mt-3 pt-3 border-t border-slate-100 text-[12.5px] text-slate-500 leading-snug">
+        <span className="font-medium">За действие: </span>
+        {parts.map((p, i) => (
+          <span key={p.href}>
+            {i ? <span className="text-slate-300"> · </span> : null}
+            <Link href={p.href} className="text-slate-700 hover:text-[#0f2240] hover:underline">{p.text}</Link>
+          </span>
+        ))}
+        <ArrowRight size={11} className="inline ml-1 text-slate-400" />
+      </div>
+    )
+  }
 
   const Group = ({ label, dot, href, count, children }: { label: string; dot: string; href: string; count: number; children: React.ReactNode }) => (
     <div>
