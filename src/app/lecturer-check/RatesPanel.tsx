@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { Loader2, Pencil, Check, X } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { effectiveRates, eurStr, type LecturerRates } from '@/lib/lecturer-rates'
-import { saveLecturerRates } from './actions'
+import { saveLecturerRates } from './review-actions'
 
 // Ставки за лекторски час: една ставка; отметка „същата ставка“ за заместване от бюджета (иначе отделно поле).
 // По НП заместникът получава ставката за заместване; отделно — таванът на час за МОН заедно с осигуровките.

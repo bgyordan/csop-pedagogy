@@ -14,7 +14,7 @@ export async function verifyDeclaration(declId: string) {
     .update({ status: 'verified', verified_by: me?.id, verified_at: new Date().toISOString() })
     .eq('id', declId)
   if (error) return { error: error.message }
-  revalidatePath('/lecturer-review')
+  revalidatePath('/lecturer-check')
   return { success: true }
 }
 
@@ -28,7 +28,7 @@ export async function unverifyDeclaration(declId: string) {
   const { error } = await supabase.from('lecturer_declarations')
     .update({ status: 'submitted', verified_by: null, verified_at: null }).eq('id', declId)
   if (error) return { error: error.message }
-  revalidatePath('/lecturer-review')
+  revalidatePath('/lecturer-check')
   return { success: true }
 }
 
@@ -198,6 +198,6 @@ export async function saveLecturerRates(r: { unified: boolean; npSame: boolean; 
     updated_at: new Date().toISOString(), updated_by: me?.id || null,
   })
   if (error) return { error: /employer_pct/.test(error.message) ? 'Пуснете SQL файла 2026-10-09_lecturer_rates_pct.sql' : /lecturer_rates|np_same/.test(error.message) ? 'Пуснете SQL файла 2026-10-08_lecturer_rates.sql' : error.message }
-  revalidatePath('/lecturer-review')
+  revalidatePath('/lecturer-check')
   return { success: true }
 }
