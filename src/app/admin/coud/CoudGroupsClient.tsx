@@ -8,6 +8,7 @@ import { generateCoudOrder } from '@/lib/docx-generator'
 import CoudGroupModal from './CoudGroupModal'
 import { notify, confirmDialog } from '@/components/ui/Toast'
 import { inst } from '@/lib/institution'
+import RegisterOrderButton from '@/components/registry/RegisterOrderButton'
 
 interface Teacher { id: string; first_name: string; last_name: string }
 interface Student { id: string; name: string }
@@ -235,6 +236,12 @@ export default function CoudGroupsClient({ groups, teachers, academicYearId, yea
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Номер</label>
                   <input autoFocus value={orderNumber} onChange={e => setOrderNumber(e.target.value)}
                     placeholder="885" className="input w-full text-sm" />
+                  {!orderNumber.trim() && (
+                    <div className="mt-1">
+                      <RegisterOrderButton dateIso={orderDate} title={`Заповед за групите в ЦОУД ${yearName}`} source="ЦОУД групи"
+                        onRegistered={r => setOrderNumber(String(r.seq).padStart(3, '0'))} />
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Дата</label>
