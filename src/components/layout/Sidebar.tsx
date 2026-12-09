@@ -154,6 +154,8 @@ const navItems: NavItem[] = [
       { href: '/my-lecturer', label: 'Моите лекторски', icon: <GraduationCap size={14} />, roles: ['class_teacher', 'teacher', 'educator', 'speech_therapist'] },
       // водещите по заповедта (психолози и др.) — по 8,18 € на астрономически час
       { href: '/my-workshops', label: 'Работилници за родители', icon: <HeartHandshake size={14} />, workshopLeader: true },
+      // заявление за отпуск по НП „Без свободен час“ (Приложение № 1) — страницата я имаше, но нямаше път до нея
+      { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={14} />, roles: ['class_teacher', 'teacher', 'educator'] },
     ],
   },
   // Документи — за всички (Портфолио — без помощния персонал)
@@ -217,6 +219,7 @@ const navItems: NavItem[] = [
       { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={14} />, roles: ['admin', 'zdud', 'director'] },
       { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={14} />, roles: ['admin', 'zdud', 'director'] },
       { href: '/mon-export', label: 'Отчет НП (МОН)', icon: <FileSpreadsheet size={14} />, roles: ['admin', 'zdud', 'director'] },
+      { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={14} />, roles: ['admin', 'zdud', 'director'] },
     ],
   },
   {
@@ -256,6 +259,7 @@ const navItems: NavItem[] = [
   { href: '/admin/schools', label: 'Училища', icon: <School size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={16} />, roles: ['secretary'], section: 'settings' },
+  { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/lecturer-schedule', label: 'График лекторски', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/duties', label: 'Дежурства', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/birthdays', label: 'Рождени и имени дни', icon: <Cake size={16} />, roles: ['secretary'], section: 'settings' },

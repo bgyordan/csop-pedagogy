@@ -4,7 +4,7 @@ import { BackButton } from '@/components/ui/BackButton'
 import { ListChecks } from 'lucide-react'
 import { loadLecturerRates } from '@/lib/lecturer-rates'
 import CheckClient from './CheckClient'
-import RatesPanel from '../lecturer-review/RatesPanel'
+import RatesPanel from './RatesPanel'
 export const dynamic = 'force-dynamic'
 
 // „Отчитане лекторски“ — горе периодът, отдолу табове Заместване | Над норматив.

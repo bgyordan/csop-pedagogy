@@ -1,6 +1,6 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
-import { getLecturerOverview, getReviewDetail } from '../lecturer-review/actions'
+import { getLecturerOverview, getReviewDetail } from './review-actions'
 import { getMonthlyDeclarationFor } from '../substitutions/actions'
 import { loadLecturerOrders, orderText } from '@/lib/lecturer-orders'
 import { loadLecturerRates, effectiveRates } from '@/lib/lecturer-rates'
