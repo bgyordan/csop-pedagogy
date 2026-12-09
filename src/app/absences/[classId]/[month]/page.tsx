@@ -3,13 +3,13 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Save, CheckCircle2 } from 'lucide-react'
+import { Save, CheckCircle2, Wand2 } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { getMonthName } from '@/lib/utils'
 import { iupEntryProblem } from '@/lib/iup-period'
 import type { IupMember } from '@/lib/iup-members'
-import { getIupMembers, getIupAccept, setIupAccept, type IupAccept } from '../../actions'
+import { getIupMembers, getIupAccept, setIupAccept, suggestIupHours, type IupAccept } from '../../actions'
 
 interface Entry {
   student_id: string
@@ -41,6 +41,7 @@ export default function AbsenceEditorPage() {
   const [className, setClassName] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const [saving, setSaving] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [monthlyId, setMonthlyId] = useState<string | null>(null)
   const [staleCount, setStaleCount] = useState(0)   // деца в записания отчет, които вече не са в паралелката
   // „Приеми както е“ — ръководството приема непълния отчет (частен случай) и той се брои за подаден
@@ -149,6 +150,34 @@ export default function AbsenceEditorPage() {
     }))
   }
 
+  // „Предложи часовете“: от разписанието (ИФО — индивидуалните часове), учебния календар и отсъствията на децата.
+  // Класният само проверява и поправя; нищо не се записва, докато не натисне „Запази“.
+  async function handleSuggest() {
+    if (entries.some(e => e.planned_hours > 0) &&
+        !(await confirmDialog('Има въведени часове. Да се заменят ли с предложението от разписанието и отсъствията?'))) return
+    setSuggesting(true)
+    const res = await suggestIupHours(classId, month)
+    setSuggesting(false)
+    if ('error' in res) { toast(res.error, 'error'); return }
+    let empty = 0
+    setEntries(prev => prev.map(e => {
+      const sg = res.byStudent[e.student_id]
+      if (!sg) return e
+      if (sg.planned === 0) empty++
+      const full = sg.realized === sg.planned
+      return {
+        ...e,
+        planned_hours: sg.planned,
+        realized_hours: sg.realized,
+        reason: full ? 'Неприложимо' : (sg.reason || e.reason === 'Неприложимо' ? sg.reason : e.reason),
+        compensation: full ? 'Неприложимо' : 'Преразпределение на учебните часове',
+      }
+    }))
+    toast(empty > 0
+      ? `Попълнено по разписанието (${res.schoolDays} учебни дни). При ${empty} деца няма часове в разписанието — попълнете ги на ръка.`
+      : `Попълнено по разписанието и отсъствията (${res.schoolDays} учебни дни). Проверете и запазете.`)
+  }
+
   async function handleSave() {
     if (!year) return
     if (!entries.some(e => e.planned_hours > 0)) {
@@ -227,6 +256,11 @@ export default function AbsenceEditorPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+        <button onClick={handleSuggest} disabled={suggesting || saving} title="Планирани — от разписанието × учебните дни; реализирани — без дните, в които детето е отсъствало"
+          className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+          <Wand2 size={15} />
+          {suggesting ? 'Смятане...' : 'Предложи часовете'}
+        </button>
         <button onClick={handleSave} disabled={saving} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-white" style={{ backgroundColor: '#0f2240' }}>
           <Save size={15} />
           {saving ? 'Запазване...' : 'Запази'}
