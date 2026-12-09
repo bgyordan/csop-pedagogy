@@ -137,7 +137,7 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
           const waitingRows = allToday.filter(r => !r.by && r.substitutable)
           const away = allToday.filter(r => !r.by && !r.substitutable)
           const sn = (n: string) => { const [f, l] = n.trim().split(/\s+/); return l ? `${f} ${l[0]}.` : f }
-          const until = (iso: string) => isOpenEnd(iso) ? 'без крайна дата' : iso.split('-').reverse().slice(0, 2).join('.')
+          const until = (iso: string) => isOpenEnd(iso) ? 'без срок' : 'до ' + iso.split('-').reverse().slice(0, 2).join('.')
           // спокойно: едни и същи заглавия на групите, имената тъмни, датите сиви; цвят — само малка точка пред групата
           const Group = ({ label, dot, children }: { label: string; dot?: string; children: React.ReactNode }) => (
             <div>
@@ -147,23 +147,24 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
               <div className="space-y-1.5">{children}</div>
             </div>
           )
-          // НП не се показва — тук е важно кой го няма и кой поема, не как се плаща
+          // НП не се показва — тук е важно кой го няма и кой поема, не как се плаща.
+          // Един ред на човек; заместеният — „Радина Ч. замества Албена М.“ (кой кого, както се казва).
           const Row = ({ name, right, by, acting, fix }: { name: string; right: string; by?: string; acting?: string; fix?: boolean }) => (
             <div className="text-[13px] leading-snug">
               <div className="flex items-baseline gap-2">
-                <span className="text-slate-800 truncate">{name}</span>
+                <span className="text-slate-800 truncate min-w-0" title={by && !acting ? `${by} замества ${name}` : name}>
+                  {by && !acting ? <>{by} <span className="text-slate-400">замества</span> {name}</> : name}
+                </span>
                 {/* действието е на самия ред — без да се търси в „Отсъствия и замествания“ */}
                 {fix && <Link href="/substitutions" className="shrink-0 text-[11.5px] font-medium text-amber-700 hover:underline">Определи →</Link>}
-                <span className="ml-auto text-[11px] text-slate-400 tabular-nums shrink-0">до {right}</span>
+                <span className="ml-auto text-[11px] text-slate-400 tabular-nums shrink-0">{right}</span>
               </div>
               {/* при директор е важно само кой изпълнява функциите ѝ — не кой поема часовете */}
-              {acting
-                ? <div className="text-[12px] text-[#0f2240] truncate">{acting === '—' ? 'не е посочено кой изпълнява функциите на директор' : `изпълнява функциите на директор: ${acting}`}</div>
-                : by && <div className="text-[12px] text-slate-500 truncate">замества: {by}</div>}
+              {acting && <div className="text-[12px] text-[#0f2240] truncate">{acting === '—' ? 'не е посочено кой изпълнява функциите на директор' : `изпълнява функциите на директор: ${acting}`}</div>}
             </div>
           )
-          // постоянна големина: най-много 7 реда общо (първо чакащите), останалите — „още N“ към листчето/списъка
-          const LIM = 7
+          // постоянна големина: най-много 5 реда общо (първо чакащите), останалите — „Повече… (още N)“
+          const LIM = 5
           let left = LIM
           const take = <T,>(xs: T[]) => { const t = xs.slice(0, Math.max(0, left)); left -= t.length; return t }
           const wShow = take(waitingRows), sShow = take(subbed), aShow = take(away)
@@ -189,8 +190,8 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
             </div>
           )
         })()}
-        {/* за действие: предстоящи без заместник, готови за заповед, заповед без файл — с имена */}
-        <SubsActionsCard variant="inline" />
+        {/* за действие: предстоящи без заместник, готови за заповед, заповед без файл — един ред с броя */}
+        <SubsActionsCard variant="line" />
         {returning.length > 0 && (
           <div className="mt-2 pt-2 border-t border-slate-100 space-y-1">
             {returning.map(p => (
