@@ -6,6 +6,7 @@ import SubstitutionsClient from './SubstitutionsClient'
 import { getCoverageGaps } from './actions'
 import { isOpenEnd } from '@/lib/open-end'
 import { declarationPeriods, deadlineOf, sofiaTodayIso } from '@/lib/declaration-periods'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 export const dynamic = 'force-dynamic'
 export interface SubRow {
   id: string
@@ -78,26 +79,27 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
 
   // Всичко за списъка се чете наведнъж (успоредно), а не едно след друго
   const [mainRes, grpRes, asgRes, staffRes, teaching, ncRes] = await Promise.all([
-    inWindow(supabase
+    // на страници (fetchAll): при „всички години“ редовете минават 1000 и иначе се изрязват тихо
+    fetchAll(() => inWindow(supabase
       .from('substitutions')
       .select(`id, date_from, date_to, reason, absent_staff_id, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, over_norm, leave_order_date,
         absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role),
         sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`))
-      .order('date_from', { ascending: false }),
+      .order('date_from', { ascending: false }).order('id')),
     // отпуск в няколко периода (leave_group) — „период 1 от 2“; преди SQL файла — без него
-    inWindow(supabase.from('substitutions').select('id, leave_group, date_from').not('leave_group', 'is', null)).order('date_from'),
+    fetchAll(() => inWindow(supabase.from('substitutions').select('id, leave_group, date_from').not('leave_group', 'is', null)).order('date_from').order('id')),
     // разпределение при няколко заместника — зарежда се заедно със списъка (без да се отваря редакция)
-    inWindow(supabase
+    fetchAll(() => inWindow(supabase
       .from('substitution_assignments')
       .select('*, sub:staff_profiles!substitution_assignments_substitute_staff_id_fkey(first_name, last_name)'))
-      .order('date_from'),
+      .order('date_from').order('id')),
     supabase.from('staff_profiles').select('id, first_name, last_name, role').eq('is_active', true),
     // с преподавателска заетост (разписание / ИЧ / учебен план) — заместват се, независимо от ролята
     teachingStaffIds(supabase),
     // дни без заместник на заместника (поето по съвместяване); преди SQL файла 2026-12-04 — празно
-    inWindow(supabase.from('substitution_no_cover')
+    fetchAll(() => inWindow(supabase.from('substitution_no_cover')
       .select('id, substitution_id, staff_id, date_from, date_to, st:staff_profiles!substitution_no_cover_staff_id_fkey(first_name, last_name)'))
-      .order('date_from'),
+      .order('date_from').order('id')),
   ])
   const noCoverBy: Record<string, SubRow['noCover']> = {}
   ;(((ncRes as any).error ? [] : (ncRes as any).data) || []).forEach((n: any) => {

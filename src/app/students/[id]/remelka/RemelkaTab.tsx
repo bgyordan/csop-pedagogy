@@ -20,6 +20,7 @@ import type { Assessment, Goal, Part, Profile, Result, Session, SessionItem, Ski
 import AssessmentEditor, { type Draft } from './AssessmentEditor'
 import SessionForm, { type SessionDraft } from './SessionForm'
 import Guide from './Guide'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 
 const SQL_MSG = 'РЕМЕЛКА още не е подготвена в базата — пуснете SQL файла 2026-10-17_remelka.sql.'
 
@@ -54,7 +55,7 @@ export default function RemelkaTab({ studentId, firstName, meId, isManager }: { 
       supabase.from('remelka_results').select('assessment_id, skill_id, level, errors, note').eq('student_id', studentId),
       supabase.from('remelka_goals').select('*').eq('student_id', studentId).order('added_on'),
       supabase.from('remelka_sessions').select('*').eq('student_id', studentId).order('held_on', { ascending: false }).limit(500),
-      supabase.from('remelka_session_items').select('id, session_id, skill_id, level, support, activity').eq('student_id', studentId).limit(5000),
+      fetchAll(() => supabase.from('remelka_session_items').select('id, session_id, skill_id, level, support, activity').eq('student_id', studentId).order('id')),
     ])
     if (pr.error || sk.error) { setErr(SQL_MSG); return }
     setProfile((pr.data as Profile) || null)

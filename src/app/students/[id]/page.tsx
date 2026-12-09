@@ -72,72 +72,62 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
 
-  const { data: student } = await supabase
-    .from('students')
-    .select(`*,
-      sending_school:sending_schools(name, city),
-      therapist_psychologist:staff_profiles!students_therapist_psychologist_id_fkey(id, first_name, middle_name, last_name),
-      therapist_speech:staff_profiles!students_therapist_speech_id_fkey(id, first_name, middle_name, last_name),
-      therapist_rehab:staff_profiles!students_therapist_rehab_id_fkey(id, first_name, middle_name, last_name),
-      therapist_rehab2:staff_profiles!students_therapist_rehab2_id_fkey(id, first_name, middle_name, last_name)
-    `)
-    .eq('id', id).single()
+  // Заявките вървят успоредно (на две вълни), а не 14 една след друга — досието се отваря по-бързо
+  const [{ data: student }, { data: profile }, { data: currentYear }] = await Promise.all([
+    supabase
+      .from('students')
+      .select(`*,
+        sending_school:sending_schools(name, city),
+        therapist_psychologist:staff_profiles!students_therapist_psychologist_id_fkey(id, first_name, middle_name, last_name),
+        therapist_speech:staff_profiles!students_therapist_speech_id_fkey(id, first_name, middle_name, last_name),
+        therapist_rehab:staff_profiles!students_therapist_rehab_id_fkey(id, first_name, middle_name, last_name),
+        therapist_rehab2:staff_profiles!students_therapist_rehab2_id_fkey(id, first_name, middle_name, last_name)
+      `)
+      .eq('id', id).single(),
+    supabase.from('staff_profiles').select('id, role, is_coordinator').eq('user_id', user.id).single(),
+    supabase.from('academic_years').select('*').eq('is_current', true).single(),
+  ])
 
   if (!student) notFound()
 
-  const { data: profile } = await supabase
-    .from('staff_profiles').select('id, role, is_coordinator').eq('user_id', user.id).single()
   const canManage = ['admin', 'zdud'].includes(profile?.role || '')
   const isCoordinator = profile?.is_coordinator === true
 
-  const { data: currentYear } = await supabase
-    .from('academic_years').select('*').eq('is_current', true).single()
-
-  const { data: enrollment } = await supabase
-    .from('student_enrollments').select('*, class:classes(*)')
-    .eq('student_id', id).eq('academic_year_id', currentYear?.id).single()
-
-  const { data: externalMembers } = await supabase
-    .from('eplr_external_members').select('id, full_name')
-    .eq('student_id', id).eq('academic_year_id', currentYear?.id).order('created_at')
-
-  const { data: eplrDocs } = await supabase
-    .from('eplr_attachments')
-    .select('*')
-    .eq('student_id', id)
-    .order('created_at', { ascending: false })
-
-  const { data: eplr } = await supabase
-    .from('eplr_teams').select(`*,
+  const [
+    { data: enrollment }, { data: externalMembers }, { data: eplrDocs }, { data: eplr }, { data: attachments },
+    { data: allEnrollments }, { data: guardians }, { data: oresRecords }, { data: myClasses }, { data: surveyRow }, { data: coudEnroll },
+  ] = await Promise.all([
+    supabase.from('student_enrollments').select('*, class:classes(*)')
+      .eq('student_id', id).eq('academic_year_id', currentYear?.id).single(),
+    supabase.from('eplr_external_members').select('id, full_name')
+      .eq('student_id', id).eq('academic_year_id', currentYear?.id).order('created_at'),
+    supabase.from('eplr_attachments').select('*').eq('student_id', id).order('created_at', { ascending: false }),
+    supabase.from('eplr_teams').select(`*,
       psychologist:staff_profiles!eplr_teams_psychologist_id_fkey(*),
       speech_therapist:staff_profiles!eplr_teams_speech_therapist_id_fkey(*),
       rehabilitator:staff_profiles!eplr_teams_rehabilitator_id_fkey(*),
       class_teacher:staff_profiles!eplr_teams_class_teacher_id_fkey(*)
-    `).eq('student_id', id).eq('academic_year_id', currentYear?.id).single()
-
-  const { data: attachments } = await supabase
-    .from('student_attachments').select('*').eq('student_id', id).order('created_at', { ascending: false })
-
-  const { data: allEnrollments } = await supabase
-    .from('student_enrollments').select('*, class:classes(*), academic_year:academic_years(*)')
-    .eq('student_id', id).order('enrolled_at', { ascending: false })
-
-  const { data: guardians } = await supabase
-    .from('student_guardians').select('*').eq('student_id', id).order('relation')
-
-  const { data: oresRecords } = await supabase
-    .from('student_ores').select('*').eq('student_id', id).order('from_date', { ascending: false })
+    `).eq('student_id', id).eq('academic_year_id', currentYear?.id).single(),
+    supabase.from('student_attachments').select('*').eq('student_id', id).order('created_at', { ascending: false }),
+    supabase.from('student_enrollments').select('*, class:classes(*), academic_year:academic_years(*)')
+      .eq('student_id', id).order('enrolled_at', { ascending: false }),
+    supabase.from('student_guardians').select('*').eq('student_id', id).order('relation'),
+    supabase.from('student_ores').select('*').eq('student_id', id).order('from_date', { ascending: false }),
+    // паралелките, на които съм класен (текущата година) — сравняват се с тази на детето по-долу
+    profile?.id
+      ? supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', profile.id).eq('academic_year_id', currentYear?.id)
+      : Promise.resolve({ data: [] as { class_id: string }[] }),
+    // анкетата остава достъпна и след „Вече не е нов“
+    supabase.from('student_surveys').select('status').eq('student_id', id).limit(1).maybeSingle(),
+    supabase.from('coud_enrollments')
+      .select('coud_group:coud_groups(name, teacher:staff_profiles(first_name, last_name))')
+      .eq('student_id', id).eq('academic_year_id', currentYear?.id).maybeSingle(),
+  ])
 
   const activeOres = (oresRecords || []).find(o => isOresActive(o as any))
-  
+
   // Класният ръководител на паралелката на детето (за текущата година)
-  let isMyClass = false
-  if (profile?.id && enrollment?.class_id) {
-    const { data: myClasses } = await supabase
-      .from('class_teacher_assignments').select('class_id')
-      .eq('staff_id', profile.id).eq('academic_year_id', currentYear?.id)
-    isMyClass = (myClasses || []).some(c => c.class_id === enrollment.class_id)
-  }
+  const isMyClass = !!enrollment?.class_id && (myClasses || []).some((c: any) => c.class_id === enrollment.class_id)
   // Данни, родители, срокове, файлове: управата, деловодството и класният на паралелката
   const canEditDossier = canManage || profile?.role === 'secretary' || isMyClass
   // ЕПЛР екип: управата (и директорът), координаторът и класният на паралелката
@@ -148,13 +138,7 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   // Кой може да маха маркера "нов": админ, ЗДУД, координатор, класен (на своята паралелка)
   const canMarkProcessed = canManage || isCoordinator || canEditDossier
   const educationForm = (enrollment as any)?.education_form || 'daily'
-  // анкетата остава достъпна и след „Вече не е нов“
-  const { data: surveyRow } = await supabase.from('student_surveys').select('status').eq('student_id', id).limit(1).maybeSingle()
   const hasSurvey = !!surveyRow
-  const { data: coudEnroll } = await supabase
-    .from('coud_enrollments')
-    .select('coud_group:coud_groups(name, teacher:staff_profiles(first_name, last_name))')
-    .eq('student_id', id).eq('academic_year_id', currentYear?.id).maybeSingle()
   const coudGroup = (coudEnroll as any)?.coud_group || null
   const coudEnrolled = !!coudGroup
   const coudGroupName = coudGroup?.name || null

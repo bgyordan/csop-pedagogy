@@ -11,6 +11,7 @@ import { PARTS, fmtDate, todaySofia } from '@/lib/remelka'
 import type { Part } from '@/lib/remelka'
 import StartPicker from './StartPicker'
 import RemelkaTools from './RemelkaTools'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 export const dynamic = 'force-dynamic'
 
 export default async function RemelkaPage() {
@@ -24,7 +25,7 @@ export default async function RemelkaPage() {
 
   const { data: profs, error } = await supabase.from('remelka_profiles').select('student_id, parts, started_at, active, student:students(id, first_name, last_name, status)')
   const { data: goals } = await supabase.from('remelka_goals').select('student_id, status')
-  const { data: sess } = await supabase.from('remelka_sessions').select('student_id, held_on, staff_id').order('held_on', { ascending: false }).limit(5000)
+  const { data: sess } = await fetchAll(() => supabase.from('remelka_sessions').select('student_id, held_on, staff_id').order('held_on', { ascending: false }).order('id'))
   const { data: asm } = await supabase.from('remelka_assessments').select('student_id, held_on')
 
   const g: Record<string, { active: number; mastered: number }> = {}
