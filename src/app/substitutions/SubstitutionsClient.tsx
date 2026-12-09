@@ -5,7 +5,8 @@ import { smartMatch } from '@/lib/search'
 import { createClient } from '@/lib/supabase/client'
 import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, Download, AlertTriangle, FileText, Lock } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
-import { saveLeavePeriods, generateSubstitution, generatePartOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
+import { cn } from '@/lib/utils'
+import { saveLeavePeriods, generateSubstitution, generatePartOrder, attachPartToMainOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
 import RegistryOrderPick from './RegistryOrderPick'
 import { SortHeader } from '@/components/registry/RegistryParts'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
@@ -100,6 +101,20 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       { title: 'Разписанието изглежда непълно', confirmLabel: 'Пълно е — с часовете' },
     )
   }
+  // денят е пропуснат само в ЕИС, а издадената заповед го покрива → без нова заповед
+  async function attachPart(r: SubRow, p: SubRow['partOrders'][number]) {
+    const main = r.orderNumber ? `№ ${r.orderNumber.split('/')[0]}` : 'издадената'
+    if (!(await confirmDialog(`Дните на ${p.name} (${p.from === p.to ? fmt(p.from) : `${fmt(p.from)} – ${fmt(p.to)}`}) са включени в заповед ${main} и не трябва отделна заповед?`,
+      { title: 'Покрито от издадената заповед', confirmLabel: 'Да, покрито е' }))) return
+    const k = `part|${r.id}|${p.staffId}`
+    setBusyKey(k)
+    const res = await attachPartToMainOrder(r.id, p.staffId)
+    setBusyKey(null)
+    if ('error' in res) { toast(res.error as string, 'error'); return }
+    toast(`Дните са към заповед ${main}`)
+    router.refresh()
+  }
+
   async function genPart(r: SubRow, p: SubRow['partOrders'][number]) {
     const k = `part|${r.id}|${p.staffId}`
     setBusyKey(k)
@@ -1265,13 +1280,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                         className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-[#0f2240] disabled:opacity-50">
                         {busyKey === k ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Заповед № {p.orderNumber.split('/')[0]} <Download size={12} className="opacity-60" />
                       </button>
-                    ) : (
+                    ) : (<>
+                      {r.orderNumber && (
+                        <button onClick={() => attachPart(r, p)} disabled={busyKey === k} title="Ако денят е пропуснат само в ЕИС, а издадената заповед го покрива — без нова заповед"
+                          className="ml-auto text-[11px] text-slate-500 hover:text-[#0f2240] hover:underline disabled:opacity-50">
+                          Покрито от № {r.orderNumber.split('/')[0]}
+                        </button>
+                      )}
                       <button onClick={() => genPart(r, p)} disabled={busyKey === k} title="Нова заповед само за дните на този колега — издадената не се променя"
-                        className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border hover:bg-slate-50 disabled:opacity-50"
+                        className={cn('inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border hover:bg-slate-50 disabled:opacity-50', !r.orderNumber && 'ml-auto')}
                         style={{ color: '#0f2240', borderColor: 'rgba(15,34,64,0.28)' }}>
                         {busyKey === k ? <Loader2 size={12} className="animate-spin" /> : <>Създай заповед</>}
                       </button>
-                    )}
+                    </>)}
                   </div>
                 )})}
               </div>

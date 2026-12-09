@@ -1433,3 +1433,21 @@ export async function getSubstitutionOrder(substitutionId: string): Promise<{ or
   const { data: o } = await supabase.from('orders').select('id, number, date, title').eq('id', sub.substitution_order_id).maybeSingle()
   return { order: o ? { id: o.id, number: o.number || '', date: o.date || '', title: o.title || '' } : null }
 }
+
+// „Поема дни“ след издадената заповед, които всъщност СА в нея (напр. денят е бил пропуснат в ЕИС,
+// но заповедта на хартия го покрива) — свързва тези редове с издадената заповед, без нова заповед.
+// Обратното — отново „без заповед“ — става със същата функция и undo=true.
+export async function attachPartToMainOrder(substitutionId: string, staffId: string, undo: boolean = false) {
+  const supabase = await createClient()
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
+  const { data: sub } = await supabase.from('substitutions').select('substitution_order_id').eq('id', substitutionId).maybeSingle()
+  if (!sub?.substitution_order_id) return { error: 'Заместването няма издадена заповед' }
+  let q = supabase.from('substitution_assignments').update({ order_id: undo ? null : sub.substitution_order_id })
+    .eq('substitution_id', substitutionId).eq('substitute_staff_id', staffId)
+  q = undo ? q.eq('order_id', sub.substitution_order_id) : q.is('order_id', null)
+  const { error } = await q
+  if (error) return { error: error.message }
+  revalidatePath('/substitutions')
+  return { success: true }
+}
