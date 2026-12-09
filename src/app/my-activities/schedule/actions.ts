@@ -1,5 +1,6 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
+import { replaceRows } from '@/lib/safe-replace'
 import { revalidatePath } from 'next/cache'
 
 // Помощна: намира с кой staff_id да работим.
@@ -43,14 +44,12 @@ export async function saveTherapistSchedule(
     if (createErr) return { error: createErr.message }
     schedule = created
   }
-  await supabase.from('therapist_slots').delete().eq('schedule_id', schedule.id)
   const toInsert = slots
     .filter(s => s.studentId)
     .map(s => ({ schedule_id: schedule!.id, day: s.day, period: s.period, student_id: s.studentId }))
-  if (toInsert.length > 0) {
-    const { error: insErr } = await supabase.from('therapist_slots').insert(toInsert)
-    if (insErr) return { error: insErr.message }
-  }
+  // „всичко или нищо“: при грешка графикът остава какъвто беше
+  const repErr = await replaceRows(supabase, 'therapist_slots', { schedule_id: schedule.id }, toInsert)
+  if (repErr) return { error: repErr }
   await supabase.from('therapist_schedules').update({ updated_at: new Date().toISOString() }).eq('id', schedule.id)
   revalidatePath('/my-activities/schedule')
   return { success: true }

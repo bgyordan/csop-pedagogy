@@ -1,6 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { denyUnlessRole, SUBS_ROLES } from '@/lib/require-role'
+import { replaceRows } from '@/lib/safe-replace'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { isPedagogical } from '@/lib/pedagogues'
@@ -517,7 +518,12 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
       if ('error' in order) return { error: 'Грешка при създаване на заповедта: ' + order.error }
       orderDate = sofiaToday(); orderNumber = order.number
       // 6. Връзваме заповедта към заместването (+ към редовете на разпределението — те са покрити от нея)
-      await supabase.from('substitutions').update({ substitution_order_id: order.id }).in('id', group ? group.map(g => g.id) : [substitutionId])
+      const { error: linkErr } = await supabase.from('substitutions').update({ substitution_order_id: order.id }).in('id', group ? group.map(g => g.id) : [substitutionId])
+      if (linkErr) {
+        // без връзка заповедта остава „сираче“, а нов опит би взел втори номер → махаме я и казваме
+        await supabase.from('orders').delete().eq('id', order.id)
+        return { error: 'Заповедта не се свърза със заместването (' + linkErr.message + '). Нищо не е вписано — опитайте пак.' }
+      }
       await supabase.from('substitution_assignments').update({ order_id: order.id }).eq('substitution_id', substitutionId).is('order_id', null)
       ;(sub as any).substitution_order_id = order.id
     } else {
@@ -578,6 +584,12 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
 // Заместникът се разболява/отсъства по време на заместване: дните му в това заместване минават към друг човек.
 // Заместването си остава на титуляря (неговият член от КТ, НП, заповед за отпуск) — сменя се само кой поема дните.
 // Издадената заповед не се пипа; новият заместник получава нова заповед (generatePartOrder).
+// Подменя разпределението по дни „всичко или нищо“: ако новото не се запише, връща старото.
+// (Досега: изтриване → запис; при грешка в записа разпределението изчезваше.)
+function replaceAssignments(supabase: any, substitutionId: string, rows: Record<string, unknown>[]): Promise<string | null> {
+  return replaceRows(supabase, 'substitution_assignments', { substitution_id: substitutionId }, rows)
+}
+
 export async function reassignCoverage(substitutionId: string, fromStaffId: string, toStaffId: string, from: string, to: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -607,12 +619,11 @@ export async function reassignCoverage(substitutionId: string, fromStaffId: stri
     moved = true
   }
   if (!moved) return { error: 'В тези дни колегата не замества в това заместване' }
-  await supabase.from('substitution_assignments').delete().eq('substitution_id', substitutionId)
-  const { error } = await supabase.from('substitution_assignments').insert(out.map(({ periods, ...r }) => ({
+  const err = await replaceAssignments(supabase, substitutionId, out.map(({ periods, ...r }) => ({
     substitution_id: substitutionId, substitute_staff_id: r.substitute_staff_id, date_from: r.date_from, date_to: r.date_to,
     over_norm: r.over_norm !== false, order_id: r.order_id ?? null, ...(periods && periods.length ? { periods } : {}),
   })))
-  if (error) return { error: error.message }
+  if (err) return { error: err }
   revalidatePath('/substitutions')
   return { success: true }
 }
@@ -978,19 +989,14 @@ export async function saveAssignments(substitutionId: string, rows: { substitute
   const coverAll: string | null = hasOrderCol && s0?.substitution_order_id && !old.some(o => o.order_id) ? s0.substitution_order_id : null
   const orderOf = (r: { substitute_staff_id: string; date_from: string; date_to: string }) =>
     coverAll ?? old.find(o => o.order_id && o.substitute_staff_id === r.substitute_staff_id && o.date_from <= r.date_from && o.date_to >= r.date_to)?.order_id ?? null
-  // трием старите и вписваме новите
-  await supabase.from('substitution_assignments').delete().eq('substitution_id', substitutionId)
-  if (rows.length > 0) {
-    // periods само ако има разделяне по часове (без миграцията колоната я няма)
-    const { error } = await supabase.from('substitution_assignments').insert(
-      rows.map(({ periods, order_id, ...r }: any) => ({
-        substitution_id: substitutionId, ...r,
-        ...(periods && periods.length ? { periods } : {}),
-        ...(hasOrderCol ? { order_id: order_id !== undefined ? order_id : orderOf(r) } : {}),
-      }))
-    )
-    if (error) return { error: /periods/.test(error.message) ? 'Пуснете SQL файла 2026-10-09_substitution_assignment_periods.sql (заместване по часове)' : error.message }
-  }
+  // подменяме старите с новите „всичко или нищо“ (при грешка старото разпределение се връща)
+  // periods само ако има разделяне по часове (без миграцията колоната я няма)
+  const err = await replaceAssignments(supabase, substitutionId, rows.map(({ periods, order_id, ...r }: any) => ({
+    substitution_id: substitutionId, ...r,
+    ...(periods && periods.length ? { periods } : {}),
+    ...(hasOrderCol ? { order_id: order_id !== undefined ? order_id : orderOf(r) } : {}),
+  })))
+  if (err) return { error: /periods/.test(err) ? 'Пуснете SQL файла 2026-10-09_substitution_assignment_periods.sql (заместване по часове)' : err }
   revalidatePath('/substitutions')
   return { success: true }
 }
