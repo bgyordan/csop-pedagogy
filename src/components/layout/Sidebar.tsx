@@ -316,6 +316,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     })
   }
   const [isCouncil, setIsCouncil] = useState(false)
+  const [hasClassNow, setHasClassNow] = useState(false)
   // водещ на „Работилници за родители“ за текущата година (без SQL файла — просто не)
   const [isWorkshopLeader, setIsWorkshopLeader] = useState(false)
   useEffect(() => {
@@ -341,8 +342,16 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       if (!user) return
       const { data: prof } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).maybeSingle()
       if (!prof) return
-      const { data } = await supabase.from('bullying_council_members').select('id').eq('staff_id', prof.id).limit(1)
-      if (active) setIsCouncil((data || []).length > 0)
+      // само текущата година — както проверяват и самите страници (incident_is_council, класен с паралелка)
+      const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).maybeSingle()
+      if (!cy) return
+      const [{ data }, { data: cls }] = await Promise.all([
+        supabase.from('bullying_council_members').select('id').eq('staff_id', prof.id).eq('academic_year_id', cy.id).limit(1),
+        supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', prof.id).eq('academic_year_id', cy.id).limit(1),
+      ])
+      if (!active) return
+      setIsCouncil((data || []).length > 0)
+      setHasClassNow((cls || []).length > 0)
     })()
     return () => { active = false }
   }, [])
@@ -412,7 +421,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     if (item.requiresClass && !hasClass) return false
     if (item.coordinatorOnly && isCoordinator) return true
     // К. съвет: за админ/ЗДУД е в „Администрация“; в менюто остава за членовете на съвета и директора
-    if (item.incidentsTeam) return isCouncil || isCoordinator || ['admin', 'zdud', 'director', 'class_teacher'].includes(userRole)
+    if (item.incidentsTeam) return isCouncil || isCoordinator || hasClassNow || ['admin', 'zdud', 'director'].includes(userRole)
     if (item.councilOnly) return (isCouncil || userRole === 'director') && !['admin', 'zdud'].includes(userRole)
     if (therapyRole && THERAPY_ITEMS.includes(item.href) && item.roles?.includes(therapyRole as UserRole)) return true
     if (!item.roles) return true
