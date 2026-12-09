@@ -7,6 +7,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { sofiaToday } from '@/lib/today-absences'
+import { syncLeaveNote } from '../correspondence/actions'
 
 const ENTER = ['secretary', 'admin', 'zdud', 'director']
 const SQL_HINT = 'Пуснете SQL файла 2026-11-05_substitutions_acting.sql'
@@ -97,8 +98,15 @@ export async function saveQuickAbsence(input: { id?: string; staffId: string; fr
         if ((cur?.kt_article ?? null) === oldDefault) upd.kt_article = KT[input.kind]
       }
       if (isDirector) upd.acting_staff_id = acting
+      const before = await leavePeriodsOf(supabase, input.id)
       const { error } = await supabase.from('substitutions').update(upd).eq('id', input.id)
       if (error) return { error: /acting_staff_id/.test(error.message) ? SQL_HINT : error.message }
+      // отсъствие от молба → текстът в забележката на молбата следва новия период
+      if (row.from !== input.from || row.to !== input.to) {
+        const after = before.map(p => p.id === input.id ? { ...p, from: input.from, to: input.to } : p)
+        const sr = await syncLeaveNote(input.id, before, after).catch(() => ({} as any))
+        if (sr?.note) { revalidatePath('/dashboard'); revalidatePath('/substitutions'); return { success: true, note: sr.note } }
+      }
     }
   } else {
     const ins: any = { absent_staff_id: input.staffId, date_from: input.from, date_to: input.to, reason: input.kind, kt_article: KT[input.kind] }
@@ -117,8 +125,20 @@ export async function deleteQuickAbsence(id: string) {
   const row = rows.find(x => x.id === id)
   if (!row) return { error: 'Отсъствието не е намерено' }
   if (!row.editable) return { error: 'Има заместник или заповед — изтрива се в „Отсъствия и замествания“' }
+  // отпуск в няколко периода от молба → махнатият период излиза и от текста на молбата
+  const before = await leavePeriodsOf(supabase, id)
+  if (before.length > 1) await syncLeaveNote(id, before, before.filter(p => p.id !== id)).catch(() => null)
   const { error } = await supabase.from('substitutions').delete().eq('id', id)
   if (error) return { error: error.message }
-  revalidatePath('/dashboard'); revalidatePath('/substitutions')
+  revalidatePath('/dashboard'); revalidatePath('/substitutions'); revalidatePath('/correspondence')
   return { success: true }
+}
+
+/** Периодите на отсъствието (при отпуск по едно заявление в няколко периода — всичките) */
+async function leavePeriodsOf(supabase: any, id: string): Promise<{ id: string; from: string; to: string }[]> {
+  const { data: s } = await supabase.from('substitutions').select('id, date_from, date_to, leave_group').eq('id', id).maybeSingle()
+  if (!s) return []
+  if (!s.leave_group) return [{ id: s.id, from: s.date_from, to: s.date_to }]
+  const { data: sib } = await supabase.from('substitutions').select('id, date_from, date_to').eq('leave_group', s.leave_group)
+  return (sib || []).map((x: any) => ({ id: x.id, from: x.date_from, to: x.date_to }))
 }
