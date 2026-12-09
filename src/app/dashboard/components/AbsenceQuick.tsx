@@ -86,7 +86,7 @@ export default function AbsenceQuick({ mode, me, people, rows }: {
     const res: any = await saveQuickAbsence({ id: editId || undefined, staffId, from, to, kind, actingId: isDirector ? (acting || null) : null })
     setBusy(false)
     if (res.error) { toast(res.error, 'error'); return }
-    toast(editId ? 'Записано' : 'Отсъствието е отразено')
+    toast(res.note || (editId ? 'Записано' : 'Отсъствието е отразено'), res.note ? 'error' : undefined)
     reset(); router.refresh()
   }
   async function del(r: QuickAbsence) {
