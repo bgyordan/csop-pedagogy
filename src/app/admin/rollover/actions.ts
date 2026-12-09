@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { denyUnlessRole } from '@/lib/require-role'
 
 // Вдига класа с 1: "4 а" -> "5 а", "12 а" -> "13 а"
 function bumpClass(external: string | null): string | null {
@@ -172,6 +173,8 @@ export async function runRollover(newYearName: string, startDate: string, endDat
 
 export async function confirmEnrollment(enrollmentId: string) {
   const supabase = await createClient()
+  const denied = await denyUnlessRole(supabase, ['admin', 'zdud'])
+  if (denied) return { error: denied }
   const { error } = await supabase
     .from('student_enrollments').update({ confirmed: true }).eq('id', enrollmentId)
   if (error) return { error: error.message }
@@ -181,6 +184,8 @@ export async function confirmEnrollment(enrollmentId: string) {
 
 export async function confirmAllEnrollments(yearId: string) {
   const supabase = await createClient()
+  const denied = await denyUnlessRole(supabase, ['admin', 'zdud'])
+  if (denied) return { error: denied }
   const { error } = await supabase
     .from('student_enrollments').update({ confirmed: true })
     .eq('academic_year_id', yearId).eq('confirmed', false)
@@ -191,6 +196,8 @@ export async function confirmAllEnrollments(yearId: string) {
 
 export async function archiveStudent(studentId: string, reason: string) {
   const supabase = await createClient()
+  const denied = await denyUnlessRole(supabase, ['admin', 'zdud'])
+  if (denied) return { error: denied }
   const { error } = await supabase.from('students').update({
     status: 'archived',
     archive_reason: reason,
@@ -203,6 +210,8 @@ export async function archiveStudent(studentId: string, reason: string) {
 
 export async function updateExternalClass(studentId: string, externalClass: string) {
   const supabase = await createClient()
+  const denied = await denyUnlessRole(supabase, ['admin', 'zdud'])
+  if (denied) return { error: denied }
   const { error } = await supabase.from('students')
     .update({ external_class: externalClass }).eq('id', studentId)
   if (error) return { error: error.message }

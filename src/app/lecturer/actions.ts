@@ -1,5 +1,6 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
+import { denyUnlessRole, MGMT_ROLES } from '@/lib/require-role'
 import { revalidatePath } from 'next/cache'
 import { planDistribution, slotHours, classEndsFrom, latestEnd } from './distribute'
 import type { Ends, Grp } from './distribute'
@@ -111,6 +112,8 @@ export async function clearLecturerSlots(staffId: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, MGMT_ROLES)
+  if (denied) return { error: denied }
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
   await supabase.from('lecturer_slots').delete().eq('staff_id', staffId).eq('academic_year_id', cy?.id)
   revalidatePath('/lecturer')
@@ -146,6 +149,8 @@ export async function removeLecturerSlot(staffId: string, day: number, period: n
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, MGMT_ROLES)
+  if (denied) return { error: denied }
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
   await supabase.from('lecturer_slots').delete()
     .eq('staff_id', staffId).eq('academic_year_id', cy?.id).eq('day', day).eq('period', period).eq('term', term)

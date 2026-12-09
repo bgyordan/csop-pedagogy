@@ -1,5 +1,6 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
+import { denyUnlessRole, SUBS_ROLES } from '@/lib/require-role'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { isPedagogical } from '@/lib/pedagogues'
@@ -107,6 +108,8 @@ export async function saveKtParts(substitutionId: string, parts: KtPart[]) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   const { error: dErr } = await supabase.from('substitution_kt_parts').delete().eq('substitution_id', substitutionId)
   if (dErr) return parts.length ? { error: 'Пуснете SQL файла 2026-10-12_substitution_kt_parts.sql (отпуск по няколко члена)' } : { success: true }
   const clean = parts.filter(p => p.kt && p.from && p.to && p.from <= p.to)
@@ -320,6 +323,8 @@ export async function saveLeavePeriods(mainId: string, extra: { id?: string; fro
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   const cols = 'id, absent_staff_id, substitute_staff_id, date_from, date_to, kt_article, reason, bsch_eligible, over_norm, no_order_needed, leave_order_date, leave_order_number, substitution_order_id, manual_order_number, manual_order_date, leave_group'
   const mr: any = await supabase.from('substitutions').select(cols).eq('id', mainId).single()
   if (mr.error) {
@@ -394,6 +399,8 @@ export async function syncLeaveGroupSubstitute(substitutionId: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   const g: any = await supabase.from('substitutions').select('leave_group, absent_staff_id, substitute_staff_id').eq('id', substitutionId).single()
   if (g.error || !g.data?.leave_group || !g.data.substitute_staff_id) return { success: true, n: 0 }
   const { data: sib } = await supabase.from('substitutions').select('id, substitute_staff_id, substitution_order_id, manual_order_number')
@@ -412,6 +419,8 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single()
 
   // 1. Заместването
@@ -573,6 +582,8 @@ export async function reassignCoverage(substitutionId: string, fromStaffId: stri
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   if (!toStaffId) return { error: 'Избери кой поема дните' }
   if (toStaffId === fromStaffId) return { error: 'Избери друг колега' }
   const { data: sub } = await supabase.from('substitutions')
@@ -667,6 +678,8 @@ export async function markNoCover(substitutionId: string, staffId: string, from:
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   if (!substitutionId || !staffId || !from || !to || from > to) return { error: 'Невалиден период' }
   const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single()
   const { error } = await supabase.from('substitution_no_cover').insert({
@@ -681,6 +694,8 @@ export async function undoNoCover(id: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   const { error } = await supabase.from('substitution_no_cover').delete().eq('id', id)
   if (error) return { error: error.message }
   revalidatePath('/substitutions')
@@ -730,6 +745,8 @@ export async function assignGapDays(substitutionId: string, toStaffId: string, f
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   if (!toStaffId) return { error: 'Избери кой поема дните' }
   if (!from || !to || from > to) return { error: 'Невалиден период' }
   const { data: sub } = await supabase.from('substitutions')
@@ -757,6 +774,8 @@ export async function generatePartOrder(substitutionId: string, staffId: string,
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single()
   const { data: sub } = await supabase
     .from('substitutions')
@@ -938,6 +957,8 @@ export async function saveAssignments(substitutionId: string, rows: { substitute
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
   // по часове — само ако колоната я има (иначе старото разпределение не се трие)
   if (rows.some(r => r.periods && r.periods.length)) {
     const { error: pErr } = await supabase.from('substitution_assignments').select('periods').limit(1)
