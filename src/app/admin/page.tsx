@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import { Settings, Bell, School, Users, Star, BookOpen, Coffee, CalendarPlus, LayoutGrid, HeartPulse, GraduationCap, Shield, BookOpenCheck, FileSpreadsheet } from 'lucide-react'
+import { Settings, Bell, School, Users, Star, BookOpen, Coffee, CalendarPlus, LayoutGrid, HeartPulse, GraduationCap, Shield, BookOpenCheck, FileSpreadsheet, History } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
 
 export default async function AdminPage() {
@@ -58,6 +58,7 @@ export default async function AdminPage() {
         { href: '/admin/announcements', label: 'Съобщения', desc: 'Обяви и съобщения', icon: Bell, color: 'amber' },
         { href: '/admin/rollover', label: 'Нова учебна година', desc: 'Прехвърляне ученици/паралелки', icon: CalendarPlus, color: 'amber' },
         { href: '/admin/nomenclature', label: 'Номенклатури', desc: 'Дела за кореспонденция', icon: BookOpen, color: 'slate' },
+        { href: '/admin/audit', label: 'Дневник на промените', desc: 'Кой какво е променил · сървър', icon: History, color: 'slate' },
       ],
     },
   ]
