@@ -261,6 +261,15 @@ export async function ensureStaffFolder(staffId: string, staffName: string) {
   return createFolder(staffName || 'Служител', rootId, { kind: 'staff', staffId })
 }
 
+// Координиращ екип: „Координиращ екип / 2026-2027“ в споделения диск
+export async function ensureTeamFolder(yearName: string) {
+  const rProps = { kind: 'ke-root' }
+  const rootId = (await findFolder(rProps))?.id ?? (await createFolder('Координиращ екип', driveId(), rProps))
+  const year = yearName || 'Без година'
+  const yProps = { kind: 'ke-year', year }
+  return (await findFolder(yProps))?.id ?? (await createFolder(year.replace(/\//g, '-'), rootId, yProps))
+}
+
 export async function findStaffFolder(staffId: string) {
   return (await findFolder({ kind: 'staff', staffId }))?.id ?? null
 }

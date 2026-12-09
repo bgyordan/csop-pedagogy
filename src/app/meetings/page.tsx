@@ -52,7 +52,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
       me={{ id: me.id, role: me.role, name: `${me.first_name} ${me.last_name}` }}
       isManager={isManager}
       tab={sp.tab || 'meetings'}
-      body={sp.b === 'ps' || sp.b === 'os' ? sp.b : 'all'}
+      body={sp.b === 'ps' || sp.b === 'os' || sp.b === 'ke' ? sp.b : 'all'}
       years={(years || []) as any}
       year={year}
       meetings={(meetings || []) as any}

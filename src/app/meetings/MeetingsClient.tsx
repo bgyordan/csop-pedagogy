@@ -109,7 +109,7 @@ export default function MeetingsClient(props: {
         </div>
         {tab !== 'decisions' && (
           <div className="sm:ml-auto inline-flex p-1 rounded-2xl bg-white border border-slate-200">
-            {(['all', 'ps', 'os'] as const).map(b => (
+            {(['all', 'ps', 'os', ...(meetings.some(x => x.body === 'ke') ? ['ke'] as const : [])] as const).map(b => (
               <button key={b} onClick={() => setBody(b)}
                 className={`px-3.5 py-1.5 rounded-xl text-sm ${body === b ? 'bg-slate-100 text-slate-900 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
                 {b === 'all' ? 'Всички' : BODY_LABEL[b]}
@@ -361,7 +361,7 @@ function Decisions({ tasks, setTasks, byId, me, isManager, today }: {
 function Book({ meetings, body, year, people }: { meetings: Meeting[]; body: 'all' | Body; year: Year | null; people: Staff[] }) {
   const supabase = createClient()
   const [busy, setBusy] = useState<Body | null>(null)
-  const bodies: Body[] = body === 'all' ? ['ps', 'os'] : [body]
+  const bodies: Body[] = body === 'all' ? (['ps', 'os', 'ke'] as Body[]).filter(b => b !== 'ke' || meetings.some(m => m.body === 'ke')) : [body]
 
   async function download(b: Body) {
     const list = meetings.filter(m => m.body === b)

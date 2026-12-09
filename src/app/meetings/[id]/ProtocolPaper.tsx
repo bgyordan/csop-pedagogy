@@ -74,7 +74,7 @@ export default function ProtocolPaper({ m, items, decisions, attendance, people 
 
       <div className="mt-12 space-y-6">
         <p>Протоколчик: ................................ <span className="ml-2">/{secretary || '..............................'}/</span></p>
-        <p>{m.body === 'ps' ? 'Председател на ПС (директор)' : 'Председател'}: ................................ <span className="ml-2">/{chair || '..............................'}/</span></p>
+        <p>{m.body === 'ps' ? 'Председател на ПС (директор)' : m.body === 'ke' ? 'Ръководител на екипа' : 'Председател'}: ................................ <span className="ml-2">/{chair || '..............................'}/</span></p>
         {m.body === 'ps' && <p className="pl-64 italic text-[0.9em]">(печат)</p>}
       </div>
     </article>

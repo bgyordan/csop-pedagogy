@@ -13,9 +13,9 @@ import DateInput from '@/components/ui/DateInput'
 import ProtocolPaper from './ProtocolPaper'
 import {
   BODY_LABEL, BODY_SHORT, BODY_TONE, STATUS_LABEL, STATUS_TONE, QUORUM_LABEL, MAJORITY_LABEL, OUTCOME_LABEL, TASK_LABEL, TASK_TONE,
-  ATT_LABEL, ROLE_LABEL, ABSENCE_REASONS, PS_ITEMS, OS_ITEMS, PS_PRESETS, OS_PRESETS,
+  ATT_LABEL, ROLE_LABEL, ABSENCE_REASONS, itemsFor, presetsFor,
   quorum, voteResult, decisionNumbers, defaultMembers, protocolDue, dmy, hm, todayIso, longDate, weekday, fullName, attName,
-  type Meeting, type Item, type Decision, type Attendance, type Person, type AttStatus, type Majority, type TaskStatus,
+  type Meeting, type Item, type Decision, type Attendance, type Person, type AttStatus, type Majority, type TaskStatus, type Body,
 } from '@/lib/meetings'
 
 type Staff = Person & { is_active?: boolean }
@@ -30,6 +30,7 @@ const NAVY = '#0f2240'
 export default function MeetingEditor(props: {
   meId: string; isManager: boolean; canEdit: boolean; isLead: boolean; meeting: Meeting; yearName: string
   items: Item[]; decisions: Decision[]; attendance: Attendance[]; people: Staff[]; sets: CSet[]; prevOpen: PrevDec[]; scanUrl: string | null
+  keIds?: string[]   // членовете на координиращия екип (за заседания на КЕ)
 }) {
   const { meId, isManager, isLead, yearName, people, sets, prevOpen } = props
   const supabase = createClient()
@@ -242,6 +243,22 @@ export default function MeetingEditor(props: {
     const d = { m, items: [...items].sort((a, b) => a.sort - b.sort), decisions: decs, attendance: [...att].sort((a, b) => a.sort - b.sort), people: byId, yearName }
     if (kind === 'invite') await mod.generateInvitation(d); else await mod.generateMeetingProtocol(d)
   }
+  // Координиращ екип: протоколът като Google документ в папката на екипа (Drive)
+  async function protocolToDrive() {
+    if (!m.academic_year_id) { notify('Заседанието няма учебна година'); return }
+    setBusy(true)
+    try {
+      const mod = await import('@/lib/docx-meetings')
+      const d = { m, items: [...items].sort((a, b) => a.sort - b.sort), decisions: decs, attendance: [...att].sort((a, b) => a.sort - b.sort), people: byId, yearName }
+      const { blob, file } = await mod.generateMeetingProtocol(d, { download: false })
+      const buf = new Uint8Array(await blob.arrayBuffer())
+      let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+      const { saveProtocolToDrive } = await import('@/app/admin/coordinating-team/actions')
+      const r = await saveProtocolToDrive(m.academic_year_id, file, btoa(bin))
+      if (r.error) notify(r.error)
+      else { notify('Протоколът е в папката на екипа в Drive', 'success'); if (r.url) window.open(r.url, '_blank') }
+    } finally { setBusy(false) }
+  }
   async function createSet() {
     const { data, error } = await supabase.from('council_sets').insert({
       title: `${m.title || BODY_LABEL[m.body]}`, event_date: m.meeting_date, created_by: meId,
@@ -299,6 +316,7 @@ export default function MeetingEditor(props: {
               )}
               {(m.status === 'planned' || isLead) && <Btn onClick={() => word('invite')} icon={<Mail size={15} />}>Покана</Btn>}
               {(isLead || m.status === 'final') && <Btn onClick={() => word('protocol')} icon={<Download size={15} />}>Word</Btn>}
+              {m.body === 'ke' && (isLead || m.status === 'final') && <Btn onClick={protocolToDrive} icon={<Download size={15} />}>В Drive</Btn>}
               {(isLead || m.status === 'final') && <Btn onClick={() => { setStep('review'); setTimeout(() => window.print(), 300) }} icon={<Printer size={15} />}>Печат / PDF</Btn>}
               {isManager && m.status !== 'final' && <button onClick={del} title="Изтрий заседанието" className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"><Trash2 size={16} /></button>}
             </div>
@@ -429,7 +447,7 @@ export default function MeetingEditor(props: {
           </Card>
           <div className="space-y-5">
             <QuorumCard q={q} rule={m.quorum_rule} tone={tone.fg} />
-            <AddPeople body={m.body} people={active} memberIds={memberIds} onAdd={addAtt} />
+            <AddPeople body={m.body} people={active} memberIds={memberIds} onAdd={addAtt} keIds={props.keIds || []} />
           </div>
         </div>
       )}
@@ -655,9 +673,9 @@ function Rapporteur({ it, people, onChange }: { it: Item; people: Person[]; onCh
   )
 }
 
-function Suggestions({ body, have, onAdd, onPreset }: { body: 'ps' | 'os'; have: Set<string>; onAdd: (t: string) => void; onPreset: (l: string[]) => void }) {
-  const lib = (body === 'ps' ? PS_ITEMS : OS_ITEMS).filter(t => !have.has(t))
-  const presets = body === 'ps' ? PS_PRESETS : OS_PRESETS
+function Suggestions({ body, have, onAdd, onPreset }: { body: Body; have: Set<string>; onAdd: (t: string) => void; onPreset: (l: string[]) => void }) {
+  const lib = itemsFor(body).filter(t => !have.has(t))
+  const presets = presetsFor(body)
   return (
     <div className="mt-5 pt-4 border-t border-slate-100">
       <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-2"><Wand2 size={13} /> Готови дневни редове</div>
@@ -670,7 +688,7 @@ function Suggestions({ body, have, onAdd, onPreset }: { body: 'ps' | 'os'; have:
       </div>
       {lib.length > 0 && (
         <>
-          <div className="text-xs text-slate-500 mb-2">Чести точки {body === 'ps' ? '(чл. 263 ЗПУО)' : '(чл. 6–7 КТ)'}</div>
+          <div className="text-xs text-slate-500 mb-2">Чести точки {body === 'ps' ? '(чл. 263 ЗПУО)' : body === 'ke' ? '(Наредба за приобщаващото образование)' : '(чл. 6–7 КТ)'}</div>
           <div className="flex flex-wrap gap-1.5">
             {lib.map(t => (
               <button key={t} onClick={() => onAdd(t)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900">
@@ -752,19 +770,19 @@ function QuorumCard({ q, rule, tone, compact, onOpen }: { q: ReturnType<typeof q
   )
 }
 
-function AddPeople({ body, people, memberIds, onAdd }: { body: 'ps' | 'os'; people: Staff[]; memberIds: Set<string | null>; onAdd: (r: Partial<Attendance>[]) => void }) {
+function AddPeople({ body, people, memberIds, onAdd, keIds = [] }: { body: Body; keIds?: string[]; people: Staff[]; memberIds: Set<string | null>; onAdd: (r: Partial<Attendance>[]) => void }) {
   const [pick, setPick] = useState('')
   const [guest, setGuest] = useState('')
   const [gRole, setGRole] = useState('')
   const [adv, setAdv] = useState(true)
-  const missing = defaultMembers(body, people).filter(p => !memberIds.has(p.id))
+  const missing = defaultMembers(body, people, keIds).filter(p => !memberIds.has(p.id))
   const others = people.filter(p => !memberIds.has(p.id))
   return (
     <div className="rounded-3xl bg-white border border-slate-200 p-5 space-y-4">
       <h4 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5"><UserPlus size={15} className="text-slate-400" /> Добавяне</h4>
       {missing.length > 0 && (
         <button onClick={() => onAdd(missing.map(p => ({ staff_id: p.id, role: 'member' })))} className="w-full text-left text-sm rounded-2xl bg-blue-50 text-blue-800 px-3.5 py-2.5 hover:bg-blue-100">
-          + {missing.length} {body === 'ps' ? 'педагогически специалисти' : 'служители'}, които липсват в списъка
+          + {missing.length} {body === 'ps' ? 'педагогически специалисти' : body === 'ke' ? 'членове на екипа' : 'служители'}, които липсват в списъка
         </button>
       )}
       <div className="flex gap-2">
@@ -801,7 +819,7 @@ function VoteInput({ label, icon, value, onChange, cls }: { label: string; icon:
 }
 
 function DecisionCard({ d, no, present, total, people, body, onPatch, onDel }: {
-  d: Decision; no: number; present: number; total: number; people: Person[]; body: 'ps' | 'os'
+  d: Decision; no: number; present: number; total: number; people: Person[]; body: Body
   onPatch: (p: Partial<Decision>, debounce?: boolean) => void; onDel: () => void
 }) {
   const r = voteResult(d, present, total)
@@ -818,7 +836,7 @@ function DecisionCard({ d, no, present, total, people, body, onPatch, onDel }: {
         <button onClick={onDel} className="p-1 text-slate-300 hover:text-rose-600"><Trash2 size={14} /></button>
       </div>
       <textarea value={d.text} onChange={e => onPatch({ text: e.target.value })} rows={2}
-        placeholder={body === 'ps' ? 'Приема годишния план за дейността на ЦСОП за учебната 2026/2027 година.' : 'Избира за представители…'}
+        placeholder={body === 'ke' ? 'Определя ЕПЛР екип за … в състав: …' : body === 'ps' ? 'Приема годишния план за дейността на ЦСОП за учебната 2026/2027 година.' : 'Избира за представители…'}
         className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[15px] leading-relaxed focus:outline-none focus:border-slate-300 focus:ring-4 focus:ring-slate-100" />
 
       {!noted && (
