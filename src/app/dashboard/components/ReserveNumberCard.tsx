@@ -1,15 +1,9 @@
 'use client'
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { insertNumberedOrder, insertNumberedCorrespondence } from '@/lib/delo-seq'
 import { Bookmark, Loader2, Check, ArrowDownLeft, ArrowUpRight, ClipboardList } from 'lucide-react'
 
-function deloYearBounds(ref: Date): { start: string; end: string } {
-  const y = ref.getFullYear(), m = ref.getMonth() + 1, d = ref.getDate()
-  const afterStart = m > 9 || (m === 9 && d >= 15)
-  const sy = afterStart ? y : y - 1
-  const iso = (yy: number, mm: number, dd: number) => `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
-  return { start: iso(sy, 9, 15), end: iso(sy + 1, 9, 14) }
-}
 
 type Kind = 'incoming' | 'outgoing' | 'order'
 const KINDS: { id: Kind; label: string; icon: any }[] = [
@@ -25,30 +19,15 @@ export default function ReserveNumberCard({ profileId }: { profileId: string }) 
   const [result, setResult] = useState<string | null>(null)
   const [note, setNote] = useState('')
 
-  async function nextSeq(): Promise<number> {
-    const { start, end } = deloYearBounds(new Date())
-    if (kind === 'order') {
-      const { data } = await supabase.from('orders').select('seq').gte('date', start).lte('date', end).order('seq', { ascending: false, nullsFirst: false }).limit(1)
-      return (data?.[0]?.seq ?? 0) + 1
-    }
-    const { data } = await supabase.from('correspondence').select('seq').eq('direction', kind).gte('date', start).lte('date', end).order('seq', { ascending: false, nullsFirst: false }).limit(1)
-    return (data?.[0]?.seq ?? 0) + 1
-  }
-
   async function reserve() {
     setBusy(true); setResult(null)
-    const seq = await nextSeq()
-    const today = new Date()
-    const dateISO = today.toISOString().split('T')[0]
-    const number = `${String(seq).padStart(3, '0')}/${dateISO.split('-').reverse().join('.')}г.`
-    try {
-      if (kind === 'order') {
-        await supabase.from('orders').insert({ number, date: dateISO, title: 'Резервиран номер', description: note.trim() || null, seq, is_reserved: true, created_by: profileId })
-      } else {
-        await supabase.from('correspondence').insert({ number, date: dateISO, direction: kind, subject: 'Резервиран номер', description: note.trim() || null, seq, is_reserved: true, created_by: profileId })
-      }
-      setResult(number); setNote('')
-    } catch (e) { setResult('Грешка') }
+    const dateISO = new Date().toISOString().split('T')[0]
+    // номерът се дава при самия запис — пази от двоен номер при едновременно вписване
+    const res = kind === 'order'
+      ? await insertNumberedOrder(supabase, dateISO, { title: 'Резервиран номер', description: note.trim() || null, is_reserved: true, created_by: profileId })
+      : await insertNumberedCorrespondence(supabase, dateISO, kind, { subject: 'Резервиран номер', description: note.trim() || null, is_reserved: true, created_by: profileId })
+    if ('error' in res) setResult('Грешка: ' + res.error)
+    else { setResult(res.number); setNote('') }
     setBusy(false)
   }
 
@@ -72,7 +51,7 @@ export default function ReserveNumberCard({ profileId }: { profileId: string }) 
           )
         })}
       </div>
-      {result && result !== 'Грешка' ? (
+      {result && !result.startsWith('Грешка') ? (
         <button onClick={() => setResult(null)} title="Нов резерв"
           className="flex-1 flex flex-col items-start justify-center text-left">
           <span className="text-[11px] text-amber-600 inline-flex items-center gap-1"><Check size={12} /> резервиран</span>
@@ -87,7 +66,7 @@ export default function ReserveNumberCard({ profileId }: { profileId: string }) 
             className="mt-auto w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-[13px] hover:bg-amber-100 disabled:opacity-60">
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Bookmark size={14} />} Резервирай
           </button>
-          {result === 'Грешка' && <span className="mt-1 text-xs text-rose-600">Грешка при резервиране.</span>}
+          {result?.startsWith('Грешка') && <span className="mt-1 text-xs text-rose-600">{result}</span>}
         </>
       )}
     </div>

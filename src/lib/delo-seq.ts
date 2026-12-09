@@ -31,24 +31,48 @@ export async function nextContractNumber(supabase: any, year: number): Promise<s
 export const orderNumberText = (seq: number, dateIso: string) =>
   `${String(seq).padStart(3, '0')}/${dateIso.split('-').reverse().join('.')}г.`
 
-// Записва заповед с пореден номер и пази от ДВОЕН номер: ако двама души издадат заповед в един и същи миг,
+// Записва документ с пореден номер и пази от ДВОЕН номер: ако двама души запишат в един и същи миг,
 // и двамата биха взели „най-големия + 1“. След записа се проверява дали номерът е само наш; ако не е —
 // единият (с по-голямото id — и двете страни стигат до един и същ извод) взима следващия номер.
-export async function insertNumberedOrder(
-  supabase: any, dateIso: string, row: Record<string, unknown>,
+// Работи и от браузъра (клиентския supabase), и от сървъра.
+type NumberedTable = 'orders' | 'correspondence'
+
+async function nextSeqFor(supabase: any, table: NumberedTable, dateIso: string, direction?: string): Promise<number> {
+  if (table === 'orders') return nextOrderSeq(supabase, dateIso)
+  const { start, end } = deloYearBounds(new Date(dateIso))
+  const { data } = await supabase.from('correspondence')
+    .select('seq').eq('direction', direction).gte('date', start).lte('date', end)
+    .order('seq', { ascending: false, nullsFirst: false }).limit(1)
+  const maxSeq = data && data[0] && typeof data[0].seq === 'number' ? data[0].seq : 0
+  return maxSeq + 1
+}
+
+async function insertNumbered(
+  supabase: any, table: NumberedTable, dateIso: string, row: Record<string, unknown>, direction?: string,
 ): Promise<{ id: string; seq: number; number: string } | { error: string }> {
   const { start, end } = deloYearBounds(new Date(dateIso))
-  let seq = await nextOrderSeq(supabase, dateIso)
-  const { data: created, error } = await supabase.from('orders')
-    .insert({ ...row, date: dateIso, seq, number: orderNumberText(seq, dateIso) }).select('id').single()
-  if (error || !created) return { error: error?.message || 'Заповедта не беше записана' }
+  let seq = await nextSeqFor(supabase, table, dateIso, direction)
+  const extra = table === 'correspondence' ? { direction } : {}
+  const { data: created, error } = await supabase.from(table)
+    .insert({ ...row, ...extra, date: dateIso, seq, number: orderNumberText(seq, dateIso) }).select('id').single()
+  if (error || !created) return { error: error?.message || 'Записът не беше направен' }
   for (let i = 0; i < 5; i++) {
-    const { data: same } = await supabase.from('orders').select('id')
-      .eq('seq', seq).gte('date', start).lte('date', end).order('id').limit(2)
+    let q = supabase.from(table).select('id').eq('seq', seq).gte('date', start).lte('date', end)
+    if (table === 'correspondence') q = q.eq('direction', direction)
+    const { data: same } = await q.order('id').limit(2)
     if (!same || same.length < 2 || same[0].id === created.id) break
-    seq = await nextOrderSeq(supabase, dateIso)
-    const { error: uErr } = await supabase.from('orders').update({ seq, number: orderNumberText(seq, dateIso) }).eq('id', created.id)
+    seq = await nextSeqFor(supabase, table, dateIso, direction)
+    const { error: uErr } = await supabase.from(table).update({ seq, number: orderNumberText(seq, dateIso) }).eq('id', created.id)
     if (uErr) return { error: uErr.message }
   }
   return { id: created.id, seq, number: orderNumberText(seq, dateIso) }
+}
+
+export function insertNumberedOrder(supabase: any, dateIso: string, row: Record<string, unknown>) {
+  return insertNumbered(supabase, 'orders', dateIso, row)
+}
+
+/** Входящ/изходящ документ с пореден номер за посоката (incoming / outgoing / …) */
+export function insertNumberedCorrespondence(supabase: any, dateIso: string, direction: string, row: Record<string, unknown>) {
+  return insertNumbered(supabase, 'correspondence', dateIso, row, direction)
 }

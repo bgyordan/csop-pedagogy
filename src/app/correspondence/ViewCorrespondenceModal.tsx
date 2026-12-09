@@ -4,7 +4,7 @@ import React, { useState } from 'react'
 import { GraduationCap, User, ClipboardList, Loader2, Paperclip, ExternalLink, Pencil } from 'lucide-react'
 import { SidePanel, PanelField, FilePreview } from '@/components/registry/SidePanel'
 import { createClient } from '@/lib/supabase/client'
-import { nextOrderSeq } from '@/lib/delo-seq'
+import { insertNumberedOrder } from '@/lib/delo-seq'
 import { useRouter } from 'next/navigation'
 import { notify } from '@/components/ui/Toast'
 
@@ -88,20 +88,18 @@ export default function ViewCorrespondenceModal({ item, students, staff, onClose
   async function handleIssueOrder() {
     setIssuingOrder(true)
     const today = new Date().toISOString().split('T')[0]
-    // Поредността е деловодна (15.09–14.09), като в „Нова заповед“ — без повтарящи се номера
-    const seq = await nextOrderSeq(supabase, today)
-    const orderNumber = `${String(seq).padStart(3, '0')}/${today.split('-').reverse().join('.')}г.`
+    // Поредността е деловодна (15.09–14.09); номерът се дава при самия запис — без двоен номер
     const orderTitle = `Заповед за отпуск на ${item.from_whom || ''}`
     const { data: profile } = await supabase.from('staff_profiles').select('id').eq('user_id', (await supabase.auth.getUser()).data.user?.id!).single()
-    const { error } = await supabase.from('orders').insert({
-      number: orderNumber, date: today, title: orderTitle, nomenclature_item: 'РД-10',
+    const res = await insertNumberedOrder(supabase, today, {
+      title: orderTitle, nomenclature_item: 'РД-10',
       description: `Издадена въз основа на Вх. ${item.number}`,
       file_url: item.file_url || null,
       file_name: item.file_name || null,
       created_by: profile?.id,
-      seq,
     })
-    if (error) { notify(`Грешка: ${error.message}`); setIssuingOrder(false); return }
+    if ('error' in res) { notify(`Грешка: ${res.error}`); setIssuingOrder(false); return }
+    const orderNumber = res.number
     setOrderIssued(orderNumber)
     setIssuingOrder(false)
     router.refresh()

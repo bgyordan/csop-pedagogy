@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { insertNumberedOrder } from '@/lib/delo-seq'
 import { FileDrop, useFormKeys, KeysHint } from '@/components/registry/FormParts'
 import { X, Loader2, ChevronDown, Zap, User } from 'lucide-react'
 import { notify } from '@/components/ui/Toast'
@@ -162,12 +163,8 @@ export default function NewOrderForm({ currentUserId, students, staff, nomenclat
     if (!title) return
     setSaving(true)
 
-    const { start, end } = deloYearBounds(new Date(orderDate))
-    // Резервиран номер: номерът и поредността остават същите, записът се обновява
-    const seq = reserved ? reserved.seq : await nextSeq(supabase, start, end)
-    const num = String(seq).padStart(3, '0')
-    const formattedDate = orderDate.split('-').reverse().join('.')
-    const docNumber = reserved ? reserved.number : `${num}/${formattedDate}г.`
+    // Резервиран номер: номерът и поредността остават същите, записът се обновява.
+    // Нов номер се дава при самия запис (insertNumberedOrder) — пази от двоен номер при едновременно вписване.
 
     let fileUrl = '', fileName = ''
     if (uploadedFile) {
@@ -178,19 +175,16 @@ export default function NewOrderForm({ currentUserId, students, staff, nomenclat
     }
 
     const row = {
-      number: docNumber,
-      date: orderDate,
       title,
       nomenclature_item: orderTypeCode || null,
       description: description || null,
       file_url: fileUrl || null,
       file_name: fileName || null,
       created_by: currentUserId,
-      seq,
     }
     const { error } = reserved
-      ? await supabase.from('orders').update({ ...row, created_by: undefined, is_reserved: false }).eq('id', reserved.id)
-      : await supabase.from('orders').insert(row)
+      ? await supabase.from('orders').update({ ...row, number: reserved.number, seq: reserved.seq, date: orderDate, created_by: undefined, is_reserved: false }).eq('id', reserved.id)
+      : await insertNumberedOrder(supabase, orderDate, row).then(r => ({ error: 'error' in r ? { message: r.error } : null }))
 
     if (error) { notify(`Грешка: ${error.message}`); setSaving(false); return }
     router.refresh()
