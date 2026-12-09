@@ -9,6 +9,7 @@ import { MessagesSquare, TrendingUp, TrendingDown, Minus, ChevronRight } from 'l
 import { myChildrenIds } from '@/lib/my-children'
 import { PHASES, ROMAN, PHASE_COLOR, pct, fmtDate } from '../students/[id]/pecs/lib'
 import StartPicker from './StartPicker'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 export const dynamic = 'force-dynamic'
 
 export default async function PecsPage() {
@@ -21,7 +22,7 @@ export default async function PecsPage() {
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
 
   const { data: profs, error } = await supabase.from('pecs_profiles').select('student_id, phase, phase_since, criterion_pct, active, student:students(id, first_name, last_name, status)')
-  const { data: sess } = await supabase.from('pecs_sessions').select('student_id, held_on, trials, independent, created_at').order('held_on', { ascending: false }).limit(3000)
+  const { data: sess } = await fetchAll(() => supabase.from('pecs_sessions').select('student_id, held_on, trials, independent, created_at').order('held_on', { ascending: false }).order('id'))
   const by: Record<string, any[]> = {}
   ;(sess || []).forEach((s: any) => { (by[s.student_id] = by[s.student_id] || []).push(s) })
 

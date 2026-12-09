@@ -24,6 +24,7 @@ import ItemPic from './ItemPic'
 import SessionMode from './SessionMode'
 import PrefGame from './PrefGame'
 import { ProgressChart, GeneralizationMatrix } from './Progress'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 
 export default function PecsTab({ studentId, childName, firstName, meId, isManager }: {
   studentId: string; childName: string; firstName: string; meId: string; isManager: boolean
@@ -57,7 +58,7 @@ export default function PecsTab({ studentId, childName, firstName, meId, isManag
       supabase.from('pecs_profiles').select('*').eq('student_id', studentId).maybeSingle(),
       supabase.from('pecs_items').select('*').eq('student_id', studentId).order('sort').order('added_on'),
       supabase.from('pecs_sessions').select('*').eq('student_id', studentId).order('held_on', { ascending: false }).limit(500),
-      supabase.from('pecs_trials').select('id, session_id, item_id, prompt, seq').eq('student_id', studentId).limit(5000),
+      fetchAll(() => supabase.from('pecs_trials').select('id, session_id, item_id, prompt, seq').eq('student_id', studentId).order('id')),
       supabase.from('pecs_phase_log').select('*').eq('student_id', studentId).order('changed_on'),
       supabase.from('pecs_preferences').select('id, item_a, item_b, chosen, created_at').eq('student_id', studentId),
     ])

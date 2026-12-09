@@ -9,6 +9,7 @@ import CoudTabs from './CoudTabs'
 import { iupPeriod, inIup, iupDoneClasses, iupAccepted, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import ClassesTable, { type ClassRow } from './ClassesTable'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 export default async function ClassesPage({
   searchParams,
 }: {
@@ -94,7 +95,7 @@ export default async function ClassesPage({
   ])
   const schedIds = (scheds || []).map((x: any) => x.id)
   const { data: filled } = schedIds.length
-    ? await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', schedIds)
+    ? await fetchAll(() => supabase.from('schedule_slots').select('id, schedule_id').in('schedule_id', schedIds).order('id'))
     : { data: [] as any[] }
   const filledSched = new Set((filled || []).map((x: any) => x.schedule_id))
   const hasSchedule = new Set((scheds || []).filter((x: any) => filledSched.has(x.id)).map((x: any) => x.class_id))

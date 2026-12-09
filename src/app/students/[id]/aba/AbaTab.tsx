@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client'
 import type { AbcRecord, Target, DttSession } from '@/lib/aba'
 import AbcSection from './AbcSection'
 import DttSection from './DttSection'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 
 const SQL_MSG = 'АБА още не е подготвена в базата — пуснете SQL файла 2026-10-18_aba.sql.'
 
@@ -31,7 +32,7 @@ export default function AbaTab({ studentId, firstName, meId, isManager }: { stud
     const [ar, tg, ss] = await Promise.all([
       supabase.from('abc_records').select('*').eq('student_id', studentId).order('occurred_on', { ascending: false }).order('occurred_time', { ascending: false }).limit(1000),
       supabase.from('dtt_targets').select('*').eq('student_id', studentId).order('added_on'),
-      supabase.from('dtt_sessions').select('*').eq('student_id', studentId).order('held_on').limit(5000),
+      fetchAll(() => supabase.from('dtt_sessions').select('*').eq('student_id', studentId).order('held_on').order('id')),
     ])
     if (ar.error || tg.error || ss.error) { setErr(SQL_MSG); return }
     setRecords((ar.data || []) as AbcRecord[])

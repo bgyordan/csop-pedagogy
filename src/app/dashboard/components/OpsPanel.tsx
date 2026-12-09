@@ -10,6 +10,7 @@ import SubsActionsCard from './SubsActionsCard'
 import AbsentNote from './AbsentNote'
 import AbsenceQuick from './AbsenceQuick'
 import { listQuickAbsences } from '../absence-actions'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 
 // "01" → "I"
 function roman(name: string) {
@@ -95,7 +96,7 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
   const outreachTeachers = new Set((outreachCta || []).filter((x: any) => x.class?.outreach_location).map((x: any) => x.staff_id))
   const schedIds = (scheds || []).map((x: any) => x.id)
   const { data: classT } = schedIds.length
-    ? await supabase.from('schedule_slots').select('staff_id').in('schedule_id', schedIds)
+    ? await fetchAll(() => supabase.from('schedule_slots').select('id, staff_id').in('schedule_id', schedIds).order('id'))
     : { data: [] as any[] }
   const hasTeach = new Set([...(classT || []).map((x: any) => x.staff_id), ...(ifoT || []).map((x: any) => x.teacher_id)])
   const hasTher = new Set((therT || []).map((x: any) => x.schedule?.staff_id))

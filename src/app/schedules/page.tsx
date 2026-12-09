@@ -95,10 +95,12 @@ export default async function SchedulesPage({
       if (map[a.staff_id] && a.class?.name) map[a.staff_id].classes.add(a.class.name)
     })
     // паралелки от разписанието (вкл. гостуващи)
-    const { data: slotStaff } = await supabase
+    const { data: slotStaff } = await fetchAll(() => supabase
       .from('schedule_slots')
-      .select('staff_id, schedule:class_schedules!inner(academic_year_id, class:classes(name))')
+      .select('id, staff_id, schedule:class_schedules!inner(academic_year_id, class:classes(name))')
       .not('staff_id', 'is', null)
+      .eq('schedule.academic_year_id', currentYear?.id)   // само текущата година (досега — всички, после филтър)
+      .order('id'))
     ;(slotStaff || []).forEach((sl: any) => {
       if (sl.schedule?.academic_year_id !== currentYear?.id) return
       if (map[sl.staff_id] && sl.schedule?.class?.name) map[sl.staff_id].classes.add(sl.schedule.class.name)
@@ -119,12 +121,12 @@ export default async function SchedulesPage({
       if (!map[staffId]) return
       const k = `${day}-${period}`; (cells[staffId] ||= {})[k] = Math.max(cells[staffId][k] || 0, weightOf(sub))
     }
-    const { data: normSlots } = await supabase
+    const { data: normSlots } = await fetchAll(() => supabase
       .from('schedule_slots')
-      .select('staff_id, day, period, subject:subjects(name, allows_pullout), schedule:class_schedules!inner(academic_year_id, term)')
+      .select('id, staff_id, day, period, subject:subjects(name, allows_pullout), schedule:class_schedules!inner(academic_year_id, term)')
       .not('staff_id', 'is', null)
       .eq('schedule.academic_year_id', currentYear?.id).eq('schedule.term', term)
-      .limit(5000)
+      .order('id'))
     ;(normSlots || []).forEach((sl: any) => {
       if (sl.schedule?.academic_year_id === currentYear?.id && sl.schedule?.term === term) put(sl.staff_id, sl.day, sl.period, sl.subject)
     })
