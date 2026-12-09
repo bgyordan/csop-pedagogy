@@ -4,11 +4,13 @@ import * as XLSX from 'xlsx'
 import { createClient } from '@/lib/supabase/client'
 import { smartMatch } from '@/lib/search'
 import { useToast } from '@/components/ui/Toast'
-import { Upload, Search, Loader2, EyeOff, Eye, Check, X } from 'lucide-react'
+import { Upload, Search, Loader2, EyeOff, Eye, Check, X, Cake, Flower2 } from 'lucide-react'
+import { FEASTS, feastsForName, nextNameDay, type NdOverride } from '@/lib/namedays'
 
 export interface BdStaff {
   id: string; first: string; middle: string; last: string; label: string
   day: number | null; month: number | null; hidden: boolean
+  nd: NdOverride | null      // поправка на имения ден; null — автоматично по името
 }
 
 const MONTHS = ['Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември']
@@ -51,7 +53,7 @@ function egnDM(v: any): { day: number; month: number } | null {
 
 type Preview = { matched: { staff: BdStaff; day: number; month: number }[]; unmatched: string[] }
 
-export default function BirthdaysClient({ staff: initial }: { staff: BdStaff[] }) {
+export default function BirthdaysClient({ staff: initial, canEditNd = true }: { staff: BdStaff[]; canEditNd?: boolean }) {
   const supabase = createClient()
   const { toast } = useToast()
   const [staff, setStaff] = useState(initial)
@@ -60,6 +62,33 @@ export default function BirthdaysClient({ staff: initial }: { staff: BdStaff[] }
   const [draft, setDraft] = useState<Record<string, string>>({})   // въвеждане „дд.мм“ по колега
   const [preview, setPreview] = useState<Preview | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [view, setView] = useState<'bd' | 'nd'>('bd')              // по рождени / по имени дни
+  const [ndDraft, setNdDraft] = useState<Record<string, string>>({})  // „своя дата“ на имения ден, докато се пише
+
+  // имен ден: null → автоматично (редът се трие), иначе друг празник / своя дата / не празнува
+  const saveNd = async (s: BdStaff, o: NdOverride | null) => {
+    const { error } = o
+      ? await supabase.from('staff_namedays').upsert({ staff_id: s.id, ...o, updated_at: new Date().toISOString() })
+      : await supabase.from('staff_namedays').delete().eq('staff_id', s.id)
+    if (error) { toast(error.message, 'error'); return false }
+    setStaff(p => p.map(x => x.id === s.id ? { ...x, nd: o } : x))
+    return true
+  }
+  const onNdSelect = async (s: BdStaff, v: string) => {
+    if (v === 'date') { setNdDraft(p => ({ ...p, [s.id]: s.nd?.day ? `${pad(s.nd.day)}.${pad(s.nd.month!)}` : '' })); return }
+    setNdDraft(p => { const n = { ...p }; delete n[s.id]; return n })
+    const o: NdOverride | null = v === '' ? null : v === 'off' ? { feast: null, day: null, month: null, off: true } : { feast: v, day: null, month: null, off: false }
+    if (await saveNd(s, o)) toast(v === 'off' ? `${s.first} ${s.last} — не празнува имен ден` : 'Имен ден записан')
+  }
+  const commitNdDate = async (s: BdStaff) => {
+    const v = ndDraft[s.id]
+    if (v === undefined) return
+    const dm = parseDM(v)
+    if (dm === 'bad') { toast('Датата е във вид дд.мм — напр. 17.12', 'error'); return }
+    if (!dm) return   // празно — остава отворено, нищо не се пише
+    if (await saveNd(s, { feast: null, day: dm.day, month: dm.month, off: false })) toast(`${s.first} ${s.last} — имен ден ${pad(dm.day)}.${pad(dm.month)}`)
+    setNdDraft(p => { const n = { ...p }; delete n[s.id]; return n })
+  }
 
   const save = async (s: BdStaff, dm: { day: number; month: number } | null, hidden = s.hidden) => {
     const { error } = dm
@@ -132,21 +161,65 @@ export default function BirthdaysClient({ staff: initial }: { staff: BdStaff[] }
     setPreview(null)
   }
 
+  // следващият имен ден на всеки колега (подвижните празници — за съответната година)
+  const ndNext = useMemo(() => new Map(staff.map(s => [s.id, nextNameDay(s.first, s.nd)])), [staff])
+
   // ── по месеци, от текущия нататък; без дата — най-долу ──
   const groups = useMemo(() => {
     const cur = new Date().getMonth() + 1
     const list = staff.filter(s => !q || smartMatch(fullName(s), q))
+    const dm = (s: BdStaff) => view === 'bd'
+      ? (s.month != null ? { day: s.day!, month: s.month } : null)
+      : (ndNext.get(s.id) || null)
     const out: { title: string; rows: BdStaff[] }[] = []
     for (let i = 0; i < 12; i++) {
       const m = ((cur - 1 + i) % 12) + 1
-      const rows = list.filter(s => s.month === m).sort((a, b) => (a.day! - b.day!) || a.first.localeCompare(b.first, 'bg'))
+      const rows = list.filter(s => dm(s)?.month === m).sort((a, b) => (dm(a)!.day - dm(b)!.day) || a.first.localeCompare(b.first, 'bg'))
       if (rows.length) out.push({ title: MONTHS[m - 1], rows })
     }
-    const none = list.filter(s => s.month == null)
-    if (none.length) out.push({ title: 'Без дата', rows: none })
+    const none = list.filter(s => !dm(s))
+    if (none.length) out.push({ title: view === 'bd' ? 'Без дата' : 'Без имен ден', rows: none })
     return out
-  }, [staff, q])
+  }, [staff, q, view, ndNext])
   const filled = staff.filter(s => s.month != null).length
+  const ndFilled = staff.filter(s => ndNext.get(s.id)).length
+
+  // клетка „имен ден“: падащо меню (автоматично / друг празник / своя дата / не празнува) + поле за своя дата
+  const nameDayCell = (s: BdStaff) => {
+    const mine = feastsForName(s.first)
+    const nx = ndNext.get(s.id)
+    const dmOf = (key: string) => { const n = nextNameDay(s.first, { feast: key, day: null, month: null, off: false }); return n ? ` ${pad(n.day)}.${pad(n.month)}` : '' }
+    const editing = ndDraft[s.id] !== undefined
+    const value = editing ? 'date' : !s.nd ? '' : s.nd.off ? 'off' : s.nd.day ? 'date' : (s.nd.feast || '')
+    const others = FEASTS.filter(f => !mine.includes(f))
+    return (
+      <div className="flex items-center gap-1.5 w-full sm:w-auto">
+        <Flower2 size={13} className={`shrink-0 ${nx ? 'text-emerald-500' : 'text-slate-300'}`} />
+        <select value={value} disabled={!canEditNd} onChange={e => onNdSelect(s, e.target.value)}
+          title={nx ? `${nx.title} — ${pad(nx.day)}.${pad(nx.month)}` : 'Няма имен ден'}
+          className={`w-full sm:w-56 px-2 py-1 border border-slate-200 rounded-lg text-[12.5px] bg-white focus:outline-none focus:border-[#0f2240] ${!s.nd && !mine.length ? 'text-slate-400' : 'text-slate-700'} disabled:opacity-60`}>
+          <option value="">{mine.length ? `по името: ${mine[0].title}${dmOf(mine[0].key)}` : '— името не е в календара —'}</option>
+          {mine.length > 1 && (
+            <optgroup label="Друг празник за името">
+              {mine.slice(1).map(f => <option key={f.key} value={f.key}>{f.title}{dmOf(f.key)}</option>)}
+            </optgroup>
+          )}
+          <optgroup label="Всички празници">
+            {others.map(f => <option key={f.key} value={f.key}>{f.title}{dmOf(f.key)}</option>)}
+          </optgroup>
+          <option value="date">своя дата…</option>
+          <option value="off">не празнува</option>
+        </select>
+        {value === 'date' && (
+          <input value={ndDraft[s.id] ?? (s.nd?.day ? `${pad(s.nd.day)}.${pad(s.nd.month!)}` : '')} placeholder="дд.мм" inputMode="numeric" autoFocus={editing}
+            onChange={e => setNdDraft(p => ({ ...p, [s.id]: e.target.value }))}
+            onBlur={() => commitNdDate(s)}
+            onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+            className="w-16 px-2 py-1 border border-slate-200 rounded-lg text-sm text-center tabular-nums focus:outline-none focus:border-[#0f2240]" />
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4">
@@ -156,7 +229,15 @@ export default function BirthdaysClient({ staff: initial }: { staff: BdStaff[] }
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Търси колега…"
             className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:border-[#0f2240]" />
         </div>
-        <span className="text-[12px] text-slate-500">{filled} от {staff.length} с дата</span>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[12.5px]">
+          <button onClick={() => setView('bd')} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${view === 'bd' ? 'bg-[#0f2240] text-white' : 'text-slate-600'}`}>
+            <Cake size={13} /> по рождени дни
+          </button>
+          <button onClick={() => setView('nd')} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${view === 'nd' ? 'bg-[#0f2240] text-white' : 'text-slate-600'}`}>
+            <Flower2 size={13} /> по имени дни
+          </button>
+        </div>
+        <span className="text-[12px] text-slate-500">{view === 'bd' ? `${filled} от ${staff.length} с дата` : `${ndFilled} от ${staff.length} с имен ден`}</span>
         <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => e.target.files?.[0] && onFile(e.target.files[0])} />
         <button onClick={() => fileRef.current?.click()} title="Справката „Персонал“ от НЕИСПУО (Дата на раждане или ЕГН, Име, Фамилия)"
           className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-[#0f2240] hover:border-[#0f2240]">
@@ -197,8 +278,8 @@ export default function BirthdaysClient({ staff: initial }: { staff: BdStaff[] }
               {g.rows.map(s => {
                 const v = draft[s.id] ?? (s.day ? `${pad(s.day)}.${pad(s.month!)}` : '')
                 return (
-                  <div key={s.id} className={`flex items-center gap-3 px-4 py-2 ${s.hidden ? 'opacity-60' : ''}`}>
-                    <div className="flex-1 min-w-0">
+                  <div key={s.id} className={`flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1.5 px-4 py-2 ${s.hidden ? 'opacity-60' : ''}`}>
+                    <div className="flex-1 min-w-[140px]">
                       <div className="text-sm text-slate-800 truncate">{s.first} {s.last}</div>
                       <div className="text-[11.5px] text-slate-400 truncate">{s.label}</div>
                     </div>
@@ -212,6 +293,7 @@ export default function BirthdaysClient({ staff: initial }: { staff: BdStaff[] }
                       className={`p-1.5 rounded-lg border ${s.hidden ? 'border-slate-300 text-slate-600' : 'border-transparent text-slate-300 hover:text-slate-600'} disabled:invisible`}>
                       {s.hidden ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
+                    {nameDayCell(s)}
                   </div>
                 )
               })}

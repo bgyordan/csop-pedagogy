@@ -27,7 +27,7 @@ export async function getUpcomingBirthdays(supabase: any, days = 7): Promise<Upc
 }
 
 const WD = ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота']
-export function whenLabel(b: UpcomingBirthday): string {
+export function whenLabel(b: { inDays: number; day: number; month: number }): string {
   if (b.inDays === 0) return 'днес'
   if (b.inDays === 1) return 'утре'
   const d = new Date(sofiaToday() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + b.inDays)
