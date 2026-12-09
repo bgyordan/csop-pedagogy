@@ -58,7 +58,7 @@ const navItems: NavItem[] = [
       { href: '/classes', label: 'Паралелки', icon: <BookOpen size={14} />, roles: ['admin', 'director', 'zdud'] },
       { href: '/staff', label: 'Служители', icon: <UserCircle size={14} />, roles: ['admin', 'director', 'zdud'] },
       // само ръководството и деловодството — колегите не виждат кой кога е роден
-      { href: '/birthdays', label: 'Рождени дни', icon: <Cake size={14} />, roles: ['admin', 'director', 'zdud'] },
+      { href: '/birthdays', label: 'Рождени и имени дни', icon: <Cake size={14} />, roles: ['admin', 'director', 'zdud'] },
       { href: '/reports/hub', label: 'Справки', icon: <BarChart3 size={14} />, roles: ['admin', 'zdud', 'director'] },
       // дневник на случаите (тормоз и поведение)
       { href: '/incidents', label: 'Дневник случаи', icon: <ShieldAlert size={14} />, roles: ['admin', 'zdud', 'director'] },
@@ -258,7 +258,7 @@ const navItems: NavItem[] = [
   { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/lecturer-schedule', label: 'График лекторски', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/duties', label: 'Дежурства', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
-  { href: '/birthdays', label: 'Рождени дни', icon: <Cake size={16} />, roles: ['secretary'], section: 'settings' },
+  { href: '/birthdays', label: 'Рождени и имени дни', icon: <Cake size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/templates', label: 'Образци на документи', icon: <FileText size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/reports/hub', label: 'Справки', icon: <BarChart3 size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/admin/tasks', label: 'График срокове', icon: <CalendarClock size={16} />, roles: ['secretary'], section: 'settings' },
