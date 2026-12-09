@@ -366,7 +366,7 @@ export async function generateSubstitutionDeclaration(d: SubstDeclData) {
 
   children.push(new Paragraph({ children: [
     normal('Общ брой учебни/астрономически часове: ', 22), bold(String(d.totalHours), 22),
-    normal(' х ................ лв. = ........................ лв.', 22),
+    normal(' х ................ € = ........................ €', 22),
   ], spacing: { after: 40 } }))
   children.push(new Paragraph({ children: [normal(dots(90), 20)], spacing: { after: 10 } }))
   children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: '(цифром, словом)', italics: true, size: 20 })], spacing: { after: 200 } }))

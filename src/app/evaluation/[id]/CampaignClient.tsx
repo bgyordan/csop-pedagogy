@@ -1081,11 +1081,11 @@ function Money(p: Props & { ctx: Ctx }) {
         {(['ped', 'nonped'] as Grp[]).map(g => (
           <div key={g} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
             <div className="text-[14px] font-medium text-slate-800">{GRP_LABEL[g]}</div>
-            <label className="flex items-center gap-2 text-[13px]">Фонд, лв.
+            <label className="flex items-center gap-2 text-[13px]">Фонд, €
               <input type="number" step="0.01" defaultValue={funds[g] ?? ''} onBlur={e => { const v = Number(e.target.value || 0); setFunds(s => ({ ...s, [g]: v })); saveFund(g, v) }} className="input w-40 text-right" />
             </label>
             <div className="text-[12.5px] text-slate-600 tabular-nums">
-              {info[g].people} лица · {num(info[g].points)} т. · {money(info[g].perPoint)} лв. на точка · изплащат се {money(info[g].paid)} лв.{info[g].rest ? ` · остатък от закръгляне ${money(info[g].rest)} лв.` : ''}
+              {info[g].people} лица · {num(info[g].points)} т. · {money(info[g].perPoint)} € на точка · изплащат се {money(info[g].paid)} €{info[g].rest ? ` · остатък от закръгляне ${money(info[g].rest)} €` : ''}
             </div>
           </div>
         ))}
@@ -1097,7 +1097,7 @@ function Money(p: Props & { ctx: Ctx }) {
       <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead className="bg-slate-50 text-slate-500 text-[12px]">
-            <tr><th className="px-3 py-2 text-left">Служител</th><th className="px-2 py-2">Група</th><th className="px-2 py-2">Точки</th><th className="px-2 py-2">Отработени дни</th><th className="px-2 py-2" title="От недостига — дни по здравословни причини">Болнични</th><th className="px-2 py-2">Право</th><th className="px-2 py-2 text-right">Сума, лв.</th></tr>
+            <tr><th className="px-3 py-2 text-left">Служител</th><th className="px-2 py-2">Група</th><th className="px-2 py-2">Точки</th><th className="px-2 py-2">Отработени дни</th><th className="px-2 py-2" title="От недостига — дни по здравословни причини">Болнични</th><th className="px-2 py-2">Право</th><th className="px-2 py-2 text-right">Сума, €</th></tr>
           </thead>
           <tbody>
             {rows.slice().sort((a, b) => a.p.grp.localeCompare(b.p.grp) || pname(a.p.staff).localeCompare(pname(b.p.staff), 'bg')).map(r => (

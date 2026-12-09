@@ -263,7 +263,7 @@ export async function generateOrder(ctx: DocCtx & { director?: string }, rows: P
     const list = rows.filter(r => r.p.grp === g && r.eligible && r.amount != null).sort((a, b) => pname(a.p.staff).localeCompare(pname(b.p.staff), 'bg'))
     if (!list.length) return
     out.push(P([t(GRP_LABEL[g], { bold: true })], { spacing: { before: 160 } }))
-    const tr = [new TableRow({ tableHeader: true, children: [cell(W[0], '№', { head: true, center: true }), cell(W[1], 'Име и фамилия', { head: true }), cell(W[2], 'Длъжност', { head: true }), cell(W[3], 'Точки', { head: true, center: true }), cell(W[4], 'Сума, лв.', { head: true, center: true })] })]
+    const tr = [new TableRow({ tableHeader: true, children: [cell(W[0], '№', { head: true, center: true }), cell(W[1], 'Име и фамилия', { head: true }), cell(W[2], 'Длъжност', { head: true }), cell(W[3], 'Точки', { head: true, center: true }), cell(W[4], 'Сума, €', { head: true, center: true })] })]
     list.forEach((r, i) => tr.push(new TableRow({ children: [cell(W[0], String(i + 1), { center: true }), cell(W[1], pname(r.p.staff)), cell(W[2], r.p.position || ''), cell(W[3], num(r.p.final_total), { center: true }), cell(W[4], money(r.amount), { center: true })] })))
     const sum = list.reduce((a, r) => a + Number(r.amount || 0), 0)
     tr.push(new TableRow({ children: [cell(W[0], ''), cell(W[1], 'Общо', { bold: true }), cell(W[2], ''), cell(W[3], num(list.reduce((a, r) => a + Number(r.p.final_total || 0), 0)), { bold: true, center: true }), cell(W[4], money(sum), { bold: true, center: true })] }))
@@ -276,7 +276,7 @@ export async function generateOrder(ctx: DocCtx & { director?: string }, rows: P
 /** Таблица за счетоводството. */
 export function exportPayExcel(ctx: DocCtx, rows: PayRow[]) {
   const wb = XLSX.utils.book_new()
-  const head = ['№', 'Име и фамилия', 'Длъжност', 'Група', 'Отработени дни', 'Дни болничен (недостиг)', 'Право', 'Основание', 'Точки', 'Сума, лв.']
+  const head = ['№', 'Име и фамилия', 'Длъжност', 'Група', 'Отработени дни', 'Дни болничен (недостиг)', 'Право', 'Основание', 'Точки', 'Сума, €']
   const data = rows.slice().sort((a, b) => a.p.grp.localeCompare(b.p.grp) || pname(a.p.staff).localeCompare(pname(b.p.staff), 'bg'))
     .map((r, i) => [i + 1, pname(r.p.staff), r.p.position || '', GRP_LABEL[r.p.grp], r.worked ?? '', r.sick ?? '', r.eligible === true ? 'да' : r.eligible === false ? 'не' : '?', r.why, Number(r.p.final_total || 0), r.amount ?? 0])
   const ws = XLSX.utils.aoa_to_sheet([head, ...data])
