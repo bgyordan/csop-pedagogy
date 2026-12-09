@@ -16,6 +16,7 @@ import {
 import { generateControlPlan, generatePlanOrder } from '@/lib/docx-control'
 import CouncilSend from './CouncilSend'
 import type { ControlProps } from './ControlClient'
+import RegisterOrderButton from '@/components/registry/RegisterOrderButton'
 
 const ACCENT = '#0f2240'
 const pname = (p?: { first_name: string; last_name: string } | null) => (p ? `${p.first_name} ${p.last_name}` : '—')
@@ -406,6 +407,11 @@ function PlanView(p: ControlProps & { plan: ControlPlan; items: PlanItem[]; owne
             <h3 className="text-base text-slate-800">Утвърждаване на плана</h3>
             <p className="text-sm text-slate-500">Посочете заповедта, с която утвърждавате плана. След това проверяващият не може да го променя — промени прави директорът.</p>
             <input className="input w-full" value={orderRef} onChange={e => setOrderRef(e.target.value)} placeholder="Заповед № РД-…/… г." />
+            {!orderRef.trim() && (
+              <RegisterOrderButton dateIso={new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })}
+                title={`Заповед за утвърждаване на плана за контролната дейност ${yearName.replace('-', '/')}`} source="План за контрол"
+                onRegistered={r => setOrderRef(`Заповед № ${r.number}`)} />
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setApproving(false)} className="btn-secondary">Отказ</button>
               <button type="button" onClick={() => approve(true)} disabled={busy === 'approve'} className="btn-primary">Утвърди</button>
