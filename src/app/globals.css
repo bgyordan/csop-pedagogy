@@ -165,9 +165,9 @@
 .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]) { background-color: #f4f7fb; }
 .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]):hover { background-color: #ebf1f8; }
 
-/* Сайдбар: деловоден тесен шрифт — нормален, активният пункт малко по-плътен */
-.sb-font { font-family: 'Roboto Condensed', 'Montserrat', system-ui, sans-serif; font-weight: 400; }
-.sb-font.sb-active { font-weight: 500; }
+/* Сайдбар: същият шрифт като системата (Inter), средна плътност; активният пункт — по-плътен */
+.sb-font { font-family: 'Inter', 'Montserrat', system-ui, sans-serif; font-weight: 500; }
+.sb-font.sb-active { font-weight: 600; }
 
 /* ───────────────────────────────────────────────────────────────
    МОДЕРНИ ДЕТАЙЛИ (2026-11)
@@ -235,6 +235,8 @@ table { font-variant-numeric: tabular-nums; }
    Цветовете на Tailwind са променливи (theme-colors.css, генериран от scripts/theme-colors.mjs) — страниците не се пипат.
    Тук: фонът на страницата, менюто и твърдо зададените тъмносини класове (text-[#0f2240] …). При печат — винаги светло. */
 :root {
+  /* tailwind font-sans сочи към тази променлива — без нея font-sans падаше на системния шрифт */
+  --font-inter: 'Inter', 'Montserrat';
   --sb-bg: #f0f7ff; --sb-text: #0f2240; --sb-text2: #1e4070; --sb-muted: #4a7fa8; --sb-muted2: #6b8db0;
   --sb-line: rgba(15, 34, 64, 0.12); --sb-avatar: rgba(15, 34, 64, 0.12); --sb-hover: rgba(15, 34, 64, 0.04);
 }

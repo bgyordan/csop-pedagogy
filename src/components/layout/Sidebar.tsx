@@ -465,19 +465,19 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     )
   }
   // Общ вид на пункт: активният е с лек тъмносин фон и черта отляво; посочване — само лек фон
-  // Деловоден шрифт (тесен, без удебеляване), главни букви; при посочване се изчертава овал
-  // Редовете са ленти от край до край; активният е бяла лента — веднага се вижда къде си.
-  // main — горно ниво · sub — в група (с отстъп до линията) · fav — любими (без отстъп, по-ситно)
+  // Шрифтът е като в цялата система (Inter), обикновени букви — четимо и на по-малък екран.
+  // Редовете са ленти от край до край; активният е бяла лента с черта отляво — веднага се вижда къде си.
+  // main — горно ниво · sub — в група (с отстъп до линията) · fav — любими (без отстъп)
   const itemCls = (active: boolean, size: 'main' | 'sub' | 'fav' = 'main') => cn(
-    'sb-font flex items-center gap-2.5 transition-colors uppercase tracking-[0.05em]',
+    'sb-font flex items-center gap-2.5 transition-colors leading-snug',
     isMini
-      ? 'justify-center px-0 py-2 rounded-xl border text-[12.5px]'
-      : size === 'main' ? 'px-5 py-2 text-[12.5px]' : size === 'sub' ? 'pl-11 pr-5 py-1.5 text-[11.5px]' : 'px-5 py-1.5 text-[11.5px]',
+      ? 'justify-center px-0 py-2 rounded-xl border text-[14px]'
+      : size === 'main' ? 'px-5 py-2 text-[14px]' : size === 'sub' ? 'pl-11 pr-5 py-1.5 text-[13.5px]' : 'px-5 py-1.5 text-[13.5px]',
     active
-      ? cn('sb-active bg-white text-[#0f2240]', isMini ? 'border-[rgba(15,34,64,0.28)]' : 'shadow-[0_1px_2px_rgba(15,34,64,0.08)]')
+      ? cn('sb-active bg-white text-[#0f2240]', isMini ? 'border-[rgba(15,34,64,0.28)]' : 'shadow-[inset_3px_0_0_#1e4070,0_1px_2px_rgba(15,34,64,0.08)]')
       : cn('text-[#1f3d63] hover:text-[#0f2240]', isMini ? 'border-transparent hover:bg-[rgba(15,34,64,0.06)]' : 'hover:bg-[rgba(15,34,64,0.05)]')
   )
-  const iconCls = (active: boolean) => cn('sb-ico flex-shrink-0', active ? 'text-[#0f2240]' : 'text-[#6b8db0]')
+  const iconCls = (active: boolean) => cn('sb-ico flex-shrink-0', active ? 'text-[#0f2240]' : 'text-[#4a7fa8]')
 
   function NavGroup({ item }: { item: NavItem }) {
     const kids = item.children || []
@@ -496,7 +496,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         >
           <span className={iconCls(hasActiveChild)}>{item.icon}</span>
           {!isMini && <span className="flex-1">{item.label}</span>}
-          {!isMini && <ChevronDown size={14} className="text-[#6b8db0] transition-transform" style={{ transform: open ? 'rotate(180deg)' : 'none' }} />}
+          {!isMini && <ChevronDown size={14} className="text-[#4a7fa8] transition-transform" style={{ transform: open ? 'rotate(180deg)' : 'none' }} />}
         </button>
         {open && (
           <div className="relative my-0.5 space-y-0.5">
@@ -562,14 +562,14 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       </div>
     )
   }
-  const iconBtn = 'flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors'
+  const iconBtn = 'flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#4a7fa8] hover:border-[rgba(15,34,64,0.30)] hover:text-[#0f2240] transition-colors'
   const divider = <div className="my-3 mx-5 border-t border-[rgba(15,34,64,0.10)]" />
   // Менюто на профила — едно и също отляво (отваря се нагоре) и в горната лента (отваря се надолу)
   const closeMenus = () => { setUserMenuOpen(false); setTopUserOpen(false); setMobileOpen(false) }
   const userMenuBody = (<>
     <div className="px-3 py-2 border-b border-slate-100 mb-1">
       <div className="text-xs font-semibold truncate" style={{ color: TEXT_PRIMARY }}>{userName}</div>
-      <div className="text-[11px] truncate" style={{ color: TEXT_MUTED }}>
+      <div className="text-[12px] truncate" style={{ color: TEXT_MUTED }}>
         {userPosition || ROLE_LABELS[userRole]}
         {isCoordinator && <span style={{ color: '#2563a8' }}> · Координатор</span>}
       </div>
@@ -594,7 +594,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     </button>
   </>)
   const sidebarContent = (
-    <aside className={cn('eis-sidebar h-full flex flex-col transition-[width] duration-200', isMini ? 'w-16' : 'w-56')} style={{ backgroundColor: SIDEBAR_BG }}>
+    <aside className={cn('eis-sidebar h-full flex flex-col transition-[width] duration-200', isMini ? 'w-16' : 'w-64')} style={{ backgroundColor: SIDEBAR_BG }}>
       <div className={cn('flex items-center gap-2.5 py-4', isMini ? 'px-3 flex-col' : 'px-4')} style={{ borderBottom: '1px solid var(--sb-line)' }}>
         <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="flex-shrink-0">
           <img src="/csop-varna-logo.jpg" alt="ЦСОП Варна" className="w-8 h-8 rounded-lg object-cover" />
@@ -602,7 +602,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         {!isMini && (
           <div className="min-w-0 flex-1">
             <div className="text-[13.5px] font-medium leading-tight" style={{ color: TEXT_PRIMARY }}>ЦСОП Варна</div>
-            <div className="text-[11px] leading-tight" style={{ color: 'var(--sb-muted2)' }}>{isSecretary ? 'Деловодство' : 'ЕПЛР'}</div>
+            <div className="text-[12px] leading-tight" style={{ color: "var(--sb-muted)" }}>{isSecretary ? 'Деловодство' : 'ЕПЛР'}</div>
           </div>
         )}
         {/* Свий / разгъни — кръгъл бутон до логото (само на компютър) */}
@@ -627,7 +627,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         {/* Любими — добавят се със звездичката в търсенето */}
         {favorites.length > 0 && (<>
           <div className="space-y-0.5">
-            {!isMini && <div className="sb-font uppercase px-5 pb-1 text-[10.5px] tracking-[0.08em] text-[#6b8db0] flex items-center gap-1.5"><Star size={11} className="text-amber-500" fill="currentColor" /> Любими</div>}
+            {!isMini && <div className="sb-font uppercase px-5 pb-1 text-[11px] font-semibold tracking-[0.06em] text-[#4a7fa8] flex items-center gap-1.5"><Star size={11} className="text-amber-500" fill="currentColor" /> Любими</div>}
             {favorites.map(f => {
               const active = pathname === f.href
               return (
@@ -693,7 +693,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           {!isMini && <ChevronDown size={13} style={{ color: TEXT_MUTED, transform: userMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />}
         </button>
         <button type="button" onClick={handleLogout} title="Изход" aria-label="Изход"
-          className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#6b8db0] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 transition-colors">
+          className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl border border-transparent text-[#4a7fa8] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 transition-colors">
           <LogOut size={16} />
         </button>
         </div>
@@ -702,7 +702,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   )
   return (
     <>
-      <div className={cn('eis-side-desk hidden md:flex h-screen sticky top-0 overflow-y-auto flex-shrink-0 transition-[width] duration-200', isMini ? 'w-16' : 'w-56')}>
+      <div className={cn('eis-side-desk hidden md:flex h-screen sticky top-0 overflow-y-auto flex-shrink-0 transition-[width] duration-200', isMini ? 'w-16' : 'w-64')}>
         {sidebarContent}
       </div>
       {/* Менюто горе (по избор) — показва се вместо колоната отляво, когато <html data-nav="top"> (globals.css) */}
@@ -769,7 +769,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         <div className="md:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMobileOpen(false)} />
       )}
       <div className={cn(
-        'md:hidden fixed top-14 left-0 bottom-0 z-40 w-56 transition-transform duration-300',
+        'md:hidden fixed top-14 left-0 bottom-0 z-40 w-64 transition-transform duration-300',
         mobileOpen ? 'translate-x-0' : '-translate-x-full'
       )}>
         {sidebarContent}
