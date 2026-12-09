@@ -7,6 +7,7 @@ import { X, Loader2, Save, Lock, CalendarRange, Plus } from 'lucide-react'
 import { FormSection, FileDrop, useFormKeys, KeysHint } from '@/components/registry/FormParts'
 import { notify } from '@/components/ui/Toast'
 import { getLeaveLinks, saveLeaveEdits, type LeaveLink } from './actions'
+import { inst } from '@/lib/institution'
 
 const EXTERNAL_SUGGESTIONS = [
   'МОН — Министерство на образованието и науката',
@@ -15,11 +16,12 @@ const EXTERNAL_SUGGESTIONS = [
   'НОИ — Варна', 'Дирекция "Социално подпомагане"',
 ]
 
-const INTERNAL_PERSONS = [
-  'Светлана Иванова — Директор',
+// имената — от „Служители“ (lib/institution), не вписани в кода
+const internalPersons = () => [
+  `${inst().director} — Директор`,
   'Йордан Йорданов — ЗДАСД',
-  'Силвия Кьошкерян — ЗДУД',
-  'Радка Георгиева — Счетоводство',
+  `${inst().zdud} — ЗДУД`,
+  `${inst().accountant} — Счетоводство`,
 ]
 
 interface NomItem { item_code: string; name: string; section_code: string }
@@ -181,7 +183,7 @@ export default function EditCorrespondenceModal({ item, onClose, staff = [] }: P
                   <label className={LBL}>От кого</label>
                   <input type="text" list="internal-list" value={fromWhom} onChange={e => setFromWhom(e.target.value)}
                     placeholder="длъжностно лице" className="input w-full" />
-                  <datalist id="internal-list">{INTERNAL_PERSONS.map(s => <option key={s} value={s} />)}</datalist>
+                  <datalist id="internal-list">{internalPersons().map(s => <option key={s} value={s} />)}</datalist>
                 </div>
               )}
 

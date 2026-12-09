@@ -5,6 +5,8 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react'
 import { CheckCircle2, AlertCircle, X, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { createClient } from '@/lib/supabase/client'
+import { loadInstitution } from '@/lib/institution'
 
 type ToastType = 'success' | 'error'
 
@@ -53,6 +55,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id))
     }, ms)
+  }, [])
+
+  // Имената за документите (директор, ЗДУД, счетоводител) — веднъж при отваряне на системата;
+  // генераторите на Word ги четат с inst(). (Тук, защото доставчикът обгръща всяка страница.)
+  useEffect(() => {
+    const sb = createClient()
+    loadInstitution(sb)
+    const { data } = sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') loadInstitution(sb) })
+    return () => data.subscription.unsubscribe()
   }, [])
 
   useEffect(() => {

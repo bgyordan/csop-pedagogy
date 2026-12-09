@@ -12,6 +12,7 @@ import { ktLabel, type KtPart } from '@/lib/kt'
 import { FileDrop, useFormKeys, KeysHint } from '@/components/registry/FormParts'
 import { X, Loader2, User, GraduationCap, ChevronDown, ArrowDownLeft, ArrowUpRight, Zap, ClipboardList, FileText } from 'lucide-react'
 import { notify, confirmDialog } from '@/components/ui/Toast'
+import { inst } from '@/lib/institution'
 // Деловодна година: 15.09 – 14.09 следващата
 function deloYearBounds(ref: Date): { start: string; end: string } {
   const y = ref.getFullYear()
@@ -428,7 +429,7 @@ export default function NewCorrespondenceForm({
               orderNumber, absentName: fromWhom || '', absentPosition: '',
                             ktArticle, ktParts: partsUsed, dateFrom: leaveFirst || docDate, dateTo: leaveLast || docDate, workDays: 0,
               periods: separateDays && leavePeriods.length > 1 ? leavePeriods : undefined,
-              leaveRef: `Заявление вх. № ${docNumber}`, zdudName: 'Силвия Кьошкерян',
+              leaveRef: `Заявление вх. № ${docNumber}`, zdudName: inst().zdud,
             })
           } catch (_) {}
         }

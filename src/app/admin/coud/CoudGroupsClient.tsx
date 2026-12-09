@@ -7,6 +7,7 @@ import { Plus, Coffee, User, Users, Loader2, Pencil, Trash2, FileText, X } from 
 import { generateCoudOrder } from '@/lib/docx-generator'
 import CoudGroupModal from './CoudGroupModal'
 import { notify, confirmDialog } from '@/components/ui/Toast'
+import { inst } from '@/lib/institution'
 
 interface Teacher { id: string; first_name: string; last_name: string }
 interface Student { id: string; name: string }
@@ -41,7 +42,7 @@ export default function CoudGroupsClient({ groups, teachers, academicYearId, yea
   const [showOrder, setShowOrder] = useState(false)
   const [orderNumber, setOrderNumber] = useState('')
   const [orderDate, setOrderDate] = useState(new Date().toISOString().split('T')[0])
-  const [orderDirector, setOrderDirector] = useState('Светлана Иванова')
+  const [orderDirector, setOrderDirector] = useState(() => inst().director)
   const [genBusy, setGenBusy] = useState(false)
 
   async function generateOrder() {

@@ -38,6 +38,7 @@ import { saveAs } from 'file-saver'
 import { DocumentType, StaffProfile, Student } from '@/types'
 import { formatDate, getFullName } from './utils'
 import { PERIOD_TIMES, PERIOD_BY_N, PERIOD_LABEL } from './periods'
+import { inst } from '@/lib/institution'
 
 
 // Лого на ЦСОП Варна
@@ -594,7 +595,7 @@ export async function generateCommitteeProtocol(
                     }),
                     new Paragraph({
                       spacing: { after: 0 },
-                      children: [new TextRun({ text: 'бул. „Петко Стайнов" №7  |  info-400052@edu.mon.bg  |  тел. 0888 490 771', size: 20, italics: true, color: '262626' })],
+                      children: [new TextRun({ text: 'ул. „Петко Стайнов" №7  |  info-400052@edu.mon.bg  |  тел. 0888 490 771', size: 20, italics: true, color: '262626' })],
                     }),
                   ],
                 }),
@@ -1145,7 +1146,7 @@ export async function generateRuoClassesLetter(
   const addressee = opts?.addressee || 'ДО Г-ЖА РАДЕВА'
   const position = opts?.position || 'НАЧАЛНИК НА'
   const institution = opts?.institution || 'РУО ВАРНА'
-  const directorName = opts?.directorName || 'Светлана Иванова'
+  const directorName = opts?.directorName || inst().director
   const subjectText = (opts?.subject || `Организиране на групи на деца и ученици със специални образователни потребности от училищата от гр. Варна в ЦСОП–Варна за учебната ${yearName} г.`).replace(/\{year\}/g, yearName)
   const introText = (opts?.intro || `Съгласно и при спазването на условията на чл. 195, ал. 2, ал. 3, ал. 5 от ЗПУО децата и учениците в ЦСОП-Варна за учебната ${yearName} са както следва:`).replace(/\{N\}/g, String(classes.length)).replace(/\{year\}/g, yearName)
 
@@ -1279,7 +1280,7 @@ export async function generateOutreachGroupsLetter(
   const addressee = opts?.addressee || 'ДО Г-ЖА МАРИЯНА ПАНТЕЛЕЕВА'
   const position = opts?.position || 'ДИРЕКТОР НА'
   const institution = opts?.institution || 'РЦПППО ГРАД ВАРНА'
-  const directorName = opts?.directorName || 'Светлана Иванова'
+  const directorName = opts?.directorName || inst().director
   const BASIS = 'Във връзка с чл. 53, Приложение №7, раздел IV, т. 3 от Наредбата за финансиране на институциите в системата на предучилищното и училищно образование от 05.09.2017 г., предлагам да се сформира следната паралелка:'
 
   const numOf = (name: string) => { const m = name.trim().match(/^0*(\d+)$/); return m ? parseInt(m[1]) : null }
@@ -1470,7 +1471,7 @@ export async function generateCoudOrder(
   children.push(
     new Paragraph({ text: '', spacing: { after: 400 } }),
     new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: 'Директор на ЦСОП-Варна', size: 20 })] }),
-    new Paragraph({ children: [new TextRun({ text: directorName || 'Светлана Иванова', bold: true, size: 22 })] }),
+    new Paragraph({ children: [new TextRun({ text: directorName || inst().director, bold: true, size: 22 })] }),
   )
 
   const doc = new Document({ sections: [{ properties: {}, children }] })
@@ -1588,7 +1589,7 @@ export async function generateSchoolScheduleLetter(
   children.push(
     new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows }),
     new Paragraph({ text: '', spacing: { after: 500 } }),
-    new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: directorName || 'Светлана Иванова', bold: true, size: 22 })] }),
+    new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: directorName || inst().director, bold: true, size: 22 })] }),
     new Paragraph({ children: [new TextRun({ text: 'Директор ЦСОП-Варна', size: 20 })] }),
   )
 
@@ -1696,7 +1697,7 @@ export async function generateSchoolLetter(
                 }),
                 new Paragraph({
                   spacing: { after: 0 },
-                  children: [new TextRun({ text: 'бул. „Петко Стайнов" №7  |  info-400052@edu.mon.bg  |  тел. 0888 490 771', size: 20, italics: true, color: '262626' })],
+                  children: [new TextRun({ text: 'ул. „Петко Стайнов" №7  |  info-400052@edu.mon.bg  |  тел. 0888 490 771', size: 20, italics: true, color: '262626' })],
                 }),
               ],
             }),
@@ -1817,7 +1818,7 @@ children.push(
   children.push(
     new Paragraph({ text: '' }),
     new Paragraph({ spacing: { before: 200, after: 40 }, children: [new TextRun({ text: 'С уважение,', size: 24 })] }),
-    new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: 'Светлана Иванова', size: 24 })] }),
+    new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: inst().director, size: 24 })] }),
    new Paragraph({ children: [new TextRun({ text: 'Директор на ЦСОП – Варна', size: 24, italics: true })] }),
   )
 
@@ -2519,7 +2520,7 @@ export async function generateBullyingProtocol(
         new TableCell({ width: { size: 80, type: WidthType.PERCENTAGE }, borders: NONE, verticalAlign: 'center' as any, margins: { top: 0, bottom: 0, left: 80, right: 0 },
           children: [
             new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: 'Център за специална образователна подкрепа – гр. Варна', bold: true, size: 24 })] }),
-            new Paragraph({ children: [new TextRun({ text: 'бул. „Петко Стайнов" №7  |  info-400052@edu.mon.bg  |  тел. 0888 490 771', size: 20, italics: true, color: '262626' })] }),
+            new Paragraph({ children: [new TextRun({ text: 'ул. „Петко Стайнов" №7  |  info-400052@edu.mon.bg  |  тел. 0888 490 771', size: 20, italics: true, color: '262626' })] }),
           ] }),
       ]})],
     }),

@@ -1,6 +1,7 @@
 // „Посещение на час“ — графикът като Word (за папката на директора / заповедта за контролна дейност).
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, PageOrientation, TableLayoutType, VerticalAlign, ShadingType } from 'docx'
 import { saveAs } from 'file-saver'
+import { inst } from '@/lib/institution'
 
 const F = 'Times New Roman'
 const t = (text: string, o: any = {}) => new TextRun({ text, font: F, size: 22, ...o })
@@ -31,7 +32,7 @@ export async function generateVisitSchedule(d: {
       new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [t(`${dm(d.from)} – ${dm(d.to)}${d.focus ? ` · основна тема: ${d.focus}` : ''}`)] }),
       new Table({ width: { size: COLS.reduce((a, x) => a + x, 0), type: WidthType.DXA }, columnWidths: COLS, layout: TableLayoutType.FIXED, rows: [head, ...rows] }),
       new Paragraph({ spacing: { before: 480 }, children: [t('Директор: ....................................')] }),
-      new Paragraph({ children: [t('/ Светлана Иванова /', { size: 20 })] }),
+      new Paragraph({ children: [t(`/ ${inst().director} /`, { size: 20 })] }),
     ],
   }] })
   saveAs(await Packer.toBlob(doc), `Посещения_${d.from}.docx`)

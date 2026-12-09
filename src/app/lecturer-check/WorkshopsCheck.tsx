@@ -10,6 +10,7 @@ import { searchSubstitutionOrders, type RegistryOrder } from '../substitutions/a
 import { workshopHours, hoursText, eurText, sumOf, dmy } from '@/lib/parent-workshops'
 import { setCheck } from './actions'
 import { getWorkshopsMonth, saveWorkshopSetup, type WsSetup, type WsLeaderRow, type WsCheck } from './workshop-actions'
+import { inst } from '@/lib/institution'
 
 type Month = { from: string; to: string; label: string }
 type StateKey = 'current' | 'empty' | 'waiting' | 'received' | 'ok' | 'issue' | 'changed' | 'paid'
@@ -23,8 +24,6 @@ const STATE: Record<StateKey, { label: string; cls: string }> = {
   changed:  { label: 'променено след проверката', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   paid:     { label: 'изплатена',                 cls: 'bg-slate-100 text-slate-500 border-slate-200' },
 }
-const DIRECTOR = 'Светлана Иванова'
-const ACCOUNTANT = 'Радка Георгиева'
 
 const MONTHS = ['януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември']
 /** Календарните месеци в периода (общият период септември – октомври → два месеца): работилниците се отчитат по месеци */
@@ -133,7 +132,7 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
     setBusy('pay')
     try {
       const { generateWorkshopPaymentOrder } = await import('@/lib/docx-workshops')
-      await generateWorkshopPaymentOrder({ monthLabel: month.label, orgOrderRef: data.setup.orderRef, rate, director: DIRECTOR, accountant: ACCOUNTANT,
+      await generateWorkshopPaymentOrder({ monthLabel: month.label, orgOrderRef: data.setup.orderRef, rate, director: inst().director, accountant: inst().accountant,
         rows: okRows.map(r => ({ name: r.name, position: r.position, hours: hoursOf(r) })) })
     } catch { toast('Грешка при генериране', 'error') }
     setBusy('')
