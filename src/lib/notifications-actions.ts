@@ -229,6 +229,41 @@ export async function getNotifications(): Promise<Notice[]> {
         hint: 'Обмен с училища', href: '/exchange',
       }]
     }),
+    // 13. Договори: изтичат или наближава последният ден за предизвестие — за отговорника и деловодството/управата
+    safe(async () => {
+      const { data, error } = await supabase.from('contracts')
+        .select('id, number, counterparty, subject, end_date, parent_id, responsible_id, notice_days, remind_days, auto_renew, terminated_on, term_type')
+        .is('terminated_on', null).not('end_date', 'is', null)
+      if (error || !data?.length) return []          // без SQL файла 2026-12-10_contracts_fields.sql — нищо
+      // действащият край на основния договор — най-късният с анексите му
+      const endOf = new Map<string, string>()
+      data.forEach((c: any) => {
+        const k = c.parent_id || c.id
+        if (!endOf.get(k) || c.end_date > endOf.get(k)!) endOf.set(k, c.end_date)
+      })
+      const days = (to: string) => Math.round((Date.parse(to + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000)
+      const ids = new Set(data.map((c: any) => c.id))
+      return data.filter((c: any) => (!c.parent_id || !ids.has(c.parent_id)) && (canSubs || c.responsible_id === me.id)).flatMap((c: any) => {
+        const end = endOf.get(c.id) || c.end_date
+        if (end < today) return []
+        const remind = c.remind_days ?? 30
+        const left = days(end)
+        const noticeBy = c.notice_days ? (() => { const d = new Date(end + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - c.notice_days); return d.toISOString().slice(0, 10) })() : null
+        const toNotice = noticeBy ? days(noticeBy) : null
+        const who = `${c.number} · ${c.counterparty}`
+        if (toNotice !== null && toNotice >= 0 && toNotice <= remind) return [{
+          key: `contract-notice:${c.id}:${noticeBy}`, tone: (toNotice <= 7 ? 'rose' : 'amber') as Notice['tone'],
+          title: `Договор ${who}: предизвестие до ${dm(noticeBy!)}`,
+          hint: c.auto_renew ? 'иначе се подновява автоматично' : `изтича на ${dm(end)}`, href: '/contracts',
+        }]
+        if (left <= remind) return [{
+          key: `contract-end:${c.id}:${end}`, tone: (left <= 7 ? 'rose' : 'amber') as Notice['tone'],
+          title: `Договор ${who} изтича ${left === 0 ? 'днес' : `след ${left} дни`}`,
+          hint: c.subject, href: '/contracts',
+        }]
+        return []
+      })
+    }),
   ])
 
   const order = { rose: 0, amber: 1, blue: 2 }
