@@ -12,6 +12,8 @@ import { fetchDocCounts } from '@/lib/doc-counts-client'
 
 export type ClassRow = {
   id: string; name: string; outreach: string | null
+  /** служебна паралелка — не ѝ трябват разписание, учебен план, ЕПЛР екип */
+  service?: boolean
   teachers: string[]; teacherId: string | null
   studentIds: string[]; count: number; ifo: number; coud: number; isNew: number; ores: number; absentToday: number
   noEplr: number; hasSchedule: boolean; iup: 'done' | 'due' | 'later' | 'off'
@@ -104,6 +106,7 @@ export default function ClassesTable({ rows, term, iupLabel, initialFilter = 'al
               <div className="min-w-0 text-[13px] text-slate-700 truncate flex items-center gap-2">
                 <span className="truncate">{r.teachers.join(', ') || <span className="text-slate-300">без класен</span>}</span>
                 {r.outreach && <OutreachBadge location={r.outreach} size="xs" />}
+                {r.service && <span className="text-[10px] px-1.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500" title="Може да е празна; не ѝ трябват разписание и учебен план">служебна</span>}
               </div>
               {/* мобилно: иконата е в първия ред; на десктоп — в последната колона */}
               <div className="md:hidden row-start-1 col-start-3 justify-self-end">{schedLink(r)}</div>
