@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Search, Copy, AlertTriangle, CheckCircle2, Clock, FileDown, Inbox, Banknote } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { SkeletonRows } from '@/components/ui/Skeleton'
+import { sofiaTodayIso as todayIso } from '@/lib/declaration-periods'
 import { smartMatch } from '@/lib/search'
 import type { DeclPeriod } from '@/lib/declaration-periods'
 import { getDeclOverview, type DeclOverviewRow, type DeclKindKey, type DeclState } from './actions'
@@ -150,7 +151,7 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
               <div className="min-w-[180px] flex-1">
                 <div className="text-sm text-slate-800">{r.name}</div>
                 <div className="text-[11px] text-slate-400 font-light">{r.position}</div>
-                {r.clashes > 0 && <div className="text-[11px] text-rose-700 inline-flex items-center gap-1"><AlertTriangle size={11} /> застъпване: {r.clashes} ч.</div>}
+                {r.clashes > 0 && <div className={`text-[11px] inline-flex items-center gap-1 ${period.closesOn < todayIso() ? 'text-slate-400' : 'text-rose-700'}`}><AlertTriangle size={11} /> застъпване: {r.clashes} ч.</div>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(Object.keys(KIND) as DeclKindKey[]).filter(k => r.hours[k]).map(k => {
