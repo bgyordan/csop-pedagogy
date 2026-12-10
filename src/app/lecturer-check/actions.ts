@@ -19,8 +19,10 @@ export type CheckRow = {
   overPlanned: number; overDeclared: number; subBudget: number; subNp: number
   /** колко от часовете над норматив са ИФО (декларирани, ако има декларация; иначе по график) */
   overIfo: number
-  /** застъпвания — един учебен час, платен два пъти */
+  /** застъпвания — по ден („01.10: ИФО 1–3 (…) ↔ заместване ЦОУД №1: ЦОУД 1–3 (…)“) */
   clashes: string[]
+  /** колко часа са платени два пъти */
+  clashHours: number
 }
 
 const MANAGERS = ['admin', 'zdud', 'director', 'secretary']
@@ -47,12 +49,12 @@ export async function getCheckMonth(month: { from: string; to: string }, over: {
   if (overRes.error) return { error: overRes.error }
 
   const rows: Record<string, CheckRow> = {}
-  const row = (r: any) => (rows[r.staffId] = rows[r.staffId] || { staffId: r.staffId, name: r.name, position: r.position, overPlanned: 0, overDeclared: 0, subBudget: 0, subNp: 0, overIfo: 0, clashes: [] })
-  ;(subRes.data || []).forEach((r: any) => { if (r.np + r.budget > 0) { const x = row(r); x.subBudget = r.budget; x.subNp = r.np; x.clashes = r.clashes || [] } })
+  const row = (r: any) => (rows[r.staffId] = rows[r.staffId] || { staffId: r.staffId, name: r.name, position: r.position, overPlanned: 0, overDeclared: 0, subBudget: 0, subNp: 0, overIfo: 0, clashes: [], clashHours: 0 })
+  ;(subRes.data || []).forEach((r: any) => { if (r.np + r.budget > 0) { const x = row(r); x.subBudget = r.budget; x.subNp = r.np; x.clashes = r.clashes || []; x.clashHours = r.clashHours || 0 } })
   if (over) (overRes.data || []).forEach((r: any) => {
     if (r.planned + r.declared > 0) {
       const x = row(r); x.overPlanned = r.planned; x.overDeclared = r.declared; x.overIfo = r.declared ? r.ifoDeclared : r.ifoPlanned
-      x.clashes = Array.from(new Set([...x.clashes, ...(r.clashes || [])]))
+      if (!x.clashes.length) { x.clashes = r.clashes || []; x.clashHours = r.clashHours || 0 }   // същите (един и същ преглед)
     }
   })
 
@@ -222,7 +224,7 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
     const ov = (r.overDeclared || r.overPlanned) - (r.overIfo || 0)
     if (ov > 0) x.hours.over = ov
     if (r.overIfo > 0) x.hours.ifo = r.overIfo
-    x.clashes = r.clashes?.length || 0
+    x.clashes = r.clashHours || 0
   })
 
   // работилници за родители — записаните в периода (астрономически часове)

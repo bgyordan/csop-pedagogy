@@ -306,7 +306,7 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                       <div className="text-[11px] text-slate-400 font-light truncate">{r.position}</div>
                       {r.clashes.length > 0 && (
                         <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-rose-700" title={r.clashes.join('\n')}>
-                          <AlertTriangle size={12} /> застъпване: {r.clashes.length} {r.clashes.length === 1 ? 'час' : 'часа'} платени два пъти — отвори клетката
+                          <AlertTriangle size={12} /> застъпване: {r.clashHours} {r.clashHours === 1 ? 'час' : 'часа'} платени два пъти — отвори клетката
                         </div>
                       )}
                     </div>
@@ -362,7 +362,7 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                           <div className="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-800 space-y-0.5">
                             <div className="font-medium flex items-center gap-1.5"><AlertTriangle size={13} /> Застъпване — в един и същи час два платени часа (физически не може):</div>
                             {r.clashes.map((x, k) => <div key={k}>· {x}</div>)}
-                            <div className="text-rose-700/80 font-light">Провери кой реално е взел часа — заместването в „Отсъствия и замествания“ или часа над норматив („Редакция“ на колегата).</div>
+                            <div className="text-rose-700/80 font-light">Едното не е взето. Ако собственият час (над норматив / ИФО) не е взет в този ден — колегата го маха при генерирането („Редакция“) и предупреждението изчезва. Ако е взет — заместването трябва да е на друг („Отсъствия и замествания“).</div>
                           </div>
                         )}
                         {d && d !== 'loading' && d.lines.some(l => l.orig !== undefined) && (
