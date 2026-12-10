@@ -113,14 +113,9 @@ export default function WhatsNewModal() {
       <div key={current.id} className="eis-pop w-full max-w-lg">
       <div className="relative -rotate-[0.8deg]" style={{ filter: 'drop-shadow(0 22px 34px rgba(60,40,10,0.22))' }}>
         {/* тиксо */}
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 w-32 h-7 rotate-[-2deg] rounded-sm z-10"
-          style={{ background: 'rgba(255,255,255,0.6)', boxShadow: '0 1px 2px rgba(0,0,0,0.08)' }} />
-        <div className="rounded-[3px] pt-9 pb-6 pr-7 pl-16"
-          style={{
-            background: '#fffdf3',
-            backgroundImage: 'linear-gradient(90deg, transparent 46px, rgba(239,68,68,0.35) 46px, rgba(239,68,68,0.35) 47.5px, transparent 47.5px), repeating-linear-gradient(transparent, transparent 27px, rgba(59,130,246,0.16) 27px, rgba(59,130,246,0.16) 28px)',
-            backgroundPosition: '0 0, 0 22px',
-          }}>
+        <span className="note-tape absolute -top-3 left-1/2 -translate-x-1/2 w-32 h-7 rotate-[-2deg] rounded-sm z-10" />
+        {/* лист от тетрадка с червено поле; в тъмна тема — тъмен лист (globals.css .note-paper-margin) */}
+        <div className="note-paper-margin rounded-[3px] pt-9 pb-6 pr-7 pl-16">
           <div className="flex items-center gap-2 text-[12px] text-slate-400">
             <span>{new Date(current.created_at).toLocaleDateString('bg-BG', { day: 'numeric', month: 'long' })}</span>
             {current.author && <span>· {current.author.first_name} {current.author.last_name}</span>}
