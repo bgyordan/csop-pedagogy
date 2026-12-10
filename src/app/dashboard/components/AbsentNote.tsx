@@ -101,15 +101,9 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
             className="relative w-full max-w-lg -rotate-[1.2deg] animate-in zoom-in-95 duration-300"
             style={{ filter: 'drop-shadow(0 18px 30px rgba(60,40,10,0.22))' }}>
             {/* тиксо */}
-            <span className="absolute -top-3 left-1/2 -translate-x-1/2 w-28 h-7 rotate-[2deg] rounded-sm z-10"
-              style={{ background: 'rgba(255,255,255,0.55)', boxShadow: '0 1px 2px rgba(0,0,0,0.08)', backdropFilter: 'blur(1px)' }} />
-            <div className="rounded-[3px] px-6 pt-8 pb-5 max-h-[85vh] overflow-y-auto"
-              style={{
-                background: '#fffdf3',
-                // редове от тетрадка + червена линия на полето
-                backgroundImage: 'repeating-linear-gradient(transparent, transparent 33px, rgba(15,34,64,0.08) 33px, rgba(15,34,64,0.08) 34px)',
-                backgroundPosition: '0 18px',
-              }}>
+            <span className="note-tape absolute -top-3 left-1/2 -translate-x-1/2 w-28 h-7 rotate-[2deg] rounded-sm z-10" />
+            {/* листът — редове от тетрадка; в тъмна тема — тъмен лист (globals.css .note-paper) */}
+            <div className="note-paper rounded-[3px] px-6 pt-8 pb-5 max-h-[85vh] overflow-y-auto">
               <button type="button" onClick={ack} className="absolute top-3 right-3 p-1 rounded-lg text-slate-400 hover:text-slate-700"><X size={16} /></button>
               <div className="pl-2" style={{ fontFamily: HAND }}>
                 <h2 className="text-[34px] leading-[34px] text-[#0f2240] font-bold">Днес отсъстват</h2>

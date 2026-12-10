@@ -422,3 +422,37 @@ html[data-theme="dark"] .skel::after { background: linear-gradient(90deg, transp
 /* влачената карта: повдигната, леко прозрачна */
 .dash-dragging > .dash-body { box-shadow: 0 18px 40px rgb(15 34 64 / .22); border-radius: 1rem; opacity: .96; }
 .dash-dragging { cursor: grabbing; user-select: none; }
+
+/* ── Листчета („Днес отсъстват“, „Какво ново“): лист от тетрадка. В тъмна тема — тъмен лист, иначе
+   светлите надписи на тъмната тема се губеха върху кремавата хартия. ── */
+.note-paper {
+  background-color: #fffdf3;
+  background-image: repeating-linear-gradient(transparent, transparent 33px, rgba(15, 34, 64, 0.08) 33px, rgba(15, 34, 64, 0.08) 34px);
+  background-position: 0 18px;
+}
+.note-paper-margin {
+  background-color: #fffdf3;
+  background-image: linear-gradient(90deg, transparent 46px, rgba(239, 68, 68, 0.35) 46px, rgba(239, 68, 68, 0.35) 47.5px, transparent 47.5px),
+    repeating-linear-gradient(transparent, transparent 27px, rgba(59, 130, 246, 0.16) 27px, rgba(59, 130, 246, 0.16) 28px);
+  background-position: 0 0, 0 22px;
+}
+.note-tape { background: rgba(255, 255, 255, 0.55); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); backdrop-filter: blur(1px); }
+@media screen {
+  html[data-theme="dark"] .note-paper {
+    background-color: #1b2536;
+    background-image: repeating-linear-gradient(transparent, transparent 33px, rgba(150, 180, 225, 0.10) 33px, rgba(150, 180, 225, 0.10) 34px);
+  }
+  html[data-theme="dark"] .note-paper-margin {
+    background-color: #1b2536;
+    background-image: linear-gradient(90deg, transparent 46px, rgba(248, 113, 113, 0.35) 46px, rgba(248, 113, 113, 0.35) 47.5px, transparent 47.5px),
+      repeating-linear-gradient(transparent, transparent 27px, rgba(150, 180, 225, 0.12) 27px, rgba(150, 180, 225, 0.12) 28px);
+  }
+  html[data-theme="dark"] .note-tape { background: rgba(150, 180, 225, 0.18); }
+}
+@media screen {
+  /* тъмносин текст, зададен в style="" (ACCENT в „Сайт“, „Мои файлове“, „Образци“…) — класовете не могат да го
+     надвият, затова тук с !important; само без собствен фон в style (бутоните с тъмносин фон остават както са) */
+  html[data-theme="dark"] :is([style*="color:#0f2240"], [style*="color: #0f2240"], [style*="color: rgb(15, 34, 64)"]):not([style*="background"]) {
+    color: rgb(219 230 245) !important;
+  }
+}
