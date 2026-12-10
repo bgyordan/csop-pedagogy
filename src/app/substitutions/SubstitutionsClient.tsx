@@ -342,9 +342,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // вместо да се попълва втори запис, който „Запази“ така или иначе ще спре
   const [existingNew, setExistingNew] = useState<{ id: string; from: string; to: string }[]>([])
   useEffect(() => {
-    if (!showNew || !absentId || !from || !to || from > to) { setExistingNew([]); return }
+    // проверява се още с „от“ (без „до“ — само този ден), за да не изглежда, че ще се позволи
+    const toChk = to || from
+    if (!showNew || !absentId || !from || toChk < from) { setExistingNew([]); return }
     let cancelled = false
-    supabase.from('substitutions').select('id, date_from, date_to').eq('absent_staff_id', absentId).lte('date_from', to).gte('date_to', from).order('date_from')
+    supabase.from('substitutions').select('id, date_from, date_to').eq('absent_staff_id', absentId).lte('date_from', toChk).gte('date_to', from).order('date_from')
       .then(({ data }: any) => { if (!cancelled) setExistingNew((data || []).map((x: any) => ({ id: x.id, from: x.date_from, to: x.date_to }))) })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -849,6 +851,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     }
     const dup = await overlapMsg(eAbsent, eFrom, eTo, editId)
     if (dup) { toast(dup, 'error'); return }
+    // „по образец“: смяната на назначения е сериозна — изрично потвърждение
+    if (editRow?.contract && editRow.substituteId && eSub && eSub !== editRow.substituteId
+      && !await confirmDialog(`Смени ${editRow.substituteName} с ${nameById(eSub)} като назначен на мястото на ${editRow.absentName}?\nАко ${editRow.substituteName} само отсъства за няколко дни — въведете отсъствие на нея/него в общия списък, без да сменяте този запис.`)) return
     const useMulti = multiOpen && !eSkip && !eContract
     const gapRuns = useMulti ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
     if (gapRuns === false) return
@@ -1079,7 +1084,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       )}
 
       {showNew && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowNew(false)}>
+        <div className="bg-white rounded-2xl max-w-5xl w-full shadow-2xl border border-slate-100 p-5 md:p-6 space-y-3 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
           <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <h3 className="text-sm font-semibold text-slate-800">Ново отсъствие (болничен / отпуск / друго)</h3>
             <button onClick={() => setShowNew(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600"><X size={16} /></button>
@@ -1132,6 +1138,27 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 const r = rows.find(y => y.id === x.id)
                 const who = r ? (r.assigns.length ? uniqueSubs(r.assigns).map(a => a.name).join(', ') : r.substituteName) : null
                 const ord = r ? orderRef(r) : null
+                // „по образец“: титулярят отсъства, на неговото място е назначен — ако назначеният отсъства,
+                // отсъствието се въвежда на НЕГО (ЕИС смята часовете му като тези на титуляря)
+                if (r?.contract) return (
+                  <div key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-amber-900">
+                    <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                    <span>
+                      {r.absentName} е по образец {x.from === x.to ? fmt(x.from) : `${fmt(x.from)} – ${fmt(x.to)}`}
+                      {r.substituteName ? <> — на нейно/негово място е <b className="font-medium">{r.substituteName}</b>.</> : ' — назначеният още не е избран.'}
+                    </span>
+                    {r.substituteId && (
+                      <button type="button" onClick={() => {
+                        const lo = from > x.from ? from : x.from
+                        const hi = to && to < x.to ? to : (to || lo)
+                        setAbsentId(r.substituteId!); setFrom(lo); setTo(hi > x.to ? x.to : hi)
+                      }}
+                        className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-100">
+                        <ArrowRight size={12} /> Отсъствие на {r.substituteName}
+                      </button>
+                    )}
+                  </div>
+                )
                 return (
                   <div key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-amber-900">
                     <AlertTriangle size={14} className="text-amber-500 shrink-0" />
@@ -1228,6 +1255,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Запази
             </button>
           </div>
+        </div>
         </div>
       )}
 
