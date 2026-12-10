@@ -16,7 +16,6 @@ const ACTIONS: { label: string; href: string; needs: string; words: string }[] =
   { label: 'Нов входящ документ', href: '/correspondence?direction=incoming&new=1', needs: '/correspondence', words: 'нов входящ вх регистрирай молба заявление' },
   { label: 'Нов изходящ документ', href: '/correspondence?direction=outgoing&new=1', needs: '/correspondence', words: 'нов изходящ изх писмо' },
   { label: 'Нова заповед', href: '/orders?new=1', needs: '/orders', words: 'нова заповед рд' },
-  { label: 'Заявление за отпуск (НП)', href: '/leave-np', needs: '/leave-np', words: 'заявление отпуск нп' },
   { label: 'Сигнал за сградата', href: '/facilities', needs: '/facilities', words: 'сигнал повреда сграда помещение' },
 ]
 
