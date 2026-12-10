@@ -145,7 +145,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // „само отсъствия“ (без заместване — специалисти, помощници, неучебни дни) се виждат по подразбиране; филтърът ги скрива
   const [showAbsentOnly, setShowAbsentOnly] = useState(true)
   // „за довършване“: бърз филтър на записите без заместник / без заповед
-  // Стъпки (вместо табове): Всички · Без заместник · Без заповед · Готови · Само отсъствия
+  // Стъпки (вместо табове): Всички · Без заместник · Без заповед · Готови · Не се заместват
   type Step = 'all' | 'nosub' | 'noorder' | 'done' | 'absent'
   const [step, setStep] = useState<Step>(initialTodo ?? 'all')
   const todo = step !== 'all' ? step : null
@@ -293,6 +293,12 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // при издадена заповед редакцията не се опростява — заповедта си остава
   const editIssued = !!editId && !!(rows.find(x => x.id === editId)?.hasOrder || rows.find(x => x.id === editId)?.manualNumber)
   const eHoliday = !!editId && holidayOnly && !editIssued
+  // редакция на колега, чиято длъжност не се замества (логопед, психолог, помощник) и няма заместник →
+  // само отсъствие: без заместник, лекторски и заповед (както при „Ново отсъствие“)
+  const editRow = editId ? rows.find(x => x.id === editId) : null
+  const eNoSub = !!editId && !!eAbsent && !editIssued && !eHoliday && !absentStaff().some(s => s.id === eAbsent)
+    && !editRow?.substituteId && !editRow?.assigns?.length
+  const eSkip = eHoliday || eNoSub
   // новото отсъствие: заместване само ако длъжността се замества и периодът не е изцяло неучебен
   const newSubstitutable = newSubstitutableRole && !(!editId && holidayOnly)
   const holidayNote = (f: string, t: string) => <div className="px-3 py-2 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl bg-slate-50/60">{f && t ? `${fmt(f)}${f !== t ? ` – ${fmt(t)}` : ''}` : 'Периодът'} — неучебни дни. Само отсъствие, без заместник и заповед.</div>
@@ -800,20 +806,20 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     }
     const dup = await overlapMsg(eAbsent, eFrom, eTo, editId)
     if (dup) { toast(dup, 'error'); return }
-    const useMulti = multiOpen && !eHoliday
+    const useMulti = multiOpen && !eSkip
     const gapRuns = useMulti ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
     if (gapRuns === false) return
     setESaving(true)
-    const primary = eHoliday ? '' : useMulti ? firstOwner(dayMap, schoolDays) : eSub
+    const primary = eSkip ? '' : useMulti ? firstOwner(dayMap, schoolDays) : eSub
     const { data, error } = await supabase.from('substitutions').update({
       absent_staff_id: eAbsent, substitute_staff_id: primary || null,
-      date_from: eFrom, date_to: eTo, reason: reasonFromKt(eKtArticle), bsch_eligible: eHoliday ? false : eBsch, kt_article: eKtArticle,
+      date_from: eFrom, date_to: eTo, reason: reasonFromKt(eKtArticle), bsch_eligible: eSkip ? false : eBsch, kt_article: eKtArticle,
       // неучебни дни → само отсъствие: без заместник и без заповед
-      ...(eHoliday ? { substitution_order_id: null } : eLinkedTouched ? { substitution_order_id: eNoOrder ? null : (eLinked?.id || null) } : {}),
-      manual_order_number: eHoliday ? null : eLinked && !eNoOrder ? null : (eManualNumber.trim() || null),
-      manual_order_date: eHoliday ? null : eLinked && !eNoOrder ? null : (eManualDate || null),
-      no_order_needed: eHoliday ? true : eNoOrder,
-      over_norm: eBsch ? true : eOverNorm,
+      ...(eSkip ? { substitution_order_id: null } : eLinkedTouched ? { substitution_order_id: eNoOrder ? null : (eLinked?.id || null) } : {}),
+      manual_order_number: eSkip ? null : eLinked && !eNoOrder ? null : (eManualNumber.trim() || null),
+      manual_order_date: eSkip ? null : eLinked && !eNoOrder ? null : (eManualDate || null),
+      no_order_needed: eSkip ? true : eNoOrder,
+      over_norm: eSkip ? false : eBsch ? true : eOverNorm,
     }).eq('id', editId).select(selectCols).single()
     if (error || !data) { toast('Грешка при запис', 'error'); setESaving(false); return }
     const kr: any = await saveKtParts(editId, eKtParts)
@@ -931,7 +937,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </label>
                 {absentOnlyCount > 0 && (
                   <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer" title="Отсъствия без заместване: специалисти, помощници, отпуск в неучебни дни">
-                    <input type="checkbox" checked={!showAbsentOnly} onChange={e => setShowAbsentOnly(!e.target.checked)} /> скрий само отсъствията ({absentOnlyCount})
+                    <input type="checkbox" checked={!showAbsentOnly} onChange={e => setShowAbsentOnly(!e.target.checked)} /> скрий незаместваните ({absentOnlyCount})
                   </label>
                 )}
                 {(npOnly || kind || !showAbsentOnly) && (
@@ -977,7 +983,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           ['nosub', '① Без заместник', 'text-red-600 font-semibold'],
           ['noorder', '② Без заповед', 'text-amber-600 font-semibold'],
           ['done', '✓ Готови', 'text-emerald-600'],
-          ['absent', 'Само отсъствия', 'text-slate-400'],
+          ['absent', 'Не се заместват', 'text-slate-400'],
         ] as const).map(([k, label, tone]) => {
           const n = stepCount[k]
           if (n === 0 && (k === 'nosub' || k === 'noorder' || k === 'absent')) return null
@@ -1272,9 +1278,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                       </button>
                     </>
                   }
-                  return chip('bg-slate-50 text-slate-500 border-slate-200', 'Само отсъствие', 'Длъжността не се замества — колегите го виждат в „Днес отсъстват“')
+                  return chip('bg-slate-50 text-slate-500 border-slate-200', 'Не се замества', 'Длъжността не се замества — колегите го виждат в „Днес отсъстват“')
                 })()}
-                <button onClick={() => startEdit(r)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-all shrink-0" title="Редактирай"><Pencil size={14} /></button>
+                <button onClick={() => startEdit(r)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all shrink-0" title="Редактирай"><Pencil size={14} /></button>
               </div>
             </div>
             {r.conflicts.length > 0 && (
@@ -1425,6 +1431,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Заместник</label>
                 {eHoliday ? holidayNote(eFrom, eTo)
+                  : eNoSub ? <div className="px-3 py-2 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl bg-slate-50/60">Длъжността не се замества — само отсъствие, без заместник, лекторски и заповед.</div>
                   : multiOpen
                   ? <div className="px-3 py-2 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">Задава се по дни долу ↓</div>
                   : <PersonCombo people={pedStaff(eSub)} value={eSub} onChange={setESub} placeholder="Търси по име…" excludeId={eAbsent} />}
@@ -1451,18 +1458,18 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               </div>
               {eExtra.length === 0 && <div className="md:col-span-2"><KtPartsEditor parts={eKtParts} onChange={setEKtParts} from={eFrom} to={eTo} base={eKtArticle} /></div>}
               <fieldset disabled={editIssued} className="contents">
-              {!eHoliday && <div className="md:col-span-2">
+              {!eSkip && <div className="md:col-span-2">
                 <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm cursor-pointer transition-all ${eBsch ? 'bg-[#0f2240] text-white border-[#0f2240]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
                   <input type="checkbox" checked={eBsch} onChange={e => setEBsch(e.target.checked)} className="sr-only" />
                   По НП „Без свободен час"
                 </label>
               </div>}
-              {!eBsch && !eHoliday && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} /></div>}
+              {!eBsch && !eSkip && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} /></div>}
               </fieldset>
             </div>
 
             {/* Заповед: ръчно въведена или без заповед (неучебни дни — няма) */}
-            {!eHoliday && <div className="border-t border-slate-100 pt-3 space-y-2">
+            {!eSkip && <div className="border-t border-slate-100 pt-3 space-y-2">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Заповед за заместване</div>
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={eNoOrder} onChange={e => setENoOrder(e.target.checked)} className="rounded" />
@@ -1492,7 +1499,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             </div>}
 
             {/* Няколко заместника (при издадена заповед — заключено) */}
-            {!eHoliday && <fieldset disabled={editIssued} className="border-t border-slate-100 pt-3 min-w-0">
+            {!eSkip && <fieldset disabled={editIssued} className="border-t border-slate-100 pt-3 min-w-0">
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={multiOpen} disabled={eExtra.length > 0} onChange={e => { setMultiOpen(e.target.checked); if (!e.target.checked) setDayMap({}) }} className="rounded" />
                 Няколко заместника{eExtra.length > 0 && <span className="text-[11px] text-slate-400">(само при един период)</span>}
