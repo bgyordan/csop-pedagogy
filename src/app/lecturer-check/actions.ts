@@ -17,6 +17,10 @@ export type Check = {
 export type CheckRow = {
   staffId: string; name: string; position: string
   overPlanned: number; overDeclared: number; subBudget: number; subNp: number
+  /** колко от часовете над норматив са ИФО (декларирани, ако има декларация; иначе по график) */
+  overIfo: number
+  /** застъпвания — един учебен час, платен два пъти */
+  clashes: string[]
 }
 
 const MANAGERS = ['admin', 'zdud', 'director', 'secretary']
@@ -43,9 +47,14 @@ export async function getCheckMonth(month: { from: string; to: string }, over: {
   if (overRes.error) return { error: overRes.error }
 
   const rows: Record<string, CheckRow> = {}
-  const row = (r: any) => (rows[r.staffId] = rows[r.staffId] || { staffId: r.staffId, name: r.name, position: r.position, overPlanned: 0, overDeclared: 0, subBudget: 0, subNp: 0 })
-  ;(subRes.data || []).forEach((r: any) => { if (r.np + r.budget > 0) { const x = row(r); x.subBudget = r.budget; x.subNp = r.np } })
-  if (over) (overRes.data || []).forEach((r: any) => { if (r.planned + r.declared > 0) { const x = row(r); x.overPlanned = r.planned; x.overDeclared = r.declared } })
+  const row = (r: any) => (rows[r.staffId] = rows[r.staffId] || { staffId: r.staffId, name: r.name, position: r.position, overPlanned: 0, overDeclared: 0, subBudget: 0, subNp: 0, overIfo: 0, clashes: [] })
+  ;(subRes.data || []).forEach((r: any) => { if (r.np + r.budget > 0) { const x = row(r); x.subBudget = r.budget; x.subNp = r.np; x.clashes = r.clashes || [] } })
+  if (over) (overRes.data || []).forEach((r: any) => {
+    if (r.planned + r.declared > 0) {
+      const x = row(r); x.overPlanned = r.planned; x.overDeclared = r.declared; x.overIfo = r.declared ? r.ifoDeclared : r.ifoPlanned
+      x.clashes = Array.from(new Set([...x.clashes, ...(r.clashes || [])]))
+    }
+  })
 
   const periods = [month, ...(over ? [over] : [])]
   const { data: ch, error: chErr } = await supabase.from('lecturer_checks')
@@ -62,7 +71,7 @@ export async function getCheckMonth(month: { from: string; to: string }, over: {
 }
 
 // Редовете на клетката — същите като в хартиената декларация
-export type DetailLine = { date: string; orderRef?: string; cls: string; subject: string; hours: number; absent?: string; mark?: 'declared' | 'missing' | 'absent' }
+export type DetailLine = { date: string; orderRef?: string; cls: string; subject: string; hours: number; absent?: string; mark?: 'declared' | 'missing' | 'absent' | 'removed'; orig?: number }
 export async function getCellDetail(staffId: string, kind: CheckKind, from: string, to: string): Promise<{ lines?: DetailLine[]; hasDecl?: boolean; error?: string }> {
   const { error } = await manager()
   if (error) return { error }
@@ -70,8 +79,15 @@ export async function getCellDetail(staffId: string, kind: CheckKind, from: stri
   if (kind !== 'over') {
     const r: any = await getMonthlyDeclarationFor(staffId, from, to)
     if (r.error) return { error: r.error }
-    const lines = (r.data.rows as any[]).filter(x => x.bsch === (kind === 'sub_np'))
-      .map(x => ({ date: x.date, orderRef: x.orderRef, cls: x.cls, subject: x.subject, hours: x.hours, absent: x.absentName }))
+    const np = kind === 'sub_np'
+    const isoOf = (d: string) => d.split('.').reverse().join('-')
+    // с корекциите на колегата: намалените — „(от N)“, махнатите изцяло — задраскани
+    const lines: DetailLine[] = [
+      ...(r.data.rows as any[]).filter(x => x.bsch === np)
+        .map(x => ({ date: x.date, orderRef: x.orderRef, cls: x.cls, subject: x.subject, hours: x.hours, absent: x.absentName, ...(x.orig ? { orig: x.orig } : {}) })),
+      ...((r.data.removed || []) as any[]).filter(x => x.bsch === np)
+        .map(x => ({ date: x.date, cls: x.cls, subject: '', hours: 0, absent: x.absentName, mark: 'removed' as const, orig: x.orig })),
+    ].sort((a, b) => isoOf(a.date).localeCompare(isoOf(b.date)))
     return { lines }
   }
 
@@ -179,7 +195,7 @@ export async function getOverDeclPreview(staffId: string, from: string, to: stri
 
 // ── ДЕКЛАРАЦИИ ЗА ПЕРИОДА — обратна връзка: кой има лекторски, кой е генерирал (кога, с колко часа),
 // чия хартия е получена, проверена, изплатена. Работилниците се броят по месеците вътре в периода.
-export type DeclKindKey = 'np' | 'budget' | 'over' | 'workshop'
+export type DeclKindKey = 'np' | 'budget' | 'over' | 'ifo' | 'workshop'
 export type DeclState = 'none' | 'received' | 'ok' | 'issue' | 'paid'
 export type DeclGen = { at: string; by: string | null; hours: Record<string, number>; total: number }
 export type DeclOverviewRow = {
@@ -187,6 +203,9 @@ export type DeclOverviewRow = {
   hours: Partial<Record<DeclKindKey, number>>
   state: Partial<Record<DeclKindKey, DeclState>>
   gen: DeclGen | null; genCount: number
+  /** последно генерираните часове по вид (от всички записи в дневника); overAll — подадена над норматив отпреди дневника (с ИФО) */
+  genKinds: Partial<Record<DeclKindKey | 'overAll', number>>
+  clashes: number
 }
 export async function getDeclOverview(from: string, to: string): Promise<{ error?: string; rows?: DeclOverviewRow[]; logReady?: boolean }> {
   const { supabase, error } = await manager()
@@ -195,13 +214,15 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
   const cm: any = await getCheckMonth(period, period)
   if (cm.error) return { error: cm.error }
   const rows: Record<string, DeclOverviewRow> = {}
-  const row = (id: string, name = '—', position = '') => (rows[id] ||= { staffId: id, name, position, hours: {}, state: {}, gen: null, genCount: 0 })
+  const row = (id: string, name = '—', position = '') => (rows[id] ||= { staffId: id, name, position, hours: {}, state: {}, gen: null, genCount: 0, genKinds: {}, clashes: 0 })
   ;(cm.data as CheckRow[]).forEach(r => {
     const x = row(r.staffId, r.name, r.position)
     if (r.subNp > 0) x.hours.np = r.subNp
     if (r.subBudget > 0) x.hours.budget = r.subBudget
-    const ov = r.overDeclared || r.overPlanned
+    const ov = (r.overDeclared || r.overPlanned) - (r.overIfo || 0)
     if (ov > 0) x.hours.over = ov
+    if (r.overIfo > 0) x.hours.ifo = r.overIfo
+    x.clashes = r.clashes?.length || 0
   })
 
   // работилници за родители — записаните в периода (астрономически часове)
@@ -227,6 +248,7 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
     if (c.period_from !== from || c.period_to !== to) return
     const k: DeclKindKey | null = c.kind === 'sub_np' ? 'np' : c.kind === 'sub_budget' ? 'budget' : c.kind === 'over' ? 'over' : null
     if (k) x.state[k] = toState(c)
+    if (k === 'over') x.state.ifo = toState(c)   // ИФО се отмята заедно с над норматив
   })
   // работилници: най-слабото състояние от месеците с работилници (напр. октомври проверен, септември — не)
   Object.keys(wsH).forEach(id => {
@@ -243,6 +265,7 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
   ;(logs || []).forEach((l: any) => {
     const x = rows[l.staff_id]; if (!x) return
     x.genCount++
+    Object.entries((l.hours || {}) as Record<string, number>).forEach(([k, v]) => { if (x.genKinds[k as DeclKindKey] === undefined) x.genKinds[k as DeclKindKey] = Number(v) || 0 })
     if (!x.gen) { x.gen = { at: l.created_at, by: l.generated_by && l.generated_by !== l.staff_id ? l.generated_by : null, hours: l.hours || {}, total: Number(l.total_hours) || 0 }; if (x.gen.by) byIds.add(x.gen.by) }
   })
   const { data: decls } = await supabase.from('lecturer_declarations').select('staff_id, total_hours, created_at')
@@ -250,6 +273,7 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
   ;(decls || []).forEach((d: any) => {
     const x = rows[d.staff_id]; if (!x || x.gen) return
     x.gen = { at: d.created_at, by: null, hours: { over: Number(d.total_hours) || 0 }, total: Number(d.total_hours) || 0 }; x.genCount = 1
+    x.genKinds = { overAll: Number(d.total_hours) || 0 }
   })
 
   const need = Array.from(new Set([...missingNames, ...byIds]))
