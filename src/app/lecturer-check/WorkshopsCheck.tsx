@@ -11,7 +11,6 @@ import { workshopHours, hoursText, eurText, sumOf, dmy } from '@/lib/parent-work
 import { setCheck } from './actions'
 import { logDeclGenerated } from '@/lib/decl-log-actions'
 import { getWorkshopsMonth, saveWorkshopSetup, type WsSetup, type WsLeaderRow, type WsCheck } from './workshop-actions'
-import { inst } from '@/lib/institution'
 
 type Month = { from: string; to: string; label: string }
 type StateKey = 'current' | 'empty' | 'waiting' | 'received' | 'ok' | 'issue' | 'changed' | 'paid'
@@ -126,21 +125,6 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
     setBusy('')
   }
 
-  async function payment() {
-    if (!data) return
-    const okRows = data.rows.filter(r => ['ok', 'paid'].includes(stateOf(r)) && r.items.length)
-    if (!okRows.length) { toast('Няма проверени декларации за заповед', 'error'); return }
-    const notOk = data.rows.filter(r => r.items.length).length - okRows.length
-    if (notOk > 0 && !await confirmDialog(`${notOk} водещи още нямат проверена декларация и няма да влязат в заповедта. Продължаваме ли?`)) return
-    setBusy('pay')
-    try {
-      const { generateWorkshopPaymentOrder } = await import('@/lib/docx-workshops')
-      await generateWorkshopPaymentOrder({ monthLabel: month.label, orgOrderRef: data.setup.orderRef, rate, director: inst().director, accountant: inst().accountant,
-        rows: okRows.map(r => ({ name: r.name, position: r.position, hours: hoursOf(r) })) })
-    } catch { toast('Грешка при генериране', 'error') }
-    setBusy('')
-  }
-
   if (error) return <div className="px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">{error}</div>
   if (!data) return <div className="flex items-center gap-2 text-sm text-slate-400 py-10 justify-center"><Loader2 size={16} className="animate-spin" /> Зареждане…</div>
 
@@ -173,10 +157,6 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
           <button onClick={() => decl(data.rows)} disabled={busy === 'all'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             {busy === 'all' ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} Декларации за печат
-          </button>
-          <button onClick={payment} disabled={busy === 'pay'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-sm text-teal-800 hover:bg-teal-100 disabled:opacity-50">
-            {busy === 'pay' ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Заповед за изплащане
           </button>
         </div>
       </div>
