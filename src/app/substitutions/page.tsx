@@ -28,6 +28,8 @@ export interface SubRow {
   manualDate: string | null
   noOrder: boolean
   overNorm: boolean
+  /** кога е въведено — подредбата по подразбиране е хронологична (последно въведените горе) */
+  createdAt?: string | null
   /** заместване „по споразумение“ (доп. споразумение до завръщане) — без лекторски и заповед */
   contract?: boolean
   /** № / дата на споразумението */
@@ -86,7 +88,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     // на страници (fetchAll): при „всички години“ редовете минават 1000 и иначе се изрязват тихо
     fetchAll(() => inWindow(supabase
       .from('substitutions')
-      .select(`id, date_from, date_to, reason, absent_staff_id, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, over_norm, leave_order_date,
+      .select(`id, created_at, date_from, date_to, reason, absent_staff_id, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, over_norm, leave_order_date,
         absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role),
         sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`))
       .order('date_from', { ascending: false }).order('id')),
@@ -214,6 +216,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     manualDate: r.manual_order_date || null,
     noOrder: r.no_order_needed === true,
     overNorm: r.over_norm !== false,
+    createdAt: r.created_at || null,
     ...(contractMap.has(r.id) ? { contract: true, contractNote: contractMap.get(r.id) || null } : {}),
     assigns: assignsBy[r.id] || [],
     partOrders: partOrdersOf(r),
