@@ -1286,6 +1286,14 @@ export async function getMonExport(first: string, last: string) {
   }
 
 
+  // вече подадените в МОН дни (без SQL файла 2026-12-11_mon_np_limit.sql — няма такива)
+  const submitted = new Set<string>()
+  {
+    const { data: sd, error: sErr } = await supabase.from('mon_np_submitted').select('substitution_id, staff_id, day')
+      .in('substitution_id', subs.map((x: any) => x.id)).gte('day', first).lte('day', last)
+    if (!sErr) (sd || []).forEach((x: any) => submitted.add(`${x.substitution_id}|${x.staff_id}|${x.day}`))
+  }
+
   // за всяко заместване — брой учебни часове в пресечението с периода
   const rows: any[] = []
   for (const sub of subs) {
@@ -1309,22 +1317,36 @@ export async function getMonExport(first: string, last: string) {
     const cov = coverageOf(sub as any, assignMap[sub.id])
     for (const [staffId, ranges] of Object.entries(cov)) {
       // по член от КТ И по заповед (заместник на заместника — дните по отделната заповед са отделен ред)
-      const byKt: Record<string, { kt: string; num: string; date: string; hours: number }> = {}
+      const byKt: Record<string, { kt: string; num: string; date: string; hours: number; days: { iso: string; hours: number }[]; removed: number }> = {}
       wds.forEach(w => {
         if ((npSet === null || npSet.has(w.iso)) && inRanges(w.iso, ranges) && !isAbsentOn(absMap, staffId, w.iso)) {
           const kt = ktOn(parts, sub.kt_article, w.iso) || '155'
           const own = partOrderOn(partOrders, sub.id, staffId, w.iso)
           const num = own?.number || orderNumber, date = own?.date || orderDate
           const k = `${kt}|${num}|${date}`
-          ;(byKt[k] ||= { kt, num, date, hours: 0 }).hours += applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, dayItems(w.iso, w.term, w.dow), ranges)).kept.length
+          const r = applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, dayItems(w.iso, w.term, w.dow), ranges))
+          const b = (byKt[k] ||= { kt, num, date, hours: 0, days: [], removed: 0 })
+          // вече подадени в МОН дни не влизат отново (ЕИС ги помни — mon_np_submitted)
+          if (submitted.has(`${sub.id}|${staffId}|${w.iso}`)) { (b as any).already = ((b as any).already || 0) + r.kept.length; return }
+          b.hours += r.kept.length
+          b.removed += r.removed
+          if (r.kept.length) b.days.push({ iso: w.iso, hours: r.kept.length })
         }
       })
-      for (const { kt, num: oNum, date: oDate, hours } of Object.values(byKt)) {
-      if (hours === 0) continue
+      for (const { kt, num: oNum, date: oDate, hours, days, removed, ...rest } of Object.values(byKt)) {
+      const already = Number((rest as any).already || 0)
+      if (hours === 0 && already === 0) continue
       const person = people[staffId] || { name: '', position: '', role: '' }
       // непедагогически = не е педагогически специалист по ЗПУО (по роля)
       const isNonSpec = !isPedagogical(person.role)
+      const perDay = (h: number) => {
+        const amount = +(h * rate).toFixed(2)
+        return { amount, insurance: Math.min(+(amount * employerPct / 100).toFixed(2), Math.max(0, +(h * npCap - amount).toFixed(2))) }
+      }
       rows.push({
+        key: `${sub.id}|${staffId}|${kt}|${oNum}`, subId: sub.id, staffId,
+        days: days.map(d => ({ ...d, ...perDay(d.hours) })),
+        corrected: removed > 0, already,
         name: person.name,
         // в портала номерът и датата са отделни полета → само номера („014“), без „/23.09.2026г.“
         docType: 'Заповед', docNumber: String(oNum).split('/')[0].trim(), docDate: oDate,
@@ -1337,7 +1359,7 @@ export async function getMonExport(first: string, last: string) {
     }
   }
   if (rows.length === 0) return { error: 'Няма часове за отчет в този период' }
-  return { success: true, data: { rows, yearName: cy?.name || '', first, last } }
+  return { success: true, data: { rows, yearName: cy?.name || '', first, last, npCap, rate, employerPct } }
 }
 
 // ── ЧАСОВЕ ПО ЗАМЕСТВАНЕ по служител за период (за месечния преглед) ──
