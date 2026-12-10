@@ -24,7 +24,10 @@ export async function getSubActions(supabase: any): Promise<SubActions> {
       absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role),
       sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`)
     .gte('date_to', since).order('date_from')
-  const [subsRes, teaching] = await Promise.all([sel(true), teachingStaffIds(supabase)])
+  const [subsRes, teaching, ctRes] = await Promise.all([sel(true), teachingStaffIds(supabase),
+    // „по споразумение“ е покрито, дори заместникът да не е в ЕИС — преди SQL файла 2026-12-10 — празно
+    supabase.from('substitutions').select('id').eq('cover_type', 'contract').gte('date_to', since)])
+  const contract = new Set<string>(((ctRes as any)?.error ? [] : (ctRes as any)?.data || []).map((c: any) => c.id))
   // преди SQL файла за отпуск в няколко периода — без leave_group
   const { data: subs } = subsRes.error ? await sel(false) : subsRes
   const list = (subs || []).filter((s: any) => s.absent)
@@ -36,7 +39,7 @@ export async function getSubActions(supabase: any): Promise<SubActions> {
   const many: Record<string, string[]> = {}
   ;(assigns || []).forEach((a: any) => { (many[a.substitution_id] ||= []).push(short(a.sub)) })
   const subsOf = (s: any) => many[s.id]?.length ? Array.from(new Set(many[s.id])).join(', ') : short(s.sub)
-  const hasSub = (s: any) => !!s.substitute_staff_id || !!many[s.id]?.length
+  const hasSub = (s: any) => !!s.substitute_staff_id || !!many[s.id]?.length || contract.has(s.id)
 
   // отпуск в няколко периода: заповедта е обща с период 1 (същият заместник, без разпределение по дни)
   const groups: Record<string, any[]> = {}
@@ -47,7 +50,7 @@ export async function getSubActions(supabase: any): Promise<SubActions> {
     return first.id !== s.id && !first.substitution_order_id && first.substitute_staff_id === s.substitute_staff_id && !many[first.id]?.length
   }
 
-  const row = (s: any): SubAction => ({ id: s.id, absent: short(s.absent), by: hasSub(s) ? subsOf(s) : '', from: s.date_from, to: s.date_to })
+  const row = (s: any): SubAction => ({ id: s.id, absent: short(s.absent), by: hasSub(s) ? (subsOf(s) || 'по споразумение') : '', from: s.date_from, to: s.date_to })
   let waitingRaw = list
     .filter((s: any) => s.date_to >= today && !hasSub(s)
       && canBeSubstituted({ role: s.absent?.role, teaching: teaching.has(s.absent_staff_id) }))

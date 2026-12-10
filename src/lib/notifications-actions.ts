@@ -133,6 +133,9 @@ export async function getNotifications(): Promise<Notice[]> {
       if (error || !subs?.length) return []
       const { data: asg } = await supabase.from('substitution_assignments').select('substitution_id').in('substitution_id', subs.map((s: any) => s.id))
       const has = new Set((asg || []).map((a: any) => a.substitution_id))
+      // „По споразумение“ — покрито с доп. споразумение, не чака заместник (колоната може още да липсва)
+      const { data: ctr } = await supabase.from('substitutions').select('id').in('id', subs.map((s: any) => s.id)).eq('cover_type', 'contract')
+      for (const c of ctr || []) has.add((c as any).id)
       return subs.filter((s: any) => !has.has(s.id) && s.absent && canSubstitute(s.absent.role)).map((s: any) => ({
         key: `sub-none:${s.id}`, tone: (s.date_from <= today ? 'rose' : 'amber') as Notice['tone'],
         title: `Без заместник: ${s.absent.first_name} ${s.absent.last_name}`,

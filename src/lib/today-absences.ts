@@ -57,9 +57,10 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
     // днес без заместник на заместника (поето по съвместяване) — преди SQL файла 2026-12-04 — празно
     supabase.from('substitution_no_cover').select('substitution_id, staff_id').lte('date_from', today).gte('date_to', today),
     // „по споразумение“ — преди SQL файла 2026-12-10_substitution_cover_contract.sql — празно
-    supabase.from('substitutions').select('id').eq('cover_type', 'contract').lte('date_from', today).gte('date_to', today),
+    supabase.from('substitutions').select('id, note').eq('cover_type', 'contract').lte('date_from', today).gte('date_to', today),
   ])
-  const contractIds = new Set<string>(((ctRes as any)?.error ? [] : (ctRes as any)?.data || []).map((c: any) => c.id))
+  const contractNote = new Map<string, string>(((ctRes as any)?.error ? [] : (ctRes as any)?.data || []).map((c: any) => [c.id, c.note || '']))
+  const contractIds = new Set<string>(Array.from(contractNote.keys()))
   // заместник, който днес отсъства, а децата са поети по съвместяване — не се показва (без подробности кой поема)
   const noCover = new Set<string>(((ncRes as any)?.error ? [] : (ncRes as any)?.data || []).map((n: any) => `${n.substitution_id}|${n.staff_id}`))
   const coveredBy = new Set<string>(Array.from(noCover).map(k => k.split('|')[0]))
@@ -103,7 +104,9 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
           ? ''   // ЗДУД / ЗДАСД — за колегите без кой води часовете
           : extra[s.id]?.length ? extra[s.id].join(', ')
           : extra[s.id] || noCover.has(`${s.id}|${s.substitute_staff_id}`) ? ''   // днес без заместник (съвместяване)
-          : nm(s.substitute_staff_id, s.sub),
+          : nm(s.substitute_staff_id, s.sub)
+            // по споразумение, а заместникът още не е в ЕИС → бележката (име / №), иначе само „по споразумение“
+            || (contractIds.has(s.id) ? (contractNote.get(s.id) || 'назначен по споразумение') : ''),
       np: !!s.bsch_eligible,
       ...(contractIds.has(s.id) ? { contract: true } : {}),
       acting: s.absent?.role === 'director' ? (s.acting ? full(s.acting) : '—') : '',
@@ -119,13 +122,16 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
 
 // „Чакат заместник“ — само учители/възпитатели без заместник (специалистите не се заместват)
 export async function countWaiting(supabase: any): Promise<number> {
-  const [{ data }, teaching] = await Promise.all([
+  const [{ data }, teaching, ctRes] = await Promise.all([
     supabase.from('substitutions')
       .select('id, absent_staff_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(role)')
       .is('substitute_staff_id', null).gte('date_to', sofiaToday()),
     teachingStaffIds(supabase),
+    // „по споразумение“ без избран заместник (новоназначен, още не е в ЕИС) не чака заместник
+    supabase.from('substitutions').select('id').eq('cover_type', 'contract').is('substitute_staff_id', null).gte('date_to', sofiaToday()),
   ])
-  return (data || []).filter((s: any) => canBeSubstituted({ role: s.absent?.role, teaching: teaching.has(s.absent_staff_id) })).length
+  const contract = new Set<string>(((ctRes as any)?.error ? [] : (ctRes as any)?.data || []).map((c: any) => c.id))
+  return (data || []).filter((s: any) => !contract.has(s.id) && canBeSubstituted({ role: s.absent?.role, teaching: teaching.has(s.absent_staff_id) })).length
 }
 
 // В дълъг отпуск, с дата на завръщане до 7 дни напред (или вече минала) → напомняне да се активира.
