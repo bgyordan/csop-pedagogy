@@ -106,7 +106,7 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
           : extra[s.id] || noCover.has(`${s.id}|${s.substitute_staff_id}`) ? ''   // днес без заместник (съвместяване)
           : nm(s.substitute_staff_id, s.sub)
             // по споразумение, а заместникът още не е в ЕИС → бележката (име / №), иначе само „по споразумение“
-            || (contractIds.has(s.id) ? (contractNote.get(s.id) || 'назначен по споразумение') : ''),
+            || (contractIds.has(s.id) ? (contractNote.get(s.id) || 'назначен по образец') : ''),
       np: !!s.bsch_eligible,
       ...(contractIds.has(s.id) ? { contract: true } : {}),
       acting: s.absent?.role === 'director' ? (s.acting ? full(s.acting) : '—') : '',

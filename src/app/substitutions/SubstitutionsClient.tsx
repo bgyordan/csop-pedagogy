@@ -15,6 +15,8 @@ import SubstituteDayCanvas, { PALETTE } from './SubstituteDayCanvas'
 import CoverDuties, { dutyPickOf, type DutyPick } from './CoverDuties'
 import type { CoverDuty } from './actions'
 import type { SubRow } from './page'
+import type { CoverageGap } from '@/lib/coverage-gaps'
+import ObrazecPanel, { UncoveredCard } from './ObrazecPanel'
 import { canSubstitute, canBeSubstituted } from '@/lib/pedagogues'
 import { isOpenEnd } from '@/lib/open-end'
 import { declarationPeriods, deadlineOf, sofiaTodayIso } from '@/lib/declaration-periods'
@@ -35,11 +37,17 @@ const SORT_LABEL: Record<string, string> = {
   order_asc: 'по № заповед, най-старите горе', order_desc: 'по № заповед, най-новите горе',
 }
 
-export default function SubstitutionsClient({ rows: initial, staff, years = [], yearId = 'all', schoolYearStart = null, initialTodo }: {
+export default function SubstitutionsClient({ rows: initial, staff, years = [], yearId = 'all', schoolYearStart = null, initialTodo, allStaff = [], uncovered = [] }: {
   rows: SubRow[]; staff: Staff[]
   years?: { id: string; name: string }[]; yearId?: string; schoolYearStart?: number | null
   initialTodo?: 'nosub' | 'noorder'
+  /** всички служители (и неактивните) — за титуляря при „По образец“ */
+  allStaff?: (Staff & { is_active?: boolean | null })[]
+  /** непокрити часове/деца от дата — само за администратора */
+  uncovered?: CoverageGap[]
 }) {
+  // „По образец“ (назначен на мястото на титуляр до завръщане) — в отделен раздел, не в общия списък
+  const [view, setView] = useState<'list' | 'obrazec'>('list')
   const SCHOOL_MONTHS_FILTER = useMemo(() => schoolMonths(schoolYearStart), [schoolYearStart])
   const supabase = createClient()
   const { toast } = useToast()
@@ -469,6 +477,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     const q = search.trim().toLowerCase()
     const per = periodIdx >= 0 ? SCHOOL_MONTHS_FILTER[periodIdx] : null
     return rows.filter(r => {
+      if (r.contract) return false   // „По образец“ — в своя раздел
       if (step !== 'all' && stepOf(r) !== step) return false
       if (day && !(r.dateFrom <= day && r.dateTo >= day)) return false
       if (npOnly && !r.bsch) return false
@@ -481,7 +490,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   }, [rows, search, npOnly, periodIdx, showAbsentOnly, step, day, kind]) // eslint-disable-line react-hooks/exhaustive-deps
   const absentOnlyCount = useMemo(() => rows.filter(isAbsentOnly).length, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
   const stepCount = useMemo(() => {
-    const vis = rows.filter(r => !r.group || r.group.i === 1)
+    const vis = rows.filter(r => !r.contract && (!r.group || r.group.i === 1))
     const c = { all: 0, nosub: 0, noorder: 0, done: 0, absent: 0 }
     vis.forEach(r => { c[stepOf(r)]++; if (showAbsentOnly || !isAbsentOnly(r)) c.all++ })
     return c
@@ -499,7 +508,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return WD.map((wd, i) => {
       const d = new Date(base); d.setUTCDate(base.getUTCDate() + i)
       const iso = d.toISOString().slice(0, 10)
-      const on = rows.filter(r => r.dateFrom <= iso && r.dateTo >= iso)
+      const on = rows.filter(r => !r.contract && r.dateFrom <= iso && r.dateTo >= iso)
       const open = on.filter(r => needsSub(r) || (r.gaps || []).some(g => g.days?.includes(iso) || (g.from <= iso && g.to >= iso))).length
       return { iso, wd, label: `${iso.slice(8, 10)}.${iso.slice(5, 7)}`, n: new Set(on.map(r => r.absentStaffId)).size, open, isToday: iso === t, isPast: iso < t }
     })
@@ -898,8 +907,23 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     closeEdit()
   }
 
+  const obrazecRows = rows.filter(r => r.contract)
   return (
     <div className="space-y-4">
+      {uncovered.length > 0 && <UncoveredCard items={uncovered} />}
+      {/* Два раздела: общият списък (лекторски, заповеди) и редките замени „По образец“ */}
+      <div className="flex items-center gap-1.5 border-b border-slate-200">
+        {([['list', 'Отсъствия и замествания', null], ['obrazec', 'По образец', obrazecRows.length]] as const).map(([k, label, n]) => (
+          <button key={k} type="button" onClick={() => setView(k)}
+            className={`px-4 py-2 -mb-px text-sm border-b-2 transition-colors ${view === k ? 'border-[#0f2240] text-[#0f2240] font-medium' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+            {label}{n !== null && n > 0 && <span className="ml-1.5 text-[11px] px-1.5 py-px rounded-full bg-violet-100 text-violet-700 tabular-nums">{n}</span>}
+          </button>
+        ))}
+      </div>
+      {view === 'obrazec' && (
+        <ObrazecPanel rows={obrazecRows} allStaff={allStaff} activeStaff={staff} onEdit={startEdit} />
+      )}
+      {view === 'list' && (<>
       {/* Лента с контроли — като в деловодството */}
       <div className="bg-white border border-slate-200 rounded-2xl p-2 shadow-[0_1px_6px_rgba(15,34,64,0.08)]">
         <div className="flex items-center gap-2 flex-wrap">
@@ -1142,10 +1166,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             defaultTo={multiOpen ? '' : subId} />
 
           <div className="border-t border-slate-100 pt-3 space-y-2.5">
-            {!bsch && <OverNormPick value={nOverNorm} onChange={setNOverNorm} contract={nContract} onContract={v => { setNContract(v); if (v) { setBsch(false); resetMulti() } }} />}
+            {!bsch && <OverNormPick value={nOverNorm} onChange={setNOverNorm} />}
             {nContract ? (
               <div className="reveal-panel space-y-2">
-                <p className="text-[12px] text-slate-500">Назначен с допълнително споразумение до завръщане на титуляра: без лекторски часове и без заповед за заместване. Не влиза в декларациите и в „Отчитане“.</p>
+                <p className="text-[12px] text-slate-500">Назначен по образец (до завръщане на титуляра): без лекторски часове и без заповед за заместване. Не влиза в декларациите и в „Отчитане“.</p>
                 <input value={nContractNote} onChange={e => setNContractNote(e.target.value)} placeholder="№ / дата на споразумението; кой е назначен, ако не е в ЕИС"
                   className="w-full sm:w-80 px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
               </div>
@@ -1184,7 +1208,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
 
           </>)}
 
-          {!editId && overlapBox}
+          {!editId && !nContract && overlapBox}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button onClick={() => setShowNew(false)} className="px-4 py-2 rounded-xl text-sm bg-white border border-slate-200 hover:bg-slate-100 text-slate-700">Отказ</button>
             <button onClick={saveNew} disabled={saving || !absentId || !from || !to || existingNew.length > 0}
@@ -1278,7 +1302,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </span>
               ) : !r.substituteName && r.contract ? (
                 <span className="text-[13px] text-violet-700 rounded-lg px-2 py-1 bg-violet-50/70 border border-violet-100 truncate" title="Назначен с допълнително споразумение — името не е избрано от служителите в ЕИС">
-                  назначен по споразумение{r.contractNote ? <span className="text-violet-500"> · {r.contractNote}</span> : null}
+                  назначен по образец{r.contractNote ? <span className="text-violet-500"> · {r.contractNote}</span> : null}
                 </span>
               ) : r.substituteName ? (
                 <span className="text-sm text-slate-700 rounded-lg px-2 py-1 bg-emerald-50/70 border border-emerald-100/80 truncate flex items-center gap-1.5">
@@ -1309,7 +1333,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   )
                   const inner = !r.bsch && overNormMap[r.id] === false
                     ? <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0" title="В рамките на нормата — без заплащане">вътр.</span> : null
-                  if (r.contract) return chip('bg-violet-50 text-violet-700 border-violet-200', <>По споразумение{r.contractNote ? <span className="text-violet-500"> · {r.contractNote}</span> : null}</>, 'Назначен с допълнително споразумение до завръщане на титуляра — без лекторски и заповед за заместване')
+                  if (r.contract) return chip('bg-violet-50 text-violet-700 border-violet-200', <>По образец{r.contractNote ? <span className="text-violet-500"> · {r.contractNote}</span> : null}</>, 'Назначен с допълнително споразумение до завръщане на титуляра — без лекторски и заповед за заместване')
                   if ((r as any).manualNumber) return <>{inner}{chip('bg-emerald-50 text-emerald-700 border-emerald-200', <><Check size={12} /> № {(r as any).manualNumber}</>, 'Ръчно издадена заповед')}{dl('Генерирай заповедта в Word с този номер (нищо ново не се завежда)')}</>
                   if (r.hasOrder && r.noHours) return <>{chip('bg-amber-50 text-amber-800 border-amber-200', <>№ {o?.n} · без часове</>, 'Издадена без часове — разписанието беше непълно')}
                     <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title="Същият номер, вече с часовете"
@@ -1459,6 +1483,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           </Fragment>
         ))}
       </div>
+      </>)}
 
       {/* Модал редакция */}
       {editId && (
@@ -1527,9 +1552,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   По НП „Без свободен час"
                 </label>
               </div>}
-              {!eBsch && !eSkip && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} contract={eContract} onContract={v => { setEContract(v); if (v) { setEBsch(false); setMultiOpen(false); setDayMap({}) } }} /></div>}
+              {!eBsch && !eSkip && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} contract={eContract} onContract={!editRow?.contract ? undefined : v => { setEContract(v); if (v) { setEBsch(false); setMultiOpen(false); setDayMap({}) } }} /></div>}
               {eContract && !eSkip && <div className="md:col-span-2 space-y-1.5">
-                <p className="text-[12px] text-slate-500">Назначен с допълнително споразумение до завръщане на титуляра: без лекторски часове и без заповед за заместване.</p>
+                <p className="text-[12px] text-slate-500">Назначен по образец (до завръщане на титуляра): без лекторски часове и без заповед за заместване.</p>
                 <input value={eContractNote} onChange={e => setEContractNote(e.target.value)} placeholder="№ / дата на споразумението; кой е назначен, ако не е в ЕИС"
                   className="w-full sm:w-80 px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
               </div>}
@@ -1598,7 +1623,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               </div>
             )}
 
-            {overlapBox}
+            {!eContract && overlapBox}
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
               <button onClick={del} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm text-rose-600 hover:bg-rose-50"><Trash2 size={14} /> Изтрий</button>
               <div className="flex items-center gap-2">

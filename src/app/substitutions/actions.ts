@@ -25,13 +25,15 @@ function sofiaToday() {
 type ReqCache = {
   cal?: { lo: string; hi: string; days: { iso: string; dow: number; term: number }[] }
   slots: Map<string, Promise<Record<number, Slot[]>>>
+  eff: Map<string, Promise<TermSlots>>
+  obr: Map<string, Promise<ObrRec[]>>
   scheds: Map<string, Promise<Record<string, { term: number; name: string; classId: string }>>>
   orders: Map<string, Promise<{ number: string | null; date: string | null } | null>>
 }
 const reqCaches = new WeakMap<object, ReqCache>()
 function reqCache(supabase: any): ReqCache {
   let c = reqCaches.get(supabase)
-  if (!c) { c = { slots: new Map(), scheds: new Map(), orders: new Map() }; reqCaches.set(supabase, c) }
+  if (!c) { c = { slots: new Map(), eff: new Map(), obr: new Map(), scheds: new Map(), orders: new Map() }; reqCaches.set(supabase, c) }
   return c
 }
 // Номер и дата на заповед от регистъра — по веднъж за заявка
@@ -283,11 +285,72 @@ function schedulesOf(supabase: any, yearId: string | undefined) {
   }
   return p
 }
-// Часовете на един служител се четат веднъж за заявка (един отсъстващ често има няколко замествания)
-function slotsByTerm(supabase: any, staffId: string, yearId: string | undefined): Promise<Record<number, Slot[]>> {
+// Собствените часове на един служител (въведени на негово име) — четат се веднъж за заявка
+function ownSlotsByTerm(supabase: any, staffId: string, yearId: string | undefined): Promise<Record<number, Slot[]>> {
   const c = reqCache(supabase), k = `${staffId}|${yearId || ''}`
   let p = c.slots.get(k)
   if (!p) { p = loadSlotsByTerm(supabase, staffId, yearId); c.slots.set(k, p) }
+  return p
+}
+
+// ── „По образец“ ──
+// Служител, назначен на мястото на титуляр за период (запис в „Отсъствия и замествания“ с cover_type = 'contract':
+// отсъстващ = титулярят, заместник = назначеният). За всеки ден от периода часовете на назначения СА часовете
+// на титуляря — не „свои + чужди“: предишните му часове в този период не важат. Извън периода — своите.
+// Верига (53 ← 53а ← 53б): ако титулярят няма свои часове, а самият той е „по образец“ на чуждо място —
+// часовете са на мястото, което е заемал (позицията). Нищо не се мести в базата → миналите месеци не се пипат.
+type ObrRec = { absent: string; from: string; to: string }
+export type TermSlots = Record<number, Slot[]> & {
+  /** часовете за конкретен ден (с отчитане на „по образец“) */
+  on: (iso: string, term: number) => Slot[]
+}
+function obrazecOf(supabase: any, staffId: string): Promise<ObrRec[]> {
+  const c = reqCache(supabase)
+  let p = c.obr.get(staffId)
+  if (!p) {
+    p = (async () => {
+      // service-role: само четене на кой на чие място е (нужно и за декларациите на обикновен колега)
+      const { data, error } = await createAdminClient().from('substitutions')
+        .select('absent_staff_id, date_from, date_to').eq('substitute_staff_id', staffId).eq('cover_type', 'contract')
+      if (error) return []   // преди SQL файла 2026-12-10_substitution_cover_contract.sql — няма записи „по образец“
+      return (data || []).map((r: any) => ({ absent: r.absent_staff_id, from: r.date_from, to: r.date_to }))
+    })()
+    c.obr.set(staffId, p)
+  }
+  return p
+}
+type Seg = { from: string; to: string; slots: Record<number, Slot[]> }
+// Часовете на „мястото“ на служител за [from, to] — на отрязъци
+async function positionSegs(supabase: any, staffId: string, yearId: string | undefined, from: string, to: string, depth: number): Promise<Seg[]> {
+  const own = await ownSlotsByTerm(supabase, staffId, yearId)
+  if (own[1].length || own[2].length || depth > 4) return [{ from, to, slots: own }]
+  const out: Seg[] = []
+  for (const r of await obrazecOf(supabase, staffId)) {
+    const lo = r.from > from ? r.from : from, hi = r.to < to ? r.to : to
+    if (lo > hi || r.absent === staffId) continue
+    out.push(...await positionSegs(supabase, r.absent, yearId, lo, hi, depth + 1))
+  }
+  return out
+}
+async function loadEffective(supabase: any, staffId: string, yearId: string | undefined): Promise<TermSlots> {
+  const own = await ownSlotsByTerm(supabase, staffId, yearId)
+  const segs: Seg[] = []
+  for (const r of await obrazecOf(supabase, staffId)) {
+    if (r.absent === staffId) continue
+    segs.push(...await positionSegs(supabase, r.absent, yearId, r.from, r.to, 1))
+  }
+  const res = { 1: own[1], 2: own[2] } as unknown as TermSlots
+  res.on = (iso: string, term: number) => {
+    const sg = segs.find(x => x.from <= iso && x.to >= iso)
+    return (sg ? sg.slots : own)[term] || []
+  }
+  return res
+}
+// Часовете на служител за заявката — със „по образец“ (по дни: .on(iso, term)); [1]/[2] — собствените
+function slotsByTerm(supabase: any, staffId: string, yearId: string | undefined): Promise<TermSlots> {
+  const c = reqCache(supabase), k = `${staffId}|${yearId || ''}`
+  let p = c.eff.get(k)
+  if (!p) { p = loadEffective(supabase, staffId, yearId); c.eff.set(k, p) }
   return p
 }
 // Разписанието на отсъстващия се чете със service-role: деловодството (а и заместникът при декларациите)
@@ -485,11 +548,11 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
     : await workdays(supabase, sub.date_from, sub.date_to)
   const days = wds.map(wd => ({
     date: wd.iso.split('-').reverse().join('.'),
-    items: byTerm[wd.term].filter(s => s.day === wd.dow).map(s => ({ period: s.period, subject: s.subject, cls: s.cls })),
+    items: byTerm.on(wd.iso, wd.term).filter(s => s.day === wd.dow).map(s => ({ period: s.period, subject: s.subject, cls: s.cls })),
   }))
   // часовете, които реално попадат в периода (за паралелките в текста на заповедта)
   const usedTerms = Array.from(new Set(wds.map(w => w.term)))
-  const bySlot: Slot[] = (usedTerms.length ? usedTerms : [1]).flatMap(t => byTerm[t])
+  const bySlot: Slot[] = (usedTerms.length ? usedTerms : [1]).flatMap(t => byTerm.on(wds.find(w => w.term === t)?.iso || sub.date_from, t))
   // НП при болничен (чл. 162): НП само за първите 2 работни дни, останалите — бюджет
   const kparts = (await ktPartsBySub(supabase, [substitutionId]))[substitutionId] || []
   const npSplit = (!group && kparts.length === 0 && sub.bsch_eligible === true && (sub as any).kt_article === '162' && wds.length > 2)
@@ -517,8 +580,9 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
   // Без учебен план — по старото правило: поне 20 седмични часа (с тежест 0,7 за „вземане“).
   // Непълно (учителят още не е въвел разписанието си) → заповед БЕЗ часове; декларациите после четат готовото разписание.
   const normTerm = wds.length ? wds[0].term : 1
-  const weekHours = Math.round(byTerm[normTerm].reduce((a, s) => a + (s.w ?? 1), 0) * 10) / 10
-  const placedCount = byTerm[normTerm].length
+  const normSlots = byTerm.on(wds.length ? wds[0].iso : sub.date_from, normTerm)   // „по образец“ — часовете на мястото
+  const weekHours = Math.round(normSlots.reduce((a, s) => a + (s.w ?? 1), 0) * 10) / 10
+  const placedCount = normSlots.length
   const planH = await planWeekHours(supabase, cy?.id, sub.absent_staff_id, normTerm)
   const noHours = scheduleIncomplete((sub.absent as any)?.role, planH, placedCount, weekHours, forceHours)
   // целта, спрямо която се мери (за съобщението)
@@ -690,7 +754,7 @@ export async function getCoverDuties(staffId: string, from: string, to: string):
       .filter(w => inRanges(w.iso, ranges) && !inRanges(w.iso, noCover[sub.id] || []))
       .map(w => ({
         iso: w.iso,
-        hours: coveredItems(w.iso, byTerm[w.term].filter(x => x.day === w.dow).sort((a, b) => a.period - b.period), ranges)
+        hours: coveredItems(w.iso, byTerm.on(w.iso, w.term).filter(x => x.day === w.dow).sort((a, b) => a.period - b.period), ranges)
           .map(x => `${PERIOD_LABEL[x.period] ?? x.period}${x.period <= 7 ? '. час' : ''} · ${x.cls}${x.subject ? ' — ' + x.subject : ''}`),
       }))
       .filter(d => d.hours.length > 0)
@@ -762,15 +826,15 @@ export async function getCoverageGaps(items: {
   await workdays(supabase, lo, hi)   // календарът — с едно четене за всички
   const absents = Array.from(new Set(items.map(x => x.absentId)))
   const slots = await Promise.all(absents.map(a => slotsByTerm(supabase, a, cy?.id)))
-  const byAbsent: Record<string, Record<number, Slot[]>> = Object.fromEntries(absents.map((a, i) => [a, slots[i]]))
+  const byAbsent: Record<string, TermSlots> = Object.fromEntries(absents.map((a, i) => [a, slots[i]]))
   for (const it of items) {
     const bt = byAbsent[it.absentId]
-    const known = bt[1].length > 0 || bt[2].length > 0
     const wds = await workdays(supabase, it.from, it.to)
+    const known = bt[1].length > 0 || bt[2].length > 0 || wds.some(w => bt.on(w.iso, w.term).length > 0)
     const runs: { from: string; to: string; days: string[] }[] = []
     let cur: { from: string; to: string; days: string[] } | null = null
     for (const w of wds) {
-      const hasHours = !known || bt[w.term].some(s => s.day === w.dow)
+      const hasHours = !known || bt.on(w.iso, w.term).some(s => s.day === w.dow)
       const covered = it.assigns.some(a => a.from <= w.iso && a.to >= w.iso)
       const ok = it.okCuts.some(c => c.from <= w.iso && c.to >= w.iso)
       if (hasHours && !covered && !ok) {
@@ -845,7 +909,7 @@ export async function generatePartOrder(substitutionId: string, staffId: string,
   const from = parts.map(a => a.date_from).sort()[0]
   const to = parts.map(a => a.date_to).sort().slice(-1)[0]
   const wds = (await workdays(supabase, from, to)).filter(w => inRanges(w.iso, ranges))
-  const covered = wds.map(wd => ({ wd, items: coveredItems(wd.iso, byTerm[wd.term].filter(s => s.day === wd.dow), ranges) }))
+  const covered = wds.map(wd => ({ wd, items: coveredItems(wd.iso, byTerm.on(wd.iso, wd.term).filter(s => s.day === wd.dow), ranges) }))
   const days = covered.map(({ wd, items }) => ({ date: wd.iso.split('-').reverse().join('.'), items: items.map(s => ({ period: s.period, subject: s.subject, cls: s.cls })) }))
   const bySlot = covered.flatMap(c => c.items)
 
@@ -870,9 +934,10 @@ export async function generatePartOrder(substitutionId: string, staffId: string,
 
   // пълно ли е разписанието на титуляря (иначе заповедта е без часове — като основната)
   const normTerm = wds.length ? wds[0].term : 1
-  const weekHours = Math.round(byTerm[normTerm].reduce((a, s) => a + (s.w ?? 1), 0) * 10) / 10
+  const normSlots = byTerm.on(wds.length ? wds[0].iso : from, normTerm)
+  const weekHours = Math.round(normSlots.reduce((a, s) => a + (s.w ?? 1), 0) * 10) / 10
   const planH = await planWeekHours(supabase, cy?.id, sub.absent_staff_id, normTerm)
-  const noHours = scheduleIncomplete((sub.absent as any)?.role, planH, byTerm[normTerm].length, weekHours, forceHours)
+  const noHours = scheduleIncomplete((sub.absent as any)?.role, planH, normSlots.length, weekHours, forceHours)
 
   let orderNumber = '', orderDate = ''
   if (existingId) {
@@ -913,7 +978,7 @@ export async function generatePartOrder(substitutionId: string, staffId: string,
       rate: effectiveRates(await loadLecturerRates(supabase)).sub,
       isBsch,
       npSplit: null, funding,
-      noHours, weekHours, targetHours: planH > 0 ? Math.round(planH * 10) / 10 : WEEK_NORM, placedHours: planH > 0 ? byTerm[normTerm].length : weekHours,
+      noHours, weekHours, targetHours: planH > 0 ? Math.round(planH * 10) / 10 : WEEK_NORM, placedHours: planH > 0 ? normSlots.length : weekHours,
       days: noHours ? [] : days,
       substitutes: [],
     },
@@ -955,7 +1020,7 @@ export async function getDeclarationData(substitutionId: string) {
    const wds = await workdays(supabase, sub.date_from, sub.date_to)
   for (const w of wds) {
     const wd = w.dow
-    const dayItems = byTerm[w.term].filter(s => s.day === wd)
+    const dayItems = byTerm.on(w.iso, w.term).filter(s => s.day === wd)
     const dateStr = w.iso.split('-').reverse().join('.')
     if (dayItems.length > 0) {
       const byCls: Record<string, { subjects: string[]; hours: number }> = {}
@@ -1134,7 +1199,7 @@ async function buildMonthlyDeclaration(supabase: any, me: { id: string; first_na
       const isNp = npSet === null ? true : npSet.has(w.iso)
       // вътрешно заместване (в рамките на нормата) не се плаща → не влиза в бюджетната декларация
       if (!isNp && (sub as any).over_norm === false) continue
-      const allItems = coveredItems(w.iso, byTerm[w.term].filter(s => s.day === w.dow), myRanges)
+      const allItems = coveredItems(w.iso, byTerm.on(w.iso, w.term).filter(s => s.day === w.dow), myRanges)
       if (allItems.length === 0) continue
       const dayItems = applySubEdit(myEdits, sub.id, w.iso, allItems).kept
       const dateStr = w.iso.split('-').reverse().join('.')
@@ -1233,7 +1298,7 @@ export async function getMonExport(first: string, last: string) {
     }
     // часовете на отсъстващия по срок и ден
     const byTerm = await slotsByTerm(supabase, sub.absent_staff_id, cy?.id)
-    const dayItems = (term: number, dow: number) => byTerm[term].filter(x => x.day === dow)
+    const dayItems = (iso: string, term: number, dow: number) => byTerm.on(iso, term).filter(x => x.day === dow)
     // учебни дни в пресечението
     const lo = sub.date_from > first ? sub.date_from : first
     const hi = sub.date_to < last ? sub.date_to : last
@@ -1251,7 +1316,7 @@ export async function getMonExport(first: string, last: string) {
           const own = partOrderOn(partOrders, sub.id, staffId, w.iso)
           const num = own?.number || orderNumber, date = own?.date || orderDate
           const k = `${kt}|${num}|${date}`
-          ;(byKt[k] ||= { kt, num, date, hours: 0 }).hours += applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, dayItems(w.term, w.dow), ranges)).kept.length
+          ;(byKt[k] ||= { kt, num, date, hours: 0 }).hours += applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, dayItems(w.iso, w.term, w.dow), ranges)).kept.length
         }
       })
       for (const { kt, num: oNum, date: oDate, hours } of Object.values(byKt)) {
@@ -1297,7 +1362,7 @@ export async function getSubstitutionHoursByStaff(first: string, last: string, o
   const ktMap = await ktPartsBySub(supabase, subs.map((x: any) => x.id))
   const absMap = await absenceRanges(supabase, first, last)
   const edits = await subEditsFor(supabase, first, last, onlyStaff ? [onlyStaff] : undefined)
-  const slotCache: Record<string, Record<number, Slot[]>> = {}
+  const slotCache: Record<string, TermSlots> = {}
   for (const sub of subs as any[]) {
     if (!slotCache[sub.absent_staff_id]) slotCache[sub.absent_staff_id] = await slotsByTerm(supabase, sub.absent_staff_id, cy?.id)
     const byTerm = slotCache[sub.absent_staff_id]
@@ -1311,7 +1376,7 @@ export async function getSubstitutionHoursByStaff(first: string, last: string, o
       for (const w of wds) {
         if (!inRanges(w.iso, ranges)) continue
         if (isAbsentOn(absMap, staffId, w.iso)) continue   // заместникът сам отсъства този ден — няма лекторски
-        const dayItems = applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, byTerm[w.term].filter(x => x.day === w.dow), ranges))
+        const dayItems = applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, byTerm.on(w.iso, w.term).filter(x => x.day === w.dow), ranges))
           .kept
         const h = dayItems.length
         if (h === 0) continue
@@ -1335,7 +1400,7 @@ export async function checkSubstituteOverlap(absentId: string, parts: { staffId:
   if (!user || !absentId || parts.length === 0) return { conflicts: [] as string[], total: 0 }
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
   const absent = await slotsByTerm(supabase, absentId, cy?.id)
-  const cache: Record<string, Record<number, Slot[]>> = {}
+  const cache: Record<string, TermSlots> = {}
   const { data: ppl } = await supabase.from('staff_profiles').select('id, first_name, last_name').in('id', parts.map(p => p.staffId))
   const nameOf: Record<string, string> = {}
   ;(ppl || []).forEach((p: any) => { nameOf[p.id] = `${p.first_name} ${p.last_name}` })
@@ -1347,8 +1412,8 @@ export async function checkSubstituteOverlap(absentId: string, parts: { staffId:
     const own = cache[part.staffId]
     const wds = await workdays(supabase, part.from, part.to)
     for (const w of wds) {
-      const a = absent[w.term].filter(s => s.day === w.dow && (!part.periods || part.periods.includes(s.period)))
-      const b = own[w.term].filter(s => s.day === w.dow)
+      const a = absent.on(w.iso, w.term).filter(s => s.day === w.dow && (!part.periods || part.periods.includes(s.period)))
+      const b = own.on(w.iso, w.term).filter(s => s.day === w.dow)
       const hit = a.flatMap(x => b.filter(y => periodsOverlap(x.period, y.period)).map(y => ({ x, y })))[0]
       if (!hit) continue
       total++
@@ -1372,8 +1437,8 @@ export async function checkSubstituteOverlap(absentId: string, parts: { staffId:
         const oSlots = await slotsByTerm(supabase, o.absent_staff_id, cy?.id)
         for (const w of wds) {
           if (!inRanges(w.iso, ranges)) continue
-          const a = absent[w.term].filter(x => x.day === w.dow && (!part.periods || part.periods.includes(x.period)))
-          const b = coveredItems(w.iso, oSlots[w.term].filter(x => x.day === w.dow), ranges)
+          const a = absent.on(w.iso, w.term).filter(x => x.day === w.dow && (!part.periods || part.periods.includes(x.period)))
+          const b = coveredItems(w.iso, oSlots.on(w.iso, w.term).filter(x => x.day === w.dow), ranges)
           const hit = a.flatMap(x => b.filter(y => periodsOverlap(x.period, y.period)).map(y => ({ x, y })))[0]
           if (!hit) continue
           total++
@@ -1446,7 +1511,7 @@ export async function getAbsentHours(absentId: string, from: string, to: string)
   const byTerm = await slotsByTerm(supabase, absentId, cy?.id)
   const wds = await workdays(supabase, from, to)
   // класните на паралелките, в които отсъстващият има часове
-  const classIds = Array.from(new Set([...byTerm[1], ...byTerm[2]].map(s => s.classId).filter(Boolean))) as string[]
+  const classIds = Array.from(new Set(wds.flatMap(w => byTerm.on(w.iso, w.term)).map(s => s.classId).filter(Boolean))) as string[]
   const ct: Record<string, { id: string; name: string }> = {}
   if (classIds.length) {
     const { data: cta } = await supabase.from('class_teacher_assignments')
@@ -1457,7 +1522,7 @@ export async function getAbsentHours(absentId: string, from: string, to: string)
   }
   const out: Record<string, AbsentHour[]> = {}
   wds.forEach(w => {
-    out[w.iso] = byTerm[w.term].filter(s => s.day === w.dow).sort((a, b) => a.period - b.period)
+    out[w.iso] = byTerm.on(w.iso, w.term).filter(s => s.day === w.dow).sort((a, b) => a.period - b.period)
       .map(s => ({
         period: s.period, label: `${PERIOD_LABEL[s.period] ?? s.period}${s.period <= 7 ? '. час' : ''} · ${s.cls}${s.subject ? ' — ' + s.subject : ''}`,
         cls: s.classId ? s.cls : (s.cls.startsWith('ИФО') ? 'ИФО' : s.cls),

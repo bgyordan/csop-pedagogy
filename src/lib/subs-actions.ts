@@ -50,7 +50,7 @@ export async function getSubActions(supabase: any): Promise<SubActions> {
     return first.id !== s.id && !first.substitution_order_id && first.substitute_staff_id === s.substitute_staff_id && !many[first.id]?.length
   }
 
-  const row = (s: any): SubAction => ({ id: s.id, absent: short(s.absent), by: hasSub(s) ? (subsOf(s) || 'по споразумение') : '', from: s.date_from, to: s.date_to })
+  const row = (s: any): SubAction => ({ id: s.id, absent: short(s.absent), by: hasSub(s) ? (subsOf(s) || 'по образец') : '', from: s.date_from, to: s.date_to })
   let waitingRaw = list
     .filter((s: any) => s.date_to >= today && !hasSub(s)
       && canBeSubstituted({ role: s.absent?.role, teaching: teaching.has(s.absent_staff_id) }))
