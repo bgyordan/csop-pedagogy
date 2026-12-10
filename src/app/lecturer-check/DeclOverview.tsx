@@ -150,7 +150,7 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
               <div className="min-w-[180px] flex-1">
                 <div className="text-sm text-slate-800">{r.name}</div>
                 <div className="text-[11px] text-slate-400 font-light">{r.position}</div>
-                {r.clashes > 0 && <div className="text-[11px] text-rose-700 inline-flex items-center gap-1"><AlertTriangle size={11} /> застъпване: {r.clashes}</div>}
+                {r.clashes > 0 && <div className="text-[11px] text-rose-700 inline-flex items-center gap-1"><AlertTriangle size={11} /> застъпване: {r.clashes} ч.</div>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(Object.keys(KIND) as DeclKindKey[]).filter(k => r.hours[k]).map(k => {

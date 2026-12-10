@@ -2,7 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getSubstitutionHoursByStaff } from '../substitutions/actions'
-import { periodsOverlap, PERIOD_LABEL } from '@/lib/periods'
+import { findClashes, type ClashItem } from '@/lib/lecturer-clash'
 
 // Потвърждава декларация (submitted -> verified)
 export async function verifyDeclaration(declId: string) {
@@ -76,9 +76,9 @@ export async function getLecturerOverview(first: string, last: string) {
   const isAbsent = (staffId: string, d: string) => (abs || []).some((a: any) => a.absent_staff_id === staffId && d >= a.date_from && d <= a.date_to)
 
   type Decl = { id: string; status: string; from: string; to: string; hours: number }
-  type R = { planned: number; declared: number; ifoPlanned: number; ifoDeclared: number; hasDecl: boolean; np: number; budget: number; by: Record<string, { np: number; budget: number }>; decls: Decl[]; clashes: string[] }
+  type R = { planned: number; declared: number; ifoPlanned: number; ifoDeclared: number; hasDecl: boolean; np: number; budget: number; by: Record<string, { np: number; budget: number }>; decls: Decl[]; clashes: string[]; clashHours: number }
   const rows: Record<string, R> = {}
-  const row = (id: string) => (rows[id] = rows[id] || { planned: 0, declared: 0, ifoPlanned: 0, ifoDeclared: 0, hasDecl: false, np: 0, budget: 0, by: {}, decls: [], clashes: [] })
+  const row = (id: string) => (rows[id] = rows[id] || { planned: 0, declared: 0, ifoPlanned: 0, ifoDeclared: 0, hasDecl: false, np: 0, budget: 0, by: {}, decls: [], clashes: [], clashHours: 0 })
 
   // над норматив — по заповед (маркираните слотове × учебните дни, без отсъствията); ИФО — отделно (своя заповед и декларация)
   const { data: slots } = await supabase.from('lecturer_slots')
@@ -116,26 +116,18 @@ export async function getLecturerOverview(first: string, last: string) {
     })
   })
 
-  // ЗАСТЪПВАНИЯ: един и същ учебен час платен два пъти — заместване в часа на собствения лекторски над норматив / ИФО,
-  // или заместване на двама отсъстващи в едно и също време. Физически не може → деловодството трябва да го види.
-  const label = (p: number) => `${PERIOD_LABEL[p] ?? p}${p <= 7 ? '. час' : ''}`
+  // ЗАСТЪПВАНИЯ: един и същ отрязък време платен два пъти — заместване в часа на собствения лекторски над норматив / ИФО,
+  // или заместване на двама отсъстващи в едно и също време (lib/lecturer-clash.ts — по ден, сбито)
   Object.entries(rows).forEach(([id, r]) => {
-    const byDate: Record<string, { period: number; what: string }[]> = {}
-    const put = (d: string, period: number, what: string) => (byDate[d] ||= []).push({ period, what })
+    const items: ClashItem[] = []
     ;(slots || []).filter((s: any) => s.staff_id === id).forEach((s: any) => {
       const ds = r.hasDecl ? (declaredDates[id]?.[s.id] || []) : (plannedDates[s.id] || [])
-      ds.forEach(d => put(d, s.period, s.holder_type === 'ifo' ? 'ИФО' : 'над норматив'))
+      ds.forEach(d => items.push({ date: d, period: s.period, what: s.holder_type === 'ifo' ? 'ИФО' : 'над норматив' }))
     })
     const subDays = (((sh.data || {})[id]?.days) || []) as { iso: string; items: { period: number; cls: string }[] }[]
-    subDays.forEach(d => d.items.forEach(it => put(d.iso, it.period, `заместване ${it.cls}`)))
-    Object.entries(byDate).sort(([a], [b]) => a.localeCompare(b)).forEach(([d, list]) => {
-      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j]
-        if (a.what.startsWith('заместване') || b.what.startsWith('заместване')) {
-          if (periodsOverlap(a.period, b.period)) r.clashes.push(`${d.split('-').reverse().slice(0, 2).join('.')}: ${a.what} (${label(a.period)}) ↔ ${b.what} (${label(b.period)})`)
-        }
-      }
-    })
+    subDays.forEach(d => d.items.forEach(it => items.push({ date: d.iso, period: it.period, what: `заместване ${it.cls}` })))
+    const c = findClashes(items)
+    r.clashes = c.lines; r.clashHours = c.hours
   })
 
   const ids = Object.keys(rows)
