@@ -2,7 +2,7 @@
 // Нормативно: ЗПУО, чл. 262–263 (ПС); Наредба № 8/2016, чл. 41 и Приложение № 2 („Книга за решенията на
 // педагогическия съвет и протоколи от заседанията“); Кодекс на труда, чл. 6–7 (ОС).
 
-export type Body = 'ps' | 'os'
+export type Body = 'ps' | 'os' | 'ke'
 export type MeetingStatus = 'planned' | 'held' | 'final'
 export type QuorumRule = 'two_thirds' | 'half'
 export type AttRole = 'member' | 'advisory' | 'guest'
@@ -35,14 +35,15 @@ export type Decision = {
   report: string | null; reported_at: string | null; review_note: string | null; reviewed_at: string | null
 }
 
-export const BODY_LABEL: Record<Body, string> = { ps: 'Педагогически съвет', os: 'Общо събрание' }
-export const BODY_SHORT: Record<Body, string> = { ps: 'ПС', os: 'ОС' }
+export const BODY_LABEL: Record<Body, string> = { ps: 'Педагогически съвет', os: 'Общо събрание', ke: 'Координиращ екип' }
+export const BODY_SHORT: Record<Body, string> = { ps: 'ПС', os: 'ОС', ke: 'КЕ' }
 /** „на Педагогическия съвет“ / „на Общото събрание“ */
-export const BODY_OF: Record<Body, string> = { ps: 'на Педагогическия съвет', os: 'на Общото събрание на работниците и служителите' }
-export const BODY_DECIDES: Record<Body, string> = { ps: 'Педагогическият съвет', os: 'Общото събрание' }
+export const BODY_OF: Record<Body, string> = { ps: 'на Педагогическия съвет', os: 'на Общото събрание на работниците и служителите', ke: 'на Координиращия екип' }
+export const BODY_DECIDES: Record<Body, string> = { ps: 'Педагогическият съвет', os: 'Общото събрание', ke: 'Координиращият екип' }
 export const BODY_TONE: Record<Body, { bg: string; fg: string; ring: string; soft: string }> = {
   ps: { bg: '#e8effc', fg: '#1d4ed8', ring: '#bfd2f8', soft: '#f4f7fe' },
   os: { bg: '#f3ecfb', fg: '#7c3aed', ring: '#dccaf5', soft: '#faf6fe' },
+  ke: { bg: '#e3f4f1', fg: '#0f766e', ring: '#b7e2da', soft: '#f3faf8' },
 }
 
 export const STATUS_LABEL: Record<MeetingStatus, string> = { planned: 'Насрочено', held: 'Протокол в работа', final: 'Вписан в Книгата' }
@@ -130,8 +131,9 @@ export const attName = (a: Attendance, byId: Record<string, Person>) => a.staff_
 
 /** Кой е член на ПС по подразбиране: педагогическите специалисти (чл. 262, ал. 2 ЗПУО). ОС — всички служители. */
 export const PS_ROLES = ['class_teacher', 'teacher', 'educator', 'speech_therapist', 'psychologist', 'zdud', 'director', 'admin']
-export const defaultMembers = (body: Body, people: Person[]) =>
-  people.filter(p => body === 'os' || PS_ROLES.includes(p.role || ''))
+export const defaultMembers = (body: Body, people: Person[], keIds: string[] = []) =>
+  body === 'ke' ? people.filter(p => keIds.includes(p.id))   // членовете на координиращия екип за годината
+  : people.filter(p => body === 'os' || PS_ROLES.includes(p.role || ''))
 
 // ── библиотека с точки за дневния ред ──
 export type AgendaPreset = { label: string; hint?: string; items: string[] }
@@ -214,3 +216,49 @@ export const OS_ITEMS = [
   'Обществен съвет — излъчване на представител',
   'Разни',
 ]
+
+// Координиращ екип (Наредба за приобщаващото образование, чл. 7–8) — чести точки и готови дневни редове
+export const KE_PRESETS: AgendaPreset[] = [
+  {
+    label: 'Начало на учебната година',
+    items: [
+      'Определяне на ЕПЛР екипите за децата и учениците',
+      'Разпределение на децата по терапевти и паралелки',
+      'Годишен план за дейността на координиращия екип',
+      'Разни',
+    ],
+  },
+  {
+    label: 'Текущо заседание',
+    items: [
+      'Отчет за изпълнението на решенията от предходното заседание',
+      'Нови деца — оценка на потребностите и сформиране на екипи',
+      'Деца с промени в подкрепата',
+      'Разни',
+    ],
+  },
+  {
+    label: 'Край на срока / годината',
+    items: [
+      'Отчет за дейността на координиращия екип',
+      'Обобщаване на резултатите от работата с децата',
+      'Предложения за следващата учебна година',
+      'Разни',
+    ],
+  },
+]
+export const KE_ITEMS = [
+  'Отчет за изпълнението на решенията от предходното заседание',
+  'Нови деца — оценка на потребностите и сформиране на екипи',
+  'Определяне на ЕПЛР екипите за децата и учениците',
+  'Разпределение на децата по терапевти и паралелки',
+  'Деца с промени в подкрепата',
+  'Документи за подкрепа (ИУП, планове) — срокове',
+  'Сътрудничество с родителите и с училищата',
+  'Годишен план за дейността на координиращия екип',
+  'Отчет за дейността на координиращия екип',
+  'Разни',
+]
+/** Готовите точки по вид заседание */
+export const presetsFor = (b: Body) => b === 'ps' ? PS_PRESETS : b === 'os' ? OS_PRESETS : KE_PRESETS
+export const itemsFor = (b: Body) => b === 'ps' ? PS_ITEMS : b === 'os' ? OS_ITEMS : KE_ITEMS

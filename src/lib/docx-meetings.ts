@@ -8,9 +8,9 @@ import {
 import { saveAs } from 'file-saver'
 import { CENTER_NAME } from './control'
 import {
-  BODY_LABEL, BODY_OF, BODY_DECIDES, OUTCOME_LABEL, ATT_LABEL, QUORUM_LABEL, quorum, decisionNumbers, voteLine,
+  BODY_LABEL, BODY_OF, BODY_DECIDES, BODY_SHORT, OUTCOME_LABEL, ATT_LABEL, QUORUM_LABEL, quorum, decisionNumbers, voteLine,
   dmy, hm, attName, fullName,
-  type Meeting, type Item, type Decision, type Attendance, type Person,
+  type Meeting, type Item, type Decision, type Attendance, type Person, type Body,
 } from './meetings'
 
 const F = 'Times New Roman'
@@ -86,7 +86,7 @@ function protocolChildren(d: ProtocolData, opts: { withSheet: boolean } = { with
   out.push(P([t(`Поради изчерпване на дневния ред заседанието беше закрито${m.end_time ? ` в ${hm(m.end_time)} ч.` : '.'}`)], { indent: { firstLine: 567 }, spacing: { before: 300 } }))
 
   out.push(P([t('Протоколчик: ................................'), t(`  /${secretary || '..............................'}/`)], { spacing: { before: 500 } }))
-  out.push(P([t(m.body === 'ps' ? 'Председател на ПС (директор): ................................' : 'Председател: ................................'), t(`  /${chair || '..............................'}/`)], { spacing: { before: 300 } }))
+  out.push(P([t(m.body === 'ps' ? 'Председател на ПС (директор): ................................' : m.body === 'ke' ? 'Ръководител на екипа: ................................' : 'Председател: ................................'), t(`  /${chair || '..............................'}/`)], { spacing: { before: 300 } }))
   if (m.body === 'ps') out.push(P([t('(печат)', { italics: true, size: 20 })], { indent: { left: 3400 } }))
 
   if (opts.withSheet && members.length) {
@@ -118,16 +118,16 @@ function decisionBlock(dd: Decision, no: number, m: Meeting, people: Record<stri
   return out
 }
 
-async function out(doc: Document, file: string) {
+async function out(doc: Document, file: string, download = true) {
   const blob = await Packer.toBlob(doc)
-  saveAs(blob, file)
+  if (download) saveAs(blob, file)
   return { blob, file }
 }
 
-export async function generateMeetingProtocol(d: ProtocolData) {
+export async function generateMeetingProtocol(d: ProtocolData, opts: { download?: boolean } = {}) {
   const doc = new Document({ sections: [{ properties: PORTRAIT, footers: footer(), children: protocolChildren(d) }] })
-  const tag = d.m.body === 'ps' ? 'ПС' : 'ОС'
-  return out(doc, d.m.meeting_no ? `Протокол_${tag}_${d.m.meeting_no}_${d.m.meeting_date}.docx` : `Протокол_${tag}_проект_${d.m.meeting_date}.docx`)
+  const tag = BODY_SHORT[d.m.body]
+  return out(doc, d.m.meeting_no ? `Протокол_${tag}_${d.m.meeting_no}_${d.m.meeting_date}.docx` : `Протокол_${tag}_проект_${d.m.meeting_date}.docx`, opts.download !== false)
 }
 
 /** Покана с дневния ред (преди заседанието). */
@@ -146,17 +146,17 @@ export async function generateInvitation(d: ProtocolData) {
   const chair = m.chair_id ? fullName(people[m.chair_id]) : ''
   ch.push(P([t('Председател: ................................'), t(`  /${chair || '..............................'}/`)], { spacing: { before: 600 } }))
   const doc = new Document({ sections: [{ properties: PORTRAIT, children: ch }] })
-  return out(doc, `Покана_${m.body === 'ps' ? 'ПС' : 'ОС'}_${m.meeting_date}.docx`)
+  return out(doc, `Покана_${BODY_SHORT[m.body]}_${m.meeting_date}.docx`)
 }
 
 /** Книгата за учебната година: титулна страница, поименен списък, регистър на решенията, протоколите. */
-export async function generateMeetingsBook(body: 'ps' | 'os', yearName: string, list: ProtocolData[], roster: Person[]) {
+export async function generateMeetingsBook(body: Body, yearName: string, list: ProtocolData[], roster: Person[]) {
   const sorted = [...list].sort((a, b) => (a.m.meeting_no ?? 0) - (b.m.meeting_no ?? 0))
   const first = sorted[0]?.m.meeting_date, last = sorted[sorted.length - 1]?.m.meeting_date
   const ch: (Paragraph | Table)[] = []
   ch.push(P([t(CENTER_NAME, { bold: true })], { alignment: AlignmentType.CENTER }))
   ch.push(P([t('КНИГА', { bold: true, size: 44 })], { alignment: AlignmentType.CENTER, spacing: { before: 2400, after: 200 } }))
-  ch.push(P([t(body === 'ps' ? 'за решенията на педагогическия съвет и протоколи от заседанията' : 'с протоколите от заседанията на общото събрание на работниците и служителите', { size: 28 })], { alignment: AlignmentType.CENTER }))
+  ch.push(P([t(body === 'ps' ? 'за решенията на педагогическия съвет и протоколи от заседанията' : body === 'ke' ? 'с протоколите от заседанията на координиращия екип' : 'с протоколите от заседанията на общото събрание на работниците и служителите', { size: 28 })], { alignment: AlignmentType.CENTER }))
   ch.push(P([t(`Учебна ${yearName} година`, { size: 26 })], { alignment: AlignmentType.CENTER, spacing: { before: 400 } }))
   ch.push(P([t(`Започната на: ${first ? dmy(first) + ' г.' : '........................'}`)], { alignment: AlignmentType.CENTER, spacing: { before: 2000 } }))
   ch.push(P([t(`Приключена на: ${last ? dmy(last) + ' г.' : '........................'}`)], { alignment: AlignmentType.CENTER }))
@@ -164,7 +164,7 @@ export async function generateMeetingsBook(body: 'ps' | 'os', yearName: string, 
 
   // поименен списък на членовете
   ch.push(new Paragraph({ children: [new PageBreak()] }))
-  ch.push(P([t(`ПОИМЕНЕН СПИСЪК НА ЧЛЕНОВЕТЕ ${body === 'ps' ? 'НА ПЕДАГОГИЧЕСКИЯ СЪВЕТ' : 'НА ОБЩОТО СЪБРАНИЕ'}`, { bold: true })], { alignment: AlignmentType.CENTER, spacing: { after: 60 } }))
+  ch.push(P([t(`ПОИМЕНЕН СПИСЪК НА ЧЛЕНОВЕТЕ ${body === 'ps' ? 'НА ПЕДАГОГИЧЕСКИЯ СЪВЕТ' : body === 'ke' ? 'НА КООРДИНИРАЩИЯ ЕКИП' : 'НА ОБЩОТО СЪБРАНИЕ'}`, { bold: true })], { alignment: AlignmentType.CENTER, spacing: { after: 60 } }))
   ch.push(P([t(`към началото на учебната ${yearName} година`)], { alignment: AlignmentType.CENTER, spacing: { after: 200 } }))
   const rc = [700, 4600, 3800]
   ch.push(table(rc, [
@@ -200,7 +200,7 @@ export async function generateMeetingsBook(body: 'ps' | 'os', yearName: string, 
   ch.push(P([t('(печат)', { italics: true, size: 20 })], { indent: { left: 1600 } }))
 
   const doc = new Document({ sections: [{ properties: PORTRAIT, footers: footer(), children: ch }] })
-  return out(doc, `Книга_${body === 'ps' ? 'ПС' : 'ОС'}_${yearName.replace(/\//g, '-')}.docx`)
+  return out(doc, `Книга_${BODY_SHORT[body]}_${yearName.replace(/\//g, '-')}.docx`)
 }
 
 export { BODY_LABEL }

@@ -1,4 +1,4 @@
-// Заседание на ПС / ОС — подготовка, присъствие и кворум, протокол с решенията, вписване в Книгата.
+// Заседание на ПС / ОС / Координиращия екип — подготовка, присъствие и кворум, протокол с решенията, вписване в Книгата.
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import MeetingEditor from './MeetingEditor'
@@ -9,7 +9,7 @@ export default async function MeetingPage({ params }: { params: Promise<{ id: st
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
-  const { data: me } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
+  const { data: me } = await supabase.from('staff_profiles').select('id, role, is_coordinator').eq('user_id', user.id).single()
   if (!me) redirect('/dashboard')
 
   const { data: m, error } = await supabase.from('mtg_meetings').select('*, year:academic_years(name)').eq('id', id).maybeSingle()
@@ -20,7 +20,12 @@ export default async function MeetingPage({ params }: { params: Promise<{ id: st
   )
   if (!m) notFound()
 
+  // Координиращ екип: водят го и членовете му (координаторите), не само ръководството
+  const keIds: string[] = m.body === 'ke' && m.academic_year_id
+    ? ((await supabase.from('coordinating_team').select('staff_id').eq('academic_year_id', m.academic_year_id)).data || []).map((r: any) => r.staff_id)
+    : []
   const isManager = ['director', 'zdud', 'admin'].includes(me.role || '')
+    || (m.body === 'ke' && (me.is_coordinator === true || keIds.includes(me.id)))
   const isLead = isManager || m.chair_id === me.id || m.secretary_id === me.id
   const canEdit = isLead && m.status !== 'final'
 
@@ -64,6 +69,7 @@ export default async function MeetingPage({ params }: { params: Promise<{ id: st
       sets={(sets || []) as any}
       prevOpen={(prevOpen || []) as any}
       scanUrl={scanUrl}
+      keIds={keIds}
     />
   )
 }
