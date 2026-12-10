@@ -32,7 +32,8 @@ import IfoTodayCard from './components/IfoTodayCard'
 import InstallCard from './components/InstallCard'
 import { heroCookie, heroTheme } from './hero-themes'
 import DashboardCustomize from './DashboardCustomize'
-import { dashCookie, hiddenWidgets, orderCookie, widgetOrder, widgetsFor } from '@/lib/dashboard-prefs'
+import { dashCookie, hiddenWidgets, orderCookie, widgetOrder, widgetsFor, sizeCookie, widgetSizes, DASH_WIDGETS } from '@/lib/dashboard-prefs'
+import DashGrid from './DashGrid'
 export const dynamic = 'force-dynamic'
 
 const ROLE_LABELS: Record<string, string> = {
@@ -102,7 +103,9 @@ export default async function DashboardPage() {
   // ред на картите (стрелките ↑↓ в „Подреди таблото“) — CSS order в общата решетка
   const orderKey = orderCookie(profile.id)
   const order = widgetOrder(cookieStore.get(orderKey)?.value ? decodeURIComponent(cookieStore.get(orderKey)!.value) : null)
-  const ord = (k: string) => ({ order: order.indexOf(k) })
+  // размер на картите (половин / цял ред) — влачене на ъгъла или ⇔
+  const sizeKey = sizeCookie(profile.id)
+  const sizes = widgetSizes(cookieStore.get(sizeKey)?.value ? decodeURIComponent(cookieStore.get(sizeKey)!.value) : null)
   // цвят на хедъра — по избор на човека (по подразбиране синьо-зеленият преливащ)
   const heroKey = heroCookie(profile.id)
   const hero = heroTheme(cookieStore.get(heroKey)?.value)
@@ -180,64 +183,50 @@ export default async function DashboardPage() {
         dutyRow={!viewing && show('duty') ? <DutyStrip staffId={profile.id} role={profile.role} bare /> : null}
         birthdayRow={!viewing ? <BirthdayStrip bare /> : null} />}
 
-      {/* Картите на таблото — в реда, избран от човека в „Подреди таблото“ (стрелки ↑↓).
-          Кратките ленти са по две на ред, широките (неучебен ден, ИФО, календар) — на цял ред.
-          Празна карта (компонентът не връща нищо) не заема място — empty:hidden. */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-4 empty:hidden anim-list">
-        {/* Спонтанен неучебен ден — днес или в следващите дни */}
-        {show('nonschool') && <div style={ord('nonschool')} className="lg:col-span-2 empty:hidden"><NonSchoolDayStrip /></div>}
-
-        {/* ИФО децата днес: какво имат, при кого, кой замества.
-            Помощници — търсене сред всички деца + ИФО децата; управа — всички ИФО; останалите — само своите, иначе нищо. */}
-        {!isSecretary && show('ifoToday') && (
-          <div style={ord('ifoToday')} className="lg:col-span-2 empty:hidden">
-            {profile.role === 'support'
-              ? <IfoTodayCard currentYearId={currentYear.id} search />
-              : ['admin', 'zdud', 'director'].includes(profile.role)
-                ? <IfoTodayCard currentYearId={currentYear.id} />
-                : <IfoTodayCard currentYearId={currentYear.id} staffId={profile.id} />}
-          </div>
-        )}
-
-        {/* Посещение на час — избор на ден (учителите в отворена проверка) */}
-        {!viewing && show('visit') && <div style={ord('visit')} className="dash-strips empty:hidden"><VisitStrip profile={profile} /></div>}
-
-        {/* Контролна дейност — протокол за запознаване / черновите изтичат */}
-        {!viewing && show('control') && <div style={ord('control')} className="dash-strips empty:hidden"><ControlStrip profile={profile} /></div>}
-
-        {/* Дежурни тази седмица */}
-        {!viewing && !dutyTop && show('duty') && <div style={ord('duty')} className="dash-strips empty:hidden"><DutyStrip staffId={profile.id} role={profile.role} /></div>}
-
-        {/* За съгласуване — материали за предстоящ съвет, с които още не съм се запознал */}
-        {!viewing && show('council') && <div style={ord('council')} className="dash-strips empty:hidden"><CouncilStrip staffId={profile.id} /></div>}
-
-        {/* Материална база — нови сигнали (управа/деловодство) или отговори по моите сигнали */}
-        {!viewing && show('facilities') && <div style={ord('facilities')} className="dash-strips empty:hidden"><FacilitiesStrip profile={profile} /></div>}
-
-        {/* Онлайн стаи — децата на ОРЕС, с които работя */}
-        {show('ores') && <div style={ord('ores')} className="dash-strips empty:hidden"><OnlineRoomStrip profile={profile} currentYearId={currentYear.id} /></div>}
-
-        {/* Онлайн стаи на паралелките (грипна ваканция) — отворените стаи и въпросите от родители */}
-        {show('classroom') && <div style={ord('classroom')} className="dash-strips empty:hidden"><ClassRoomStrip profile={profile} currentYearId={currentYear.id} /></div>}
-
-        {/* Отсъстващи деца — класният отразява, терапевтите и учителите на детето виждат */}
-        {!isSecretary && profile.role !== 'support' && show('absent') && <div style={ord('absent')} className="dash-strips empty:hidden"><StudentAbsentStrip profile={profile} currentYearId={currentYear.id} /></div>}
-
-        {/* Днес отсъстват — за всички колеги (управата го има в оперативния панел) */}
-        {!isAdmin && !isDirector && show('todayAbsent') && <div style={ord('todayAbsent')} className="dash-strips empty:hidden"><TodayAbsentStrip /></div>}
-
-        {/* Календар — моята седмица (по-компактен); до него за класните — учебните планове от училищата */}
-        {((!viewing && show('calendar')) || schoolGroups) && (
-          <div style={ord('calendar')} className={`lg:col-span-2 ${!viewing && show('calendar') && schoolGroups ? 'grid grid-cols-1 lg:grid-cols-3 gap-4' : ''}`}>
-            {!viewing && show('calendar') && (
-              <div className={schoolGroups ? 'lg:col-span-2 min-w-0' : ''}>
-                <CalendarWidget me={{ id: profile.id, role: profile.role, isCoordinator: profile.is_coordinator === true }} />
-              </div>
-            )}
-            {schoolGroups && <SchoolFilesCardClient groups={schoolGroups} />}
-          </div>
-        )}
-      </div>
+      {/* Картите на таблото — като в Cloudflare: влачат се (⋮⋮), смаляват/разширяват (ъгълът или ⇔), скриват (×),
+          връщат („+ Добави карта“); останалите се наместват плавно. Кратките ленти по две на ред, широките — на цял.
+          Празна карта (компонентът не връща нищо) не заема място. */}
+      <DashGrid
+        readOnly={!!viewing}
+        items={[
+          // спонтанен неучебен ден — днес или в следващите дни
+          show('nonschool') && { key: 'nonschool', node: <NonSchoolDayStrip /> },
+          // ИФО децата днес: помощници — търсене сред всички; управа — всички ИФО; останалите — само своите
+          !isSecretary && show('ifoToday') && { key: 'ifoToday', node: profile.role === 'support'
+            ? <IfoTodayCard currentYearId={currentYear.id} search />
+            : ['admin', 'zdud', 'director'].includes(profile.role)
+              ? <IfoTodayCard currentYearId={currentYear.id} />
+              : <IfoTodayCard currentYearId={currentYear.id} staffId={profile.id} /> },
+          !viewing && show('visit') && { key: 'visit', node: <VisitStrip profile={profile} /> },
+          !viewing && show('control') && { key: 'control', node: <ControlStrip profile={profile} /> },
+          !viewing && !dutyTop && show('duty') && { key: 'duty', node: <DutyStrip staffId={profile.id} role={profile.role} /> },
+          !viewing && show('council') && { key: 'council', node: <CouncilStrip staffId={profile.id} /> },
+          !viewing && show('facilities') && { key: 'facilities', node: <FacilitiesStrip profile={profile} /> },
+          show('ores') && { key: 'ores', node: <OnlineRoomStrip profile={profile} currentYearId={currentYear.id} /> },
+          show('classroom') && { key: 'classroom', node: <ClassRoomStrip profile={profile} currentYearId={currentYear.id} /> },
+          !isSecretary && profile.role !== 'support' && show('absent') && { key: 'absent', node: <StudentAbsentStrip profile={profile} currentYearId={currentYear.id} /> },
+          !isAdmin && !isDirector && show('todayAbsent') && { key: 'todayAbsent', node: <TodayAbsentStrip /> },
+          // календар — моята седмица; до него за класните — учебните планове от училищата
+          ((!viewing && show('calendar')) || schoolGroups) && { key: !viewing && show('calendar') ? 'calendar' : 'schoolFiles', node: (
+            <div className={!viewing && show('calendar') && schoolGroups ? 'grid grid-cols-1 lg:grid-cols-3 gap-4' : ''}>
+              {!viewing && show('calendar') && (
+                <div className={schoolGroups ? 'lg:col-span-2 min-w-0' : ''}>
+                  <CalendarWidget me={{ id: profile.id, role: profile.role, isCoordinator: profile.is_coordinator === true }} />
+                </div>
+              )}
+              {schoolGroups && <SchoolFilesCardClient groups={schoolGroups} />}
+            </div>
+          ) },
+        ].filter(Boolean).map((x: any) => {
+          const w = DASH_WIDGETS.find(d => d.key === x.key)
+          return { key: x.key, node: x.node, label: w?.label || 'Учебни планове', strip: !(w?.wide ?? true) }
+        })}
+        order={order}
+        sizes={{ ...sizes, schoolFiles: 2 }}
+        hidden={Array.from(hidden)}
+        addable={widgetsFor(profile.role).filter(w => !w.fixed).map(w => ({ key: w.key, label: w.label, hint: w.hint }))}
+        orderCookie={orderKey} sizeCookie={sizeKey} hiddenCookie={dashKey}
+      />
 
       {/* Dashboard по роля */}
       <div className="transition-all duration-500">
