@@ -47,3 +47,16 @@ export function widgetOrder(cookieValue?: string | null): string[] {
   const saved = (cookieValue || '').split(',').filter(k => all.includes(k))
   return [...saved, ...all.filter(k => !saved.includes(k))]
 }
+
+// Размер на картата в таблото (влачене на ъгъла / бутона ⇔): 1 = половин ред, 2 = цял ред (на голям екран).
+// Пази се в бисквитка „ключ:размер,…“; без избор — по подразбиране (wide → 2).
+export const sizeCookie = (staffId: string) => `eis_dash_size_${staffId}`
+export function widgetSizes(cookieValue?: string | null): Record<string, 1 | 2> {
+  const out: Record<string, 1 | 2> = {}
+  DASH_WIDGETS.forEach(w => { out[w.key] = w.wide ? 2 : 1 })
+  ;(cookieValue || '').split(',').forEach(p => {
+    const [k, v] = p.split(':')
+    if (k in out && (v === '1' || v === '2')) out[k] = Number(v) as 1 | 2
+  })
+  return out
+}
