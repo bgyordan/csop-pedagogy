@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
 import { smartMatch } from '@/lib/search'
 import { createClient } from '@/lib/supabase/client'
-import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, ChevronLeft, ChevronRight, Download, AlertTriangle, FileText, Lock } from 'lucide-react'
+import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, Download, AlertTriangle, FileText, Lock } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { cn } from '@/lib/utils'
 import { saveLeavePeriods, generateSubstitution, generatePartOrder, attachPartToMainOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
@@ -150,14 +150,14 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const [step, setStep] = useState<Step>(initialTodo ?? 'all')
   const todo = step !== 'all' ? step : null
   // ден от лентата „Тази седмица“ (ISO) — показва само отсъстващите в този ден
-  const [day, setDay] = useState<string | null>(null)
-  const [weekOff, setWeekOff] = useState(0)
+  // ред, към който е отведен потребителят („Отвори записа“) — свети няколко секунди
+  const [highlightId, setHighlightId] = useState<string | null>(null)
   // вид: болничен / отпуск / друго
   const [kind, setKind] = useState('')
   // Подредба с клик върху заглавието на колоната (като в регистъра „Заповеди“): <колона>_asc / _desc.
   // По подразбиране 'when': първо текущите, после предстоящите (най-близките горе), накрая миналите —
   // така новите отсъствия (напр. за празниците) са горе, а не най-долу при „без заповед“.
-  const [sort, setSort] = useState('when')
+  const [sort, setSort] = useState('entered')   // по подразбиране: последно въведените горе (и последният № заповед)
   const [moreOpen, setMoreOpen] = useState(false)
   // отпуск в няколко периода: „Създай заповед“ само на период 1 — заповедта е обща (същият заместник, без разпределение по дни)
   const sharedOrderWithFirst = (r: SubRow) => {
@@ -460,7 +460,6 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     const per = periodIdx >= 0 ? SCHOOL_MONTHS_FILTER[periodIdx] : null
     return rows.filter(r => {
       if (step !== 'all' && stepOf(r) !== step) return false
-      if (day && !(r.dateFrom <= day && r.dateTo >= day)) return false
       if (npOnly && !r.bsch) return false
       if (!showAbsentOnly && isAbsentOnly(r)) return false
       if (kind && r.reason !== kind) return false
@@ -468,7 +467,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       if (q && !(smartMatch(r.absentName, q) || smartMatch(r.substituteName || '', q))) return false
       return true
     })
-  }, [rows, search, npOnly, periodIdx, showAbsentOnly, step, day, kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, search, npOnly, periodIdx, showAbsentOnly, step, kind]) // eslint-disable-line react-hooks/exhaustive-deps
   const absentOnlyCount = useMemo(() => rows.filter(isAbsentOnly).length, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
   const stepCount = useMemo(() => {
     const vis = rows.filter(r => !r.group || r.group.i === 1)
@@ -479,21 +478,6 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // стъпката се изпразни (напр. издадена е последната заповед) → обратно към „Всички“
   useEffect(() => { if (step !== 'all' && step !== 'done' && stepCount[step] === 0) setStep('all') }, [step, stepCount])
 
-  // „Тази седмица“: пн–пт; за всеки ден — колко отсъстват и колко още нямат заместник
-  const week = useMemo(() => {
-    const t = sofiaTodayIso()
-    const base = new Date(t + 'T12:00:00Z')
-    const dow = (base.getUTCDay() + 6) % 7   // пн = 0
-    base.setUTCDate(base.getUTCDate() - dow + weekOff * 7)
-    const WD = ['пн', 'вт', 'ср', 'чт', 'пт']
-    return WD.map((wd, i) => {
-      const d = new Date(base); d.setUTCDate(base.getUTCDate() + i)
-      const iso = d.toISOString().slice(0, 10)
-      const on = rows.filter(r => r.dateFrom <= iso && r.dateTo >= iso)
-      const open = on.filter(r => needsSub(r) || (r.gaps || []).some(g => g.days?.includes(iso) || (g.from <= iso && g.to >= iso))).length
-      return { iso, wd, label: `${iso.slice(8, 10)}.${iso.slice(5, 7)}`, n: new Set(on.map(r => r.absentStaffId)).size, open, isToday: iso === t }
-    })
-  }, [rows, weekOff]) // eslint-disable-line react-hooks/exhaustive-deps
 
 
   // отпуск в няколко периода (едно заявление, една заповед) — в списъка е ЕДИН ред, както всички други:
@@ -562,6 +546,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           return bg(x, y) * k
         }
         case 'to': return a.dateTo.localeCompare(b.dateTo) * k
+        // кога е въведено: най-новите горе (asc — най-старите)
+        case 'entered': return (b.createdAt || '').localeCompare(a.createdAt || '') * (dir === 'asc' ? -1 : 1)
         case 'when': {
           const pa = isPast(a), pb = isPast(b)
           if (pa !== pb) return pa ? 1 : -1                // минали — накрая
@@ -584,7 +570,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       ]
     }
     // по подразбиране — на секции: Днес · Предстоящи · Минали
-    if (key === 'when' && !day) {
+    if (key === 'when') {
       const now = items.filter(r => !isPast(r) && r.dateFrom <= today)
       const next = items.filter(r => r.dateFrom > today)
       const past = items.filter(isPast)
@@ -595,7 +581,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       ]
     }
     return [{ key: 'all', label: '', items }]
-  }, [collapsed, sort, step, day, leavePeriods]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [collapsed, sort, step, leavePeriods]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function mapRow(r: any): SubRow {
     return {
@@ -606,11 +592,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       substituteId: r.substitute_staff_id, dateFrom: r.date_from, dateTo: r.date_to,
            reason: r.reason, hasOrder: !!r.substitution_order_id, bsch: r.bsch_eligible === true, ktArticle: r.kt_article,
       manualNumber: r.manual_order_number || null, manualDate: r.manual_order_date || null, noOrder: r.no_order_needed === true,
-      overNorm: r.over_norm !== false,
+      overNorm: r.over_norm !== false, createdAt: r.created_at || null,
       assigns: [], partOrders: [], conflicts: [], noCover: [], gaps: [], gapOk: [],
     } as SubRow
   }
-  const selectCols = `id, date_from, date_to, reason, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, kt_article, over_norm,
+  const selectCols = `id, created_at, date_from, date_to, reason, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, kt_article, over_norm,
     absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role),
     sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`
 
@@ -664,7 +650,13 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     for (const r of runs) { try { await markNoCover(substitutionId, absent, r.from, r.to) } catch { /* noop */ } }
   }
 
+  // „Запази“ никога не остава да се върти: ако сървърът е обновен, докато страницата е отворена,
+  // старата страница не намира функциите му → грешка → съобщение вместо вечно въртене
   async function saveNew() {
+    try { await saveNewInner() }
+    catch { setSaving(false); toast('Записът не мина — вероятно ЕИС е обновена. Презаредете страницата (F5) и опитайте пак.', 'error') }
+  }
+  async function saveNewInner() {
     if (!absentId || !from || !to) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (nExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
     for (const p of nExtra) { const d2 = await overlapMsg(absentId, p.from, p.to); if (d2) { toast(d2, 'error'); return } }
@@ -761,6 +753,17 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (ranges.length > 0) { setPendingRanges(ranges); setMultiOpen(true) }
     else { setPendingRanges(null); setMultiOpen(false); setDayMap({}) }
   }
+  // „Отвори записа“ от предупреждението: затваря новата форма, маха филтрите, отвежда до реда
+  // (свети няколко секунди, за да се види къде е) и го отваря за редакция
+  function goToRow(r: SubRow) {
+    setShowNew(false)
+    setSearch(''); setStep('all'); setPeriodIdx(-1); setKind(''); setNpOnly(false); setShowAbsentOnly(true)
+    setHighlightId(r.id)
+    setTimeout(() => document.getElementById(`sub-${r.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
+    setTimeout(() => startEdit(r), 500)
+    setTimeout(() => setHighlightId(h => (h === r.id ? null : h)), 7000)
+  }
+
   function startEdit(r: SubRow) {
     setEditId(r.id)
     setDayMap({}); setSchoolDays([])
@@ -788,7 +791,13 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
 
   function closeEdit() { setEditId(null); resetMulti() }
 
+  // „Запази“ никога не остава да се върти: ако сървърът е обновен, докато страницата е отворена,
+  // старата страница не намира функциите му → грешка → съобщение вместо вечно въртене
   async function saveEdit() {
+    try { await saveEditInner() }
+    catch { setESaving(false); toast('Записът не мина — вероятно ЕИС е обновена. Презаредете страницата (F5) и опитайте пак.', 'error') }
+  }
+  async function saveEditInner() {
     if (!editId || !eAbsent || !eFrom || !eTo) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (eExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
     if (isOpenEnd(eTo) && (multiOpen || eExtra.length)) { toast('При „не се знае до кога“ изберете един заместник и един период — разпределение по дни се прави, когато има крайна дата', 'error'); return }
@@ -919,6 +928,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           {/* на телефон заглавният ред е скрит — там подредбата е от това меню */}
           <select value={sort} onChange={e => setSort(e.target.value)} title="Подредба"
             className="md:hidden text-xs font-medium border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 text-[#0f2240] focus:outline-none focus:border-slate-400 flex-shrink-0 cursor-pointer">
+            <option value="entered">Последно въведени горе</option>
             <option value="when">Сега и предстоящи първо</option>
             <option value="order_desc">По № заповед (най-новите)</option>
             <option value="order_asc">По № заповед (най-старите)</option>
@@ -930,7 +940,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           <div className="relative flex-shrink-0">
             <button type="button" onClick={() => setMoreOpen(v => !v)}
               className={`inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl border transition-colors whitespace-nowrap ${
-                (npOnly || kind || !showAbsentOnly) ? 'bg-slate-100 border-slate-300 text-slate-800 font-medium' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                (npOnly || kind || !showAbsentOnly || periodIdx >= 0) ? 'bg-slate-100 border-slate-300 text-slate-800 font-medium' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}>
               Още <ChevronDown size={12} className={moreOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
             </button>
@@ -946,6 +956,14 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                     <option value="other">Други</option>
                   </select>
                 </label>
+                <label className="block">
+                  <span className="text-[11px] text-slate-500">Месец</span>
+                  <select value={periodIdx} onChange={e => setPeriodIdx(Number(e.target.value))}
+                    className="mt-0.5 w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50">
+                    <option value={-1}>Всички месеци</option>
+                    {SCHOOL_MONTHS_FILTER.map((m, i) => <option key={i} value={i}>{m.label}</option>)}
+                  </select>
+                </label>
                 <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={npOnly} onChange={e => setNpOnly(e.target.checked)} /> само по НП
                 </label>
@@ -954,8 +972,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                     <input type="checkbox" checked={!showAbsentOnly} onChange={e => setShowAbsentOnly(!e.target.checked)} /> скрий незаместваните ({absentOnlyCount})
                   </label>
                 )}
-                {(npOnly || kind || !showAbsentOnly) && (
-                  <button type="button" onClick={() => { setNpOnly(false); setKind(''); setShowAbsentOnly(true) }}
+                {(npOnly || kind || !showAbsentOnly || periodIdx >= 0) && (
+                  <button type="button" onClick={() => { setNpOnly(false); setKind(''); setShowAbsentOnly(true); setPeriodIdx(-1) }}
                     className="text-[11px] text-slate-500 hover:text-slate-800 underline">изчисти</button>
                 )}
               </div>
@@ -964,43 +982,15 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
         </div>
       </div>
 
-      {/* Тази седмица — кой отсъства по дни; червено = още без заместник. Клик върху ден = само него */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-2 shadow-[0_1px_6px_rgba(15,34,64,0.08)]">
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => { setWeekOff(w => w - 1); setDay(null) }} title="Предишна седмица"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-50"><ChevronLeft size={15} /></button>
-          <div className="grid grid-cols-5 gap-1.5 flex-1">
-            {week.map(d => (
-              <button key={d.iso} type="button" onClick={() => setDay(day === d.iso ? null : d.iso)}
-                className={`rounded-xl border px-2 py-1.5 text-left transition ${day === d.iso ? 'border-[#0f2240] ring-1 ring-[#0f2240] bg-slate-50' : d.isToday ? 'border-slate-400 bg-slate-50/60' : 'border-slate-200 hover:border-slate-400'}`}>
-                <div className="text-[10px] uppercase tracking-wider text-slate-500">{d.wd} {d.label}{d.isToday ? ' · днес' : ''}</div>
-                <div className="flex items-baseline gap-1.5 mt-0.5">
-                  <span className="text-sm font-semibold text-slate-800 tabular-nums">{d.n}</span>
-                  <span className="text-[10px] text-slate-400">отс.</span>
-                  {d.open > 0 && <span className="ml-auto text-[10px] font-semibold text-red-600 tabular-nums" title="без заместник">{d.open} без зам.</span>}
-                </div>
-              </button>
-            ))}
-          </div>
-          <button type="button" onClick={() => { setWeekOff(w => w + 1); setDay(null) }} title="Следваща седмица"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-50"><ChevronRight size={15} /></button>
-        </div>
-        {weekOff !== 0 && (
-          <button type="button" onClick={() => { setWeekOff(0); setDay(null) }} className="mt-1 ml-9 text-[11px] text-slate-500 hover:text-slate-800 underline">към тази седмица</button>
-        )}
-      </div>
-
       {/* Стъпки: какво чака действие — и колко */}
       <div className="flex items-center gap-2 flex-wrap">
         {([
           ['all', 'Всички', 'text-slate-400'],
           ['nosub', '① Без заместник', 'text-red-600 font-semibold'],
           ['noorder', '② Без заповед', 'text-amber-600 font-semibold'],
-          ['done', '✓ Готови', 'text-emerald-600'],
-          ['absent', 'Не се заместват', 'text-slate-400'],
         ] as const).map(([k, label, tone]) => {
           const n = stepCount[k]
-          if (n === 0 && (k === 'nosub' || k === 'noorder' || k === 'absent')) return null
+          if (n === 0 && k !== 'all') return null
           return (
             <button key={k} type="button" onClick={() => setStep(k)}
               className={`px-3 py-1.5 rounded-full border text-xs whitespace-nowrap transition ${step === k ? 'text-white border-[#0f2240]' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'}`}
@@ -1009,22 +999,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             </button>
           )
         })}
-        <select value={periodIdx} onChange={e => setPeriodIdx(Number(e.target.value))} title="Месец"
-          className={`ml-auto text-xs border rounded-full px-3 py-1.5 cursor-pointer focus:outline-none ${periodIdx >= 0 ? 'border-[#0f2240] text-[#0f2240] font-medium bg-slate-50' : 'border-slate-200 text-slate-600 bg-white'}`}>
-          <option value={-1}>Всички месеци</option>
-          {SCHOOL_MONTHS_FILTER.map((m, i) => <option key={i} value={i}>{m.label}</option>)}
-        </select>
-        {sort !== 'when' && (
-          <button type="button" onClick={() => setSort('when')} className="text-[11px] text-slate-500 hover:text-slate-800 underline whitespace-nowrap">подреди: сега първо</button>
+        {sort !== 'entered' && (
+          <button type="button" onClick={() => setSort('entered')} className="ml-auto text-[11px] text-slate-500 hover:text-slate-800 underline whitespace-nowrap">подреди: последно въведени горе</button>
         )}
       </div>
-      {day && (
-        <div className="flex items-center gap-2 text-xs text-slate-600 px-1">
-          Само отсъстващите на <b className="text-slate-800">{fmt(day)}</b>
-          <button type="button" onClick={() => setDay(null)} className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 underline"><X size={12} /> всички дни</button>
-        </div>
-      )}
-
       {showNew && (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
@@ -1083,11 +1061,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   <div key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-amber-900">
                     <AlertTriangle size={14} className="text-amber-500 shrink-0" />
                     <span>
-                      За {r?.absentName || 'този колега'} вече има отсъствие {x.from === x.to ? fmt(x.from) : `${fmt(x.from)} – ${fmt(x.to)}`}
-                      {r && <span className="font-light"> · заместник: {who || 'няма'}{ord ? ` · заповед № ${ord.n}` : ''}</span>}
+                      За {r?.absentName || 'този колега'} вече има въведено отсъствие <b className="font-medium">{x.from === x.to ? fmt(x.from) : `${fmt(x.from)} – ${fmt(x.to)}`}</b>
+                      {r && <span className="font-light">{REASON_BADGE[r.reason] ? ` (${REASON_BADGE[r.reason].label.toLowerCase()})` : ''} · {r.contract ? 'по споразумение' : `заместник: ${who || 'няма'}`}{ord ? ` · заповед № ${ord.n}` : ''}{r.createdAt ? ` · въведено ${fmt(r.createdAt.slice(0, 10))}` : ''}</span>}
                     </span>
                     {r ? (
-                      <button type="button" onClick={() => { setShowNew(false); startEdit(r) }}
+                      <button type="button" onClick={() => goToRow(r)}
                         className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-amber-300 text-amber-800 hover:bg-amber-100">
                         <Pencil size={12} /> Отвори записа
                       </button>
@@ -1095,7 +1073,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   </div>
                 )
               })}
-              <p className="text-[11px] font-light text-amber-800">Промени (заместник, дни, часовете, в които колегата сам замества) се правят в съществуващия запис — втори за същите дни не се въвежда.</p>
+              <p className="text-[11px] font-light text-amber-800">Един човек — едно отсъствие за едни и същи дни. „Отвори записа“ показва реда в списъка и го отваря: там смени датите, заместника или изберете „По споразумение“.</p>
             </div>
           )}
           {newSubstitutable && !existingNew.length && (<>
@@ -1192,10 +1170,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           <div className="bg-white border border-slate-200 rounded-2xl px-6 py-14 text-center shadow-[0_1px_6px_rgba(15,34,64,0.08)]">
             <div className="mx-auto mb-3 w-11 h-11 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400"><CalendarClock size={20} /></div>
             <p className="text-sm text-slate-500">
-              {search ? <>Няма резултати за „<span className="text-slate-700">{search}</span>“.</> : npOnly || todo || day || kind || periodIdx >= 0 ? 'Няма замествания по този филтър.' : 'Още няма замествания.'}
+              {search ? <>Няма резултати за „<span className="text-slate-700">{search}</span>“.</> : npOnly || todo || kind || periodIdx >= 0 ? 'Няма замествания по този филтър.' : 'Още няма замествания.'}
             </p>
-            {(search || npOnly || todo || day || kind || periodIdx >= 0) && (
-              <button type="button" onClick={() => { setSearch(''); setNpOnly(false); setPeriodIdx(-1); setStep('all'); setDay(null); setKind('') }}
+            {(search || npOnly || todo || kind || periodIdx >= 0) && (
+              <button type="button" onClick={() => { setSearch(''); setNpOnly(false); setPeriodIdx(-1); setStep('all'); setKind('') }}
                 className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50">
                 Изчисти филтрите
               </button>
@@ -1217,7 +1195,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           const doneParts = r.partOrders.filter(p => p.orderNumber)
           const canOpen = multi || r.gapOk.length > 0 || r.noCover.length > 0 || doneParts.length > 0
           return (
-            <div key={r.id} className={`bg-white border rounded-2xl transition-all group shadow-[0_1px_4px_rgba(15,34,64,0.06)] ${isTodo(r) ? 'border-l-[3px] border-l-amber-400' : ''} ${isOpen ? 'border-slate-400 shadow-[0_2px_8px_rgba(15,34,64,0.10)]' : 'border-slate-200 hover:border-slate-400 hover:shadow-[0_2px_8px_rgba(15,34,64,0.10)]'} ${idx % 2 === 1 && !isOpen ? 'bg-slate-50/40' : ''}`}>
+            <div key={r.id} id={`sub-${r.id}`} className={`bg-white border rounded-2xl transition-all group shadow-[0_1px_4px_rgba(15,34,64,0.06)] scroll-mt-24 ${highlightId === r.id ? 'ring-2 ring-amber-400 ring-offset-2' : ''} ${isTodo(r) ? 'border-l-[3px] border-l-amber-400' : ''} ${isOpen ? 'border-slate-400 shadow-[0_2px_8px_rgba(15,34,64,0.10)]' : 'border-slate-200 hover:border-slate-400 hover:shadow-[0_2px_8px_rgba(15,34,64,0.10)]'} ${idx % 2 === 1 && !isOpen ? 'bg-slate-50/40' : ''}`}>
             <div onClick={canOpen ? () => (multi ? toggleOpen(r) : setOpenId(isOpen ? null : r.id)) : undefined}
               title={multi ? 'Покажи кой кои дни замества' : canOpen ? 'Покажи решените дни' : undefined}
               className={`px-3 py-2 grid grid-cols-1 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_132px_250px] gap-2 md:gap-3 md:items-center ${canOpen ? 'cursor-pointer' : ''}`}>
@@ -1261,6 +1239,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   <span key={p.from} className="block whitespace-nowrap">{p.from === p.to ? fmt(p.from) : `${fmt(p.from).slice(0, 5)} – ${fmt(p.to)}`}</span>
                 ))}
                 {dayCount(r) !== null && <span className="block text-[10.5px] text-slate-400">{dayCount(r) === 1 ? '1 уч. ден' : `${dayCount(r)} уч. дни`}</span>}
+                {r.createdAt && <span className="block text-[10.5px] text-slate-400" title="Кога е въведено в ЕИС">въведено {fmt(r.createdAt.slice(0, 10)).slice(0, 5)}</span>}
               </span>
               {/* СЪСТОЯНИЕ — един цветен етикет и най-много едно действие */}
               <div className="flex items-center justify-end gap-1.5 flex-nowrap" onClick={e => e.stopPropagation()}>
