@@ -5,8 +5,8 @@ import { Loader2, Search, FileDown, Check, X, Inbox, Banknote, RotateCcw, AlertT
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { smartMatch } from '@/lib/search'
 import { declarationPeriods, defaultPeriod, deadlineOf, sofiaTodayIso, DEADLINE_ACTIVE } from '@/lib/declaration-periods'
-import { effectiveRates, type LecturerRates } from '@/lib/lecturer-rates'
-import { generateLecturerPaymentOrder, generateMonthlyNPDeclaration, generateMonthlyBudgetDeclaration, generateMonthlyDeclarationsBatch } from '@/lib/docx-substitution'
+import { type LecturerRates } from '@/lib/lecturer-rates'
+import { generateMonthlyNPDeclaration, generateMonthlyBudgetDeclaration, generateMonthlyDeclarationsBatch } from '@/lib/docx-substitution'
 import { downloadLecturerDeclarations, declPeriodLabel } from '@/lib/lecturer-decl'
 import WorkshopsCheck from './WorkshopsCheck'
 import DeclOverview from './DeclOverview'
@@ -48,7 +48,6 @@ function fmtIso(ts: string) {
 
 export default function CheckClient({ rates }: { rates: LecturerRates }) {
   const { toast } = useToast()
-  const R = effectiveRates(rates)
   const today = sofiaTodayIso()
   const months = useMemo(() => declarationPeriods('sub'), [])
   const overPeriods = useMemo(() => declarationPeriods('over'), [])
@@ -135,28 +134,6 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
       if (action === 'unpaid') next.paidAt = null
       return [...rest, next]
     })
-  }
-
-  // заповед за изплащане — само проверените (ОК) декларации от таба
-  const [genning, setGenning] = useState(false)
-  const [orderMenu, setOrderMenu] = useState(false)
-  async function paymentOrder(mode: 'combined' | 'separate' = 'combined') {
-    setOrderMenu(false)
-    const okRows = tabRows.map(r => {
-      const ok = (k: CheckKind) => { const c = cellsOf(r).find(x => x.kind === k); return c && ['ok', 'paid'].includes(st(r, c).key) ? c.hours : 0 }
-      return { name: r.name, position: r.position, overNorm: tab === 'over' ? ok('over') : 0, budgetSub: tab === 'sub' ? ok('sub_budget') : 0, np: tab === 'sub' ? ok('sub_np') : 0 }
-    }).filter(x => x.overNorm + x.budgetSub + x.np > 0)
-    if (!okRows.length) { toast('Няма проверени декларации за заповед', 'error'); return }
-    const notOk = tabRows.length - okRows.length
-    if (notOk > 0 && !await confirmDialog(`${notOk} служители още нямат проверена декларация и няма да влязат в заповедта. Продължаваме ли?`)) return
-    setGenning(true)
-    try {
-      await generateLecturerPaymentOrder({
-        periodLabel: `${tab === 'over' && over ? over.label : month.label} г.`, yearName: '',
-        rateOver: R.over, rateSub: R.sub, rateNp: R.np, rows: okRows,
-      }, mode)
-    } catch { /* */ }
-    setGenning(false)
   }
 
   // Декларации за заместване — за печат вместо колегите (Ванина ги разнася за подпис)
@@ -299,24 +276,6 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                   <FileSpreadsheet size={14} /> МОН отчет (НП)
                 </Link>
               )}
-              <div className="relative">
-                <button onClick={() => tab === 'sub' ? setOrderMenu(o => !o) : paymentOrder()} disabled={genning}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-sm text-teal-800 hover:bg-teal-100 disabled:opacity-50">
-                  {genning ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Заповед за изплащане
-                </button>
-                {orderMenu && (
-                  <div className="absolute right-0 z-30 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
-                    <button onClick={() => paymentOrder('separate')} className="w-full text-left px-3 py-2 rounded-lg hover:bg-teal-50">
-                      <div className="text-sm text-slate-800">Две отделни заповеди</div>
-                      <div className="text-[11px] text-slate-400 font-light">бюджет и НП — в един файл, всяка на своя страница; НП-заповедта е за портала</div>
-                    </button>
-                    <button onClick={() => paymentOrder('combined')} className="w-full text-left px-3 py-2 rounded-lg hover:bg-teal-50">
-                      <div className="text-sm text-slate-800">Обща заповед</div>
-                      <div className="text-[11px] text-slate-400 font-light">една заповед с две точки — бюджет и НП</div>
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
 

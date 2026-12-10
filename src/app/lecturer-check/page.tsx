@@ -27,7 +27,7 @@ export default async function LecturerCheckPage() {
         </div>
         <div>
           <h1 className="text-xl md:text-2xl font-semibold text-slate-800 tracking-tight">Отчитане лекторски</h1>
-          <p className="text-sm text-slate-500 font-light mt-0.5">Подписаните декларации — сверяване със системата, отметки и заповед за изплащане</p>
+          <p className="text-sm text-slate-500 font-light mt-0.5">Подписаните декларации — сверяване със системата и отметки</p>
         </div>
       </header>
       <LecturerNav group="check" role={me?.role} position={(me as any)?.position} />

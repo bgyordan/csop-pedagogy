@@ -1,7 +1,7 @@
 // „Работилници за родители“ — Word файловете:
-//  • декларация + отчет-протокол на водещия за месеца (1:1 с хартиената бланка);
-//  • заповед за изплащане за месеца (проверените декларации).
-import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, ShadingType, VerticalAlign, TabStopType } from 'docx'
+//  • декларация + отчет-протокол на водещия за месеца (1:1 с хартиената бланка).
+//  Заповед за изплащане не се прави — сумата е в декларацията, плащането — по организиращата заповед.
+import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, ShadingType, VerticalAlign } from 'docx'
 import { saveAs } from 'file-saver'
 import { header } from './docx-substitution'
 import { workshopHours, hoursText, eurText, sumOf, dmy, type Workshop } from './parent-workshops'
@@ -88,60 +88,4 @@ export async function generateWorkshopDeclarations(list: WorkshopDeclData[], fil
   const blob = await Packer.toBlob(doc)
   const who = list.length === 1 ? list[0].name.replace(/\s+/g, '_') : 'всички'
   saveAs(blob, `декларация_работилници_${who}_${list[0].monthLabel.replace(/\s+/g, '_')}${fileTag}.docx`)
-}
-
-export type WorkshopPaymentData = {
-  monthLabel: string
-  orgOrderRef: string        // заповедта за организиране („Заповед № 012/20.09.2026г.“)
-  rate: number
-  director: string
-  accountant: string
-  rows: { name: string; position: string; hours: number }[]
-}
-
-/** Заповед за изплащане на възнагражденията за месеца */
-export async function generateWorkshopPaymentOrder(d: WorkshopPaymentData) {
-  const doc = new Document({ styles: { default: { document: { run: { font: F, size: 24 } } } }, sections: [{ properties: { page: PAGE }, children: paymentChildren(d) }] })
-  const blob = await Packer.toBlob(doc)
-  saveAs(blob, `заповед_изплащане_работилници_${d.monthLabel.replace(/\s+/g, '_')}.docx`)
-}
-
-export function paymentChildren(d: WorkshopPaymentData): any[] {
-  const out: any[] = []
-  header().forEach(p => out.push(p))
-  out.push(P([t('ЗАПОВЕД', { bold: true, size: 30 })], { alignment: AlignmentType.CENTER, spacing: { before: 120, after: 40 } }))
-  out.push(P([t('№ ............ / ............ г.')], { alignment: AlignmentType.CENTER, spacing: { after: 200 } }))
-  const ref = d.orgOrderRef.replace(/^Заповед\s*/, '')
-  out.push(P([
-    t('На основание чл. 259, ал. 1 от Закона за предучилищното и училищното образование, във връзка с '),
-    t(`Заповед ${ref}`), t(' за организиране на „Работилници за родители“, Вътрешните правила за работната заплата и подадените декларации и отчет-протоколи за проведените работилници през '),
-    t(`${d.monthLabel} г.`, { bold: true }), t(','),
-  ], { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 567 }, spacing: { after: 160, line: 300 } }))
-  out.push(P([t('НАРЕЖДАМ:', { bold: true })], { alignment: AlignmentType.CENTER, spacing: { after: 160 } }))
-  out.push(P([t(`1. Да се изплати възнаграждение за реално проведените „Работилници за родители“ през ${d.monthLabel} г. в размер на ${eurText(d.rate)} € за един астрономически час, както следва:`)],
-    { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 567 }, spacing: { after: 100, line: 300 } }))
-
-  const rows: TableRow[] = [new TableRow({ tableHeader: true, children: [
-    cell('№', { bold: true, shade: true }), cell('Име и фамилия', { bold: true, shade: true }), cell('Длъжност', { bold: true, shade: true }),
-    cell('Астр. часове', { bold: true, shade: true }), cell('Сума, €', { bold: true, shade: true }),
-  ] })]
-  let tH = 0, tS = 0
-  d.rows.forEach((r, i) => {
-    const s = sumOf(r.hours, d.rate)
-    tH += r.hours; tS += s
-    rows.push(new TableRow({ children: [cell(String(i + 1)), cell(r.name, { align: 'l' }), cell(r.position, { align: 'l' }), cell(hoursText(r.hours)), cell(eurText(s))] }))
-  })
-  rows.push(new TableRow({ children: [cell(''), cell('Общо', { bold: true, align: 'l' }), cell(''), cell(hoursText(Math.round(tH * 100) / 100), { bold: true }), cell(eurText(Math.round(tS * 100) / 100), { bold: true })] }))
-  out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: [500, 3300, 2600, 1400, 1400], rows }))
-
-  const pt = (n: number, x: string) => out.push(P([t(`${n}. ${x}`)], { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 567 }, spacing: { before: 100, after: 60, line: 300 } }))
-  pt(2, 'Сумите да се изплатят по банков път с работната заплата, като се начислят дължимите осигурителни вноски.')
-  pt(3, `Изпълнението на заповедта възлагам на ${d.accountant} – счетоводител.`)
-  pt(4, 'Контрол по изпълнението на заповедта ще упражнявам лично.')
-  out.push(P([t('Заповедта да се доведе до знанието на заинтересованите лица за сведение и изпълнение срещу подпис.')], { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 567 }, spacing: { before: 60, after: 400 } }))
-
-  out.push(P([t('ДИРЕКТОР:', { bold: true }), t('\t.................................')], { tabStops: [{ type: TabStopType.LEFT, position: 5200 }] }))
-  out.push(P([t(`\t/ ${d.director} /`, { size: 22 })], { tabStops: [{ type: TabStopType.LEFT, position: 5200 }], spacing: { after: 360 } }))
-  out.push(P([t('Запознат: ', { bold: true, size: 22 }), t(`${d.accountant} – счетоводител     ..............................`, { size: 22 })]))
-  return out
 }
