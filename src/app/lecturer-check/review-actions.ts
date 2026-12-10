@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getSubstitutionHoursByStaff } from '../substitutions/actions'
+import { periodsOverlap, PERIOD_LABEL } from '@/lib/periods'
 
 // Потвърждава декларация (submitted -> verified)
 export async function verifyDeclaration(declId: string) {
@@ -75,24 +76,34 @@ export async function getLecturerOverview(first: string, last: string) {
   const isAbsent = (staffId: string, d: string) => (abs || []).some((a: any) => a.absent_staff_id === staffId && d >= a.date_from && d <= a.date_to)
 
   type Decl = { id: string; status: string; from: string; to: string; hours: number }
-  type R = { planned: number; declared: number; hasDecl: boolean; np: number; budget: number; by: Record<string, { np: number; budget: number }>; decls: Decl[] }
+  type R = { planned: number; declared: number; ifoPlanned: number; ifoDeclared: number; hasDecl: boolean; np: number; budget: number; by: Record<string, { np: number; budget: number }>; decls: Decl[]; clashes: string[] }
   const rows: Record<string, R> = {}
-  const row = (id: string) => (rows[id] = rows[id] || { planned: 0, declared: 0, hasDecl: false, np: 0, budget: 0, by: {}, decls: [] })
+  const row = (id: string) => (rows[id] = rows[id] || { planned: 0, declared: 0, ifoPlanned: 0, ifoDeclared: 0, hasDecl: false, np: 0, budget: 0, by: {}, decls: [], clashes: [] })
 
-  // над норматив — по заповед (маркираните слотове × учебните дни, без отсъствията)
+  // над норматив — по заповед (маркираните слотове × учебните дни, без отсъствията); ИФО — отделно (своя заповед и декларация)
   const { data: slots } = await supabase.from('lecturer_slots')
-    .select('staff_id, day, date_from, date_to').eq('academic_year_id', cy?.id)
+    .select('id, staff_id, day, period, holder_type, date_from, date_to').eq('academic_year_id', cy?.id)
+  const slotById: Record<string, any> = Object.fromEntries((slots || []).map((s: any) => [s.id, s]))
+  const plannedDates: Record<string, string[]> = {}   // slotId → дати по график (без отсъствията)
   ;(slots || []).forEach((s: any) => {
-    const n = days.filter(c => c.day_of_week === s.day && c.date >= s.date_from && c.date <= s.date_to && !isAbsent(s.staff_id, c.date)).length
-    if (n > 0) row(s.staff_id).planned += n
+    const ds = days.filter(c => c.day_of_week === s.day && c.date >= s.date_from && c.date <= s.date_to && !isAbsent(s.staff_id, c.date)).map(c => c.date)
+    plannedDates[s.id] = ds
+    if (ds.length > 0) { const r = row(s.staff_id); r.planned += ds.length; if (s.holder_type === 'ifo') r.ifoPlanned += ds.length }
   })
 
   // над норматив — декларирани от учителя (датите в периода)
   const { data: decls } = await supabase.from('lecturer_declarations')
     .select('id, staff_id, entries, status, period_from, period_to').lte('period_from', last).gte('period_to', first)
+  const declaredDates: Record<string, Record<string, string[]>> = {}   // staffId → slotId → дати
   ;(decls || []).forEach((d: any) => {
-    const n = ((d.entries as any[]) || []).reduce((a, e) => a + (e.dates || []).filter((x: string) => x >= first && x <= last).length, 0)
-    const r = row(d.staff_id); r.declared += n; r.hasDecl = true
+    let n = 0, ifo = 0
+    ;((d.entries as any[]) || []).forEach(e => {
+      const ds = (e.dates || []).filter((x: string) => x >= first && x <= last)
+      n += ds.length
+      if (slotById[e.slotId]?.holder_type === 'ifo') ifo += ds.length
+      ;((declaredDates[d.staff_id] ||= {})[e.slotId] ||= []).push(...ds)
+    })
+    const r = row(d.staff_id); r.declared += n; r.ifoDeclared += ifo; r.hasDecl = true
     r.decls.push({ id: d.id, status: d.status, from: d.period_from, to: d.period_to, hours: n })
   })
 
@@ -102,6 +113,28 @@ export async function getLecturerOverview(first: string, last: string) {
     const r = row(id); r.np += v.np; r.budget += v.budget
     Object.entries(v.by || {}).forEach(([aid, h]) => {
       const b = (r.by[aid] = r.by[aid] || { np: 0, budget: 0 }); b.np += h.np; b.budget += h.budget
+    })
+  })
+
+  // ЗАСТЪПВАНИЯ: един и същ учебен час платен два пъти — заместване в часа на собствения лекторски над норматив / ИФО,
+  // или заместване на двама отсъстващи в едно и също време. Физически не може → деловодството трябва да го види.
+  const label = (p: number) => `${PERIOD_LABEL[p] ?? p}${p <= 7 ? '. час' : ''}`
+  Object.entries(rows).forEach(([id, r]) => {
+    const byDate: Record<string, { period: number; what: string }[]> = {}
+    const put = (d: string, period: number, what: string) => (byDate[d] ||= []).push({ period, what })
+    ;(slots || []).filter((s: any) => s.staff_id === id).forEach((s: any) => {
+      const ds = r.hasDecl ? (declaredDates[id]?.[s.id] || []) : (plannedDates[s.id] || [])
+      ds.forEach(d => put(d, s.period, s.holder_type === 'ifo' ? 'ИФО' : 'над норматив'))
+    })
+    const subDays = (((sh.data || {})[id]?.days) || []) as { iso: string; items: { period: number; cls: string }[] }[]
+    subDays.forEach(d => d.items.forEach(it => put(d.iso, it.period, `заместване ${it.cls}`)))
+    Object.entries(byDate).sort(([a], [b]) => a.localeCompare(b)).forEach(([d, list]) => {
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j]
+        if (a.what.startsWith('заместване') || b.what.startsWith('заместване')) {
+          if (periodsOverlap(a.period, b.period)) r.clashes.push(`${d.split('-').reverse().slice(0, 2).join('.')}: ${a.what} (${label(a.period)}) ↔ ${b.what} (${label(b.period)})`)
+        }
+      }
     })
   })
 

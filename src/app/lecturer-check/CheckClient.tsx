@@ -84,7 +84,8 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
       ]
     : over && (r.overPlanned + r.overDeclared > 0)
       ? [{ kind: 'over' as const, from: over.from, to: over.to, hours: r.overDeclared || r.overPlanned,
-           extra: r.overDeclared ? `по график ${r.overPlanned}` : 'не е подадена в системата' }]
+           // ИФО е отделна декларация (своя заповед) — на хартия са два листа
+           extra: [r.overIfo > 0 ? `над норматив ${(r.overDeclared || r.overPlanned) - r.overIfo} · ИФО ${r.overIfo}` : '', r.overDeclared ? `по график ${r.overPlanned}` : 'не е подадена в системата'].filter(Boolean).join(' · ') }]
       : []
   const checkOf = (staffId: string, c: Cell) => checks.find(x => x.staffId === staffId && x.kind === c.kind && x.from === c.from && x.to === c.to)
   const st = (r: CheckRow, c: Cell) => stateOf(c.hours, checkOf(r.staffId, c), c.to, today)
@@ -342,6 +343,11 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                     <div className="min-w-0 flex-1">
                       <div className="text-sm text-slate-800 truncate">{r.name}</div>
                       <div className="text-[11px] text-slate-400 font-light truncate">{r.position}</div>
+                      {r.clashes.length > 0 && (
+                        <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-rose-700" title={r.clashes.join('\n')}>
+                          <AlertTriangle size={12} /> застъпване: {r.clashes.length} {r.clashes.length === 1 ? 'час' : 'часа'} платени два пъти — отвори клетката
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {cellsOf(r).map(c => {
@@ -389,6 +395,16 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                           <div className="flex items-center gap-2 text-sm text-slate-400 py-4"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
                         ) : (
                           <DetailTable kind={c.kind} lines={d.lines} />
+                        )}
+                        {r.clashes.length > 0 && (
+                          <div className="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-800 space-y-0.5">
+                            <div className="font-medium flex items-center gap-1.5"><AlertTriangle size={13} /> Застъпване — в един и същи час два платени часа (физически не може):</div>
+                            {r.clashes.map((x, k) => <div key={k}>· {x}</div>)}
+                            <div className="text-rose-700/80 font-light">Провери кой реално е взел часа — заместването в „Отсъствия и замествания“ или часа над норматив („Редакция“ на колегата).</div>
+                          </div>
+                        )}
+                        {d && d !== 'loading' && d.lines.some(l => l.orig !== undefined) && (
+                          <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-800"><AlertTriangle size={13} /> Колегата е махнал часове в декларацията си („Редакция“) — броят се като на хартията.</div>
                         )}
                         {c.kind === 'over' && d && d !== 'loading' && !d.hasDecl && (
                           <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle size={13} /> Колегата още не е подал декларацията през системата — показан е графикът (без дните в отсъствие).</div>
@@ -446,7 +462,7 @@ function DetailTable({ kind, lines }: { kind: CheckKind; lines: DetailLine[] }) 
   const td = 'px-3 py-1.5 text-sm text-slate-700 tabular-nums'
   const sub = kind !== 'over'
   const total = lines.filter(l => !l.mark || l.mark === 'declared').reduce((a, l) => a + l.hours, 0)
-  const MARK: Record<string, string> = { missing: 'не е деклариран', absent: 'в отсъствие' }
+  const MARK: Record<string, string> = { missing: 'не е деклариран', absent: 'в отсъствие', removed: 'махнат от колегата' }
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
       <table className="w-full">
@@ -469,8 +485,11 @@ function DetailTable({ kind, lines }: { kind: CheckKind; lines: DetailLine[] }) 
                 {sub && <td className={td}>{l.orderRef}</td>}
                 <td className={`${td} ${off ? 'text-slate-400' : ''}`}>{l.cls}</td>
                 <td className={`${td} ${off ? 'text-slate-400' : ''}`}>{l.subject}</td>
-                <td className={`${td} text-right ${off ? 'text-slate-400' : ''}`}>{l.hours}</td>
-                <td className={`${td} ${off ? 'text-slate-400 text-xs' : ''}`}>{sub ? l.absent : off ? MARK[l.mark!] : ''}</td>
+                <td className={`${td} text-right ${off ? 'text-slate-400' : ''}`}>
+                  {l.mark === 'removed' ? <span className="line-through">{l.orig}</span> : l.hours}
+                  {l.orig !== undefined && l.mark !== 'removed' && <span className="ml-1 text-[10px] text-amber-700" title="колегата е махнал часове">(от {l.orig})</span>}
+                </td>
+                <td className={`${td} ${off ? 'text-slate-400 text-xs' : ''}`}>{sub ? <>{l.absent}{l.mark === 'removed' && <span className="ml-1 text-amber-700">· {MARK.removed}</span>}</> : off ? MARK[l.mark!] : ''}</td>
               </tr>
             )
           })}

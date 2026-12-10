@@ -420,7 +420,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   }, [ovKey])
   const overlapBox = overlap && (
     <div className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px] space-y-0.5">
-      <div className="font-medium">Заместникът има свои часове по същото време ({overlap.total} {overlap.total === 1 ? 'ден' : 'дни'}):</div>
+      <div className="font-medium">Заместникът има свои часове или друго заместване по същото време ({overlap.total} {overlap.total === 1 ? 'ден' : 'дни'}):</div>
       {overlap.conflicts.map((c, i) => <div key={i}>· {c}</div>)}
       {overlap.total > overlap.conflicts.length && <div>· … и още {overlap.total - overlap.conflicts.length}</div>}
       <div className="text-amber-700/80 pt-0.5">Може да е нормално (замества до обяд, после си води часовете) — провери и реши.</div>

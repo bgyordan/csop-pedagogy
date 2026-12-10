@@ -20,6 +20,7 @@ import { getMyLecturerDates, submitLecturerDeclaration, getMyDeclContext, getMyD
 import { generateAllMyDeclarations } from '@/lib/docx-substitution'
 import { buildLecturerDecls, declPeriodLabel, type DeclItem } from '@/lib/lecturer-decl'
 import { logDeclGenerated } from '@/lib/decl-log-actions'
+import { periodsOverlap, PERIOD_LABEL } from '@/lib/periods'
 
 const fmt = (iso: string) => iso.split('-').reverse().join('.')
 const DAY_L = ['', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък']
@@ -180,6 +181,21 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
     setBusy(false)
   }
 
+  // застъпване: в един и същи час — заместване и мой час над норматив / ИФО, или две замествания (физически не може)
+  const clashes = (() => {
+    const byDate: Record<string, { period: number; what: string }[]> = {}
+    overItems.forEach(i => (byDate[i.iso] ||= []).push({ period: i.period, what: i.holderType === 'ifo' ? 'ИФО' : 'над норматив' }))
+    subRows.forEach(r => (r.items || []).forEach(it => (byDate[dmyToIso(r.date)] ||= []).push({ period: it.period, what: `заместване ${r.cls}` })))
+    const lbl = (p: number) => `${PERIOD_LABEL[p] ?? p}${p <= 7 ? '. час' : ''}`
+    const out: string[] = []
+    Object.entries(byDate).sort(([a], [b]) => a.localeCompare(b)).forEach(([d, l]) => {
+      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++)
+        if ((l[i].what.startsWith('заместване') || l[j].what.startsWith('заместване')) && periodsOverlap(l[i].period, l[j].period))
+          out.push(`${fmt(d).slice(0, 5)}: ${l[i].what} (${lbl(l[i].period)}) и ${l[j].what} (${lbl(l[j].period)})`)
+    })
+    return out
+  })()
+
   const nothing = parts.length === 0 && !(sub?.rows || []).length && over.every(r => !r.dates.length && !(r.off || []).length)
   const inp = 'px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-[#0f2240]'
   const stepBtn = 'w-6 h-6 inline-flex items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:border-[#0f2240] disabled:opacity-30 disabled:hover:border-slate-200'
@@ -234,6 +250,13 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
               Какво ще влезе · {period.label}
               {changed && !edit && <span className="normal-case tracking-normal font-normal text-[11px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100">с ваши корекции</span>}
             </div>
+            {clashes.length > 0 && (
+              <div className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-[12.5px] text-rose-800 space-y-0.5">
+                <div className="font-medium flex items-center gap-1.5"><AlertTriangle size={13} /> В един и същи час — два платени часа:</div>
+                {clashes.map((x, k) => <div key={k}>· {x}</div>)}
+                <div className="text-rose-700/80">Махнете часа, който не сте взели („Редакция“), или се обърнете към ЗДУД.</div>
+              </div>
+            )}
             {parts.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {parts.map(p => (

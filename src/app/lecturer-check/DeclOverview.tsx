@@ -8,9 +8,9 @@ import { smartMatch } from '@/lib/search'
 import type { DeclPeriod } from '@/lib/declaration-periods'
 import { getDeclOverview, type DeclOverviewRow, type DeclKindKey, type DeclState } from './actions'
 
-type Filter = 'all' | 'nogen' | 'nopaper' | 'paper' | 'ok'
-const KIND: Record<DeclKindKey, string> = { np: 'НП', budget: 'Бюджет', over: 'Над норматив', workshop: 'Работилници' }
-const KIND_TAB: Record<DeclKindKey, 'sub' | 'over' | 'ws'> = { np: 'sub', budget: 'sub', over: 'over', workshop: 'ws' }
+type Filter = 'all' | 'nogen' | 'stale' | 'nopaper' | 'paper' | 'ok'
+const KIND: Record<DeclKindKey, string> = { np: 'НП', budget: 'Бюджет', over: 'Над норматив', ifo: 'ИФО', workshop: 'Работилници' }
+const KIND_TAB: Record<DeclKindKey, 'sub' | 'over' | 'ws'> = { np: 'sub', budget: 'sub', over: 'over', ifo: 'over', workshop: 'ws' }
 const ST: Record<DeclState, { label: string; cls: string }> = {
   none:     { label: 'няма хартия',    cls: 'bg-white text-slate-600 border-slate-200' },
   received: { label: 'получена',       cls: 'bg-sky-50 text-sky-700 border-sky-200' },
@@ -22,6 +22,24 @@ const RANK: Record<DeclState, number> = { none: 0, received: 1, issue: 1, ok: 2,
 const h = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
 const dm = (iso: string) => iso.slice(0, 10).split('-').reverse().slice(0, 2).join('.')
 const when = (ts: string) => new Intl.DateTimeFormat('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(ts)).replace(',', '')
+
+/** Остаряла декларация: часовете в системата сега ≠ генерираните (напр. Ванина е добавила заместване след това) */
+const staleOf = (r: DeclOverviewRow): string[] => {
+  if (!r.gen) return []
+  const g = r.genKinds, out: string[] = []
+  const eq = (a: number, b: number) => Math.abs(a - b) < 0.01
+  if (g.overAll !== undefined) {
+    const now = (r.hours.over || 0) + (r.hours.ifo || 0)
+    if (!eq(now, g.overAll)) out.push(`над норматив ${h(g.overAll)} → ${h(now)}`)
+  }
+  ;(['np', 'budget', 'over', 'ifo', 'workshop'] as DeclKindKey[]).forEach(k => {
+    if (g.overAll !== undefined && (k === 'over' || k === 'ifo')) return
+    const now = r.hours[k] || 0, was = g[k]
+    if (was === undefined) { if (now > 0) out.push(`${KIND[k]}: ново ${h(now)} ч.`) }
+    else if (!eq(now, was)) out.push(`${KIND[k]} ${h(was)} → ${h(now)}`)
+  })
+  return out
+}
 
 /** най-слабото състояние на хартията от видовете с часове */
 const paperOf = (r: DeclOverviewRow): DeclState => {
@@ -50,6 +68,7 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
   const match = (r: DeclOverviewRow, f: Filter) => {
     const p = paperOf(r)
     if (f === 'nogen') return !r.gen
+    if (f === 'stale') return staleOf(r).length > 0
     if (f === 'nopaper') return !!r.gen && p === 'none'
     if (f === 'paper') return p !== 'none'
     if (f === 'ok') return p === 'ok' || p === 'paid'
@@ -105,7 +124,7 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap p-0.5 rounded-xl bg-slate-50 border border-slate-100">
-          {pill('all', 'Всички')}{pill('nogen', 'Не са генерирали')}{pill('nopaper', 'Генерирали — без хартия')}{pill('paper', 'Хартията е при нас')}{pill('ok', 'Проверени')}
+          {pill('all', 'Всички')}{pill('nogen', 'Не са генерирали')}{count('stale') > 0 && pill('stale', 'Остарели')}{pill('nopaper', 'Генерирали — без хартия')}{pill('paper', 'Хартията е при нас')}{pill('ok', 'Проверени')}
         </div>
         <div className="relative">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -130,6 +149,7 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
               <div className="min-w-[180px] flex-1">
                 <div className="text-sm text-slate-800">{r.name}</div>
                 <div className="text-[11px] text-slate-400 font-light">{r.position}</div>
+                {r.clashes > 0 && <div className="text-[11px] text-rose-700 inline-flex items-center gap-1"><AlertTriangle size={11} /> застъпване: {r.clashes}</div>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(Object.keys(KIND) as DeclKindKey[]).filter(k => r.hours[k]).map(k => {
@@ -149,7 +169,13 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
                     <CheckCircle2 size={12} className="inline -mt-0.5 mr-1" />
                     {r.gen.by ? `${r.gen.by} отпечата` : 'генерирал'} {when(r.gen.at)} · {h(r.gen.total)} ч.{r.genCount > 1 && <span className="text-slate-400"> ({r.genCount}×)</span>}
                   </span>
-                ) : (
+                ) : null}
+                {r.gen && staleOf(r).length > 0 && (
+                  <div className="text-amber-700 mt-0.5" title="Системата показва друго след генерирането — декларацията трябва да се изтегли пак">
+                    <AlertTriangle size={11} className="inline -mt-0.5 mr-1" />остаряла: {staleOf(r).join(' · ')}
+                  </div>
+                )}
+                {r.gen ? null : (
                   <span className={period.open && !period.genOpen ? 'text-rose-600' : 'text-amber-700'}>не е генерирал</span>
                 )}
               </div>
