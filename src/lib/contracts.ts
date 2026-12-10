@@ -76,6 +76,8 @@ export function contractStatus(c: any, effectiveEnd: string | null, today = toda
   const daysLeft = daysBetween(today, effectiveEnd)
   if (daysLeft < 0) return { status: 'expired', daysLeft, noticeBy }
   const remind = c.remind_days ?? 30
+  // „просто изтича“ (напомняне 0) — без жълто „Изтича“: действа до края, после тихо „Приключил“
+  if (remind === 0) return { status: 'active', daysLeft, noticeBy }
   const toNotice = noticeBy ? daysBetween(today, noticeBy) : null
   if (daysLeft <= remind || (toNotice !== null && toNotice >= 0 && toNotice <= remind)) return { status: 'expiring', daysLeft, noticeBy }
   return { status: 'active', daysLeft, noticeBy }

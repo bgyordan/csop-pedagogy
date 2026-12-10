@@ -282,6 +282,7 @@ export async function getNotifications(): Promise<Notice[]> {
         const end = endOf.get(c.id) || c.end_date
         if (end < today) return []
         const remind = c.remind_days ?? 30
+        if (remind === 0) return []     // „просто изтича“ — без известие
         const left = days(end)
         const noticeBy = c.notice_days ? (() => { const d = new Date(end + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - c.notice_days); return d.toISOString().slice(0, 10) })() : null
         const toNotice = noticeBy ? days(noticeBy) : null
