@@ -1,5 +1,5 @@
 'use client'
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Loader2, Search, FileDown, Check, X, Inbox, Banknote, RotateCcw, AlertTriangle, FileSpreadsheet, Printer } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
@@ -10,6 +10,8 @@ import { generateMonthlyNPDeclaration, generateMonthlyBudgetDeclaration, generat
 import { downloadLecturerDeclarations, declPeriodLabel } from '@/lib/lecturer-decl'
 import WorkshopsCheck from './WorkshopsCheck'
 import DeclOverview from './DeclOverview'
+import Collapse from '@/components/ui/Collapse'
+import { SkeletonRows } from '@/components/ui/Skeleton'
 import { logDeclGenerated } from '@/lib/decl-log-actions'
 import { getCheckMonth, getCellDetail, setCheck, getSubDeclarations, getOverDeclPreview, type Check as CheckT, type CheckKind, type CheckRow, type DetailLine } from './actions'
 
@@ -289,15 +291,15 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
           {/* списък */}
           {error && <div className="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-sm text-rose-700">{error}</div>}
           {!rows ? (
-            <div className="flex items-center gap-2 text-sm text-slate-400 py-10 justify-center"><Loader2 size={16} className="animate-spin" /> Зареждане…</div>
+            <SkeletonRows n={6} />
           ) : visible.length === 0 ? (
             <div className="text-sm text-slate-400 font-light py-10 text-center">
               {tabRows.length === 0 ? (tab === 'sub' ? 'Няма замествания с лекторски часове за този месец.' : 'Няма часове над норматив за този период.') : 'Няма служители по този филтър.'}
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 overflow-hidden anim-list">
               {visible.map((r, i) => (
-                <Fragment key={r.staffId}>
+                <div key={r.staffId}>
                   <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${i % 2 ? 'bg-slate-50/40' : ''}`}>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm text-slate-800 truncate">{r.name}</div>
@@ -328,7 +330,8 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                     </div>
                   </div>
 
-                  {/* подробности — същите редове като в декларацията */}
+                  {/* подробности — същите редове като в декларацията (плавно разгъване) */}
+                  <Collapse open={cellsOf(r).some(c => open === `${r.staffId}|${c.kind}`)}>
                   {cellsOf(r).filter(c => open === `${r.staffId}|${c.kind}`).map(c => {
                     const id = `${r.staffId}|${c.kind}`, d = detail[id], chk = checkOf(r.staffId, c), s = st(r, c)
                     return (
@@ -395,7 +398,8 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                       </div>
                     )
                   })}
-                </Fragment>
+                  </Collapse>
+                </div>
               ))}
             </div>
           )}

@@ -2,8 +2,9 @@
 // „Отчитане лекторски“ → „Декларации“: обратната връзка за периода — кой има лекторски, кой е генерирал
 // декларациите си (кога, с колко часа), чия хартия е получена / проверена / изплатена.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, Search, Copy, AlertTriangle, CheckCircle2, Clock, FileDown, Inbox, Banknote } from 'lucide-react'
+import { Search, Copy, AlertTriangle, CheckCircle2, Clock, FileDown, Inbox, Banknote } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
+import { SkeletonRows } from '@/components/ui/Skeleton'
 import { smartMatch } from '@/lib/search'
 import type { DeclPeriod } from '@/lib/declaration-periods'
 import { getDeclOverview, type DeclOverviewRow, type DeclKindKey, type DeclState } from './actions'
@@ -113,7 +114,7 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
           <AlertTriangle size={15} className="mt-0.5 shrink-0" /> Дневникът на генерираните декларации още не е включен — пуснете SQL файла 2026-12-10_lecturer_decl_log.sql. Дотогава се виждат само подадените над норматив.
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 anim-list">
         {stat(<Clock size={12} />, 'С лекторски', stats.total)}
         {stat(<FileDown size={12} />, 'Генерирали', stats.gen, stats.total, stats.gen < stats.total ? 'text-amber-700' : 'text-emerald-700')}
         {stat(<Inbox size={12} />, 'Хартия при нас', stats.paper, stats.total)}
@@ -139,11 +140,11 @@ export default function DeclOverview({ period, onOpen }: { period: DeclPeriod; o
 
       {err && <div className="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-sm text-rose-700">{err}</div>}
       {!rows ? (
-        <div className="flex items-center gap-2 text-sm text-slate-400 py-10 justify-center"><Loader2 size={16} className="animate-spin" /> Зареждане…</div>
+        <SkeletonRows n={6} />
       ) : visible.length === 0 ? (
         <div className="text-sm text-slate-400 font-light py-10 text-center">{all.length ? 'Няма служители по този филтър.' : 'Никой няма лекторски часове за този период.'}</div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 overflow-hidden anim-list">
           {visible.map((r, i) => (
             <div key={r.staffId} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${i % 2 ? 'bg-slate-50/40' : ''}`}>
               <div className="min-w-[180px] flex-1">

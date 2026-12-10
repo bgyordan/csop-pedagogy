@@ -348,3 +348,59 @@ table { font-variant-numeric: tabular-nums; }
   html[data-nav="top"] div:has(> .eis-topnav) { flex-direction: column; }
 }
 @media print { .eis-topnav { display: none !important; } }
+
+/* ───────────────────────────────────────────────────────────────
+   ДВИЖЕНИЕ (2026-12) — по образеца на Cloudflare:
+   разгъване/свиване 250ms с мек старт и край, редовете в списъците
+   влизат един след друг, зареждане — контури с отблясък.
+   При „намалено движение“ в системата всичко спира (правилото по-горе).
+   ─────────────────────────────────────────────────────────────── */
+:root {
+  --ease-io: cubic-bezier(0.77, 0, 0.175, 1);   /* разгъване, местене */
+  --ease-out: cubic-bezier(0.4, 0, 0.2, 1);     /* появяване */
+  --dur-fold: 250ms;
+}
+
+/* Разгъване без да знаем височината: решетка с ред 0fr → 1fr (компонентът <Collapse>) */
+.fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--dur-fold) var(--ease-io), opacity var(--dur-fold) var(--ease-io); }
+.fold[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.fold > * { min-height: 0; overflow: hidden; }
+/* разгънато докрай → без изрязване (падащи менюта и подсказки вътре да не се режат) */
+@keyframes fold-unclip { to { overflow: visible } }
+.fold[data-open="true"] > * { animation: fold-unclip 0s var(--dur-fold) forwards; }
+
+/* Същото за обикновените <details> (Chrome / Edge — в другите се отварят веднага, както досега) */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content {
+    block-size: 0; overflow: clip;
+    transition: block-size var(--dur-fold) var(--ease-io), content-visibility var(--dur-fold) allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; }
+}
+
+/* Появяване: леко избледняване + 4px отдолу нагоре */
+@keyframes fadeSlideIn { from { opacity: 0.01; transform: translateY(4px) } to { opacity: 1; transform: none } }
+/* fill „backwards“: след края анимацията не остава — иначе transform прави от реда „рамка“ за fixed прозорци и падащи менюта */
+.fade-slide-in { animation: fadeSlideIn 300ms var(--ease-out) backwards; }
+/* Редовете в списък — един след друг (през 40ms, до 12-ия; следващите идват заедно) */
+.anim-list > * { animation: fadeSlideIn 300ms var(--ease-out) backwards; }
+.anim-list > :nth-child(2) { animation-delay: 40ms } .anim-list > :nth-child(3) { animation-delay: 80ms }
+.anim-list > :nth-child(4) { animation-delay: 120ms } .anim-list > :nth-child(5) { animation-delay: 160ms }
+.anim-list > :nth-child(6) { animation-delay: 200ms } .anim-list > :nth-child(7) { animation-delay: 240ms }
+.anim-list > :nth-child(8) { animation-delay: 280ms } .anim-list > :nth-child(9) { animation-delay: 320ms }
+.anim-list > :nth-child(10) { animation-delay: 360ms } .anim-list > :nth-child(11) { animation-delay: 400ms }
+.anim-list > :nth-child(n+12) { animation-delay: 440ms }
+
+/* Зареждане: сиви контури на съдържанието с преминаващ отблясък (компонентът <Skeleton>) */
+@keyframes shimmer { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+.skel { position: relative; overflow: hidden; background: rgb(15 34 64 / 0.06); border-radius: 0.5rem; }
+.skel::after {
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .skel::after { display: none; } }
+html[data-theme="dark"] .skel { background: rgb(150 180 225 / 0.08); }
+html[data-theme="dark"] .skel::after { background: linear-gradient(90deg, transparent, rgb(150 180 225 / 0.10), transparent); }
+.fold[data-instant="true"] { transition: none; }

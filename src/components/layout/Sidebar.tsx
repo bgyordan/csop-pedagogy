@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useState, useEffect, cloneElement, isValidElement } from 'react'
+import { Fragment, useState, useEffect, cloneElement, isValidElement } from 'react'
 import {
   LayoutDashboard, Users, FileText, BookOpen, ScrollText,
   Calendar, Shield, UserCircle, LogOut,
@@ -311,7 +311,9 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   function toggleKey(key: string) {
     setOpenKey(k => {
       const next = k === key ? null : key
-      if (next) requestAnimationFrame(() => document.getElementById(`nav-${next}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+      // след разгъването (250ms) — да се вижда цялата група; без плавно превъртане при „намалено движение“
+      const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      if (next) setTimeout(() => document.getElementById(`nav-${next}`)?.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' }), 260)
       return next
     })
   }
@@ -488,6 +490,8 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   )
   const iconCls = (active: boolean) => cn('sb-ico flex-shrink-0', active ? 'text-[#0f2240]' : 'text-[#4a7fa8]')
 
+  // Вика се като функция (NavGroup({ item })), не като <NavGroup/>: дефинирана е вътре в Sidebar и като компонент
+  // се монтираше наново при всяко рендериране — тогава разгъването не може да е плавно. Без hooks вътре!
   function NavGroup({ item }: { item: NavItem }) {
     const kids = item.children || []
     const kidActive = (k: NavItem) => [k.href, ...(k.also || [])].some(h => pathname === h || pathname.startsWith(h + '/'))
@@ -508,7 +512,9 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           {!isMini && <span className="flex-1">{item.label}</span>}
           {!isMini && <ChevronDown size={14} className="text-[#4a7fa8] transition-transform" style={{ transform: open ? 'rotate(180deg)' : 'none' }} />}
         </button>
-        {open && (
+        {/* плавно разгъване (решетка 0fr → 1fr); затворената група е inert — не се стига с Tab */}
+        <div className="fold" data-open={open ? 'true' : 'false'}>
+          <div inert={!open}>
           <div className="relative my-0.5 space-y-0.5">
             <div className="absolute left-[28px] top-1 bottom-1 w-px bg-[rgba(15,34,64,0.14)] pointer-events-none" />
             {kids.map(kid => {
@@ -524,7 +530,8 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
               )
             })}
           </div>
-        )}
+          </div>
+        </div>
       </div>
     )
   }
@@ -657,14 +664,14 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         <div className="space-y-0.5">
           {mainItems.map(item =>
             item.children
-              ? <NavGroup key={item.href} item={item} />
+              ? <Fragment key={item.href}>{NavGroup({ item })}</Fragment>
               : <NavLink key={item.href} item={item} />
           )}
         </div>
         {/* Деловодство и „Още“ — без надписи, само тънка черта */}
         {deloItems.length > 0 && (<>
           {mainItems.length > 0 && divider}
-          <div className="space-y-0.5">{deloGroup ? <NavGroup item={deloGroup} /> : deloItems.map(item => <NavLink key={item.href} item={item} />)}</div>
+          <div className="space-y-0.5">{deloGroup ? NavGroup({ item: deloGroup }) : deloItems.map(item => <NavLink key={item.href} item={item} />)}</div>
         </>)}
         {settingsItems.length > 0 && (<>
           {divider}
