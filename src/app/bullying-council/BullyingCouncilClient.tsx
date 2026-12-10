@@ -7,8 +7,9 @@ import {
   ShieldAlert, Crown, User, Plus, X, Loader2, UserPlus, 
   FileText, Trash2, CalendarDays, ChevronDown, Pencil, 
   Download, Paperclip, FolderArchive, FilePlus2, Search,
-  Users, UserCog, CheckCircle2, AlertCircle
+  Users, UserCog, CheckCircle2, AlertCircle, FolderOpen, FileBarChart, ExternalLink
 } from 'lucide-react'
+import { openCouncilFolder, saveCouncilDocToDrive, moveCouncilDocsToDrive } from './actions'
 import { generateBullyingProtocol } from '@/lib/docx-generator'
 import { KINDS, LEVELS } from '@/lib/incidents'
 import IncidentGuide from '../incidents/IncidentGuide'
@@ -108,7 +109,7 @@ function suggestDesc(filename: string): string {
 }
 function fmtSize(b?: number | null) { if (!b) return ''; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB' }
 
-interface DocRow { id: string; category: string; name: string; description: string | null; path: string; size: number | null; mime_type: string | null }
+interface DocRow { id: string; category: string; name: string; description: string | null; path: string; size: number | null; mime_type: string | null; drive_url?: string | null }
 
 export default function BullyingCouncilClient({ meId, isManager, members, staff, protocols, students, documents, cases, academicYearId, yearName }: {
   meId: string; isManager: boolean; members: Member[]; staff: Staff[]; protocols: Protocol[]; students: StudentOpt[]; documents: DocRow[]; cases: CaseOpt[]; academicYearId: string | null; yearName: string
@@ -232,6 +233,60 @@ export default function BullyingCouncilClient({ meId, isManager, members, staff,
     generateBullyingProtocol(p, list.map(m => ({ name: m.name, position: m.position, is_chair: m.is_chair })))
   }
 
+  // ── Drive и годишен доклад ──
+  const [driveBusy, setDriveBusy] = useState<string | null>(null)
+  const toB64 = async (blob: Blob) => {
+    const buf = new Uint8Array(await blob.arrayBuffer()); let bin = ''
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+    return btoa(bin)
+  }
+  async function toDrive(key: string, make: () => Promise<{ blob: Blob; file: string }>) {
+    setDriveBusy(key)
+    try {
+      const { blob, file } = await make()
+      const r = await saveCouncilDocToDrive(file, await toB64(blob))
+      if (r.error) notify(r.error)
+      else { notify('Записано в папката на съвета в Drive', 'success'); if (r.url) window.open(r.url, '_blank') }
+    } finally { setDriveBusy(null) }
+  }
+  const protocolToDrive = (p: Protocol) => toDrive(`p:${p.id}`, () =>
+    generateBullyingProtocol(p, list.map(m => ({ name: m.name, position: m.position, is_chair: m.is_chair })), { download: false }))
+
+  // годишният доклад — от целия дневник за годината (без имена на деца)
+  async function annualReport(drive: boolean) {
+    if (!academicYearId) { notify('Няма текуща учебна година'); return }
+    const make = async () => {
+      const { data: cs } = await supabase.from('incident_cases').select('*').eq('academic_year_id', academicYearId)
+      const ids = (cs || []).map((c: any) => c.id)
+      const { data: ps } = ids.length ? await supabase.from('incident_participants').select('*').in('case_id', ids) : { data: [] as any[] }
+      const { generateCouncilAnnualReport } = await import('@/lib/docx-council-report')
+      return generateCouncilAnnualReport({
+        yearName, cases: (cs || []) as any, parts: (ps || []) as any, protocols: prots.length,
+        members: list.map(m => ({ name: m.name, position: m.position, is_chair: m.is_chair })),
+        today: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' }),
+      }, { download: !drive })
+    }
+    if (drive) await toDrive('report', make)
+    else { setDriveBusy('report-dl'); try { await make() } finally { setDriveBusy(null) } }
+  }
+  async function folder() {
+    setDriveBusy('folder')
+    const win = window.open('', '_blank')
+    const r = await openCouncilFolder()
+    setDriveBusy(null)
+    if (r.url && win) win.location.href = r.url
+    else { win?.close(); notify(r.error || 'Папката не се отвори') }
+  }
+  async function docsToDrive() {
+    if (!await confirmDialog('Документите от архива ще се копират в папката на съвета в Drive (оригиналите остават тук).', { title: 'Пренасяне в Drive', confirmLabel: 'Пренеси' })) return
+    setDriveBusy('docs')
+    const r = await moveCouncilDocsToDrive()
+    setDriveBusy(null)
+    if (r.error) { notify(r.error); return }
+    notify(`Пренесени в Drive: ${r.moved}${r.failed ? ` · неуспешни: ${r.failed}` : ''}`, r.failed ? undefined : 'success')
+    router.refresh()
+  }
+
   // Подписан скан на протокола (на самото заседание)
   const protoFileRef = useRef<HTMLInputElement>(null)
   const pendingProto = useRef<string | null>(null)
@@ -324,6 +379,22 @@ export default function BullyingCouncilClient({ meId, isManager, members, staff,
         <a href="/incidents" className="ml-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white hover:opacity-90 shrink-0" style={{ backgroundColor: '#b91c1c' }}>
           <ShieldAlert size={16} /> Дневник на случаите
         </a>
+      </div>
+
+      {/* Годишен доклад и Drive */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => annualReport(false)} disabled={!!driveBusy} title="Съставя се от дневника на случаите — без имена на деца"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-[#0f2240] hover:bg-slate-50 disabled:opacity-50">
+          {driveBusy === 'report-dl' ? <Loader2 size={15} className="animate-spin" /> : <FileBarChart size={15} />} Годишен доклад (Word)
+        </button>
+        <button onClick={() => annualReport(true)} disabled={!!driveBusy}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          {driveBusy === 'report' ? <Loader2 size={15} className="animate-spin" /> : <FileBarChart size={15} />} Доклад в Drive
+        </button>
+        <button onClick={folder} disabled={!!driveBusy}
+          className="ml-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          {driveBusy === 'folder' ? <Loader2 size={15} className="animate-spin" /> : <FolderOpen size={15} />} Папка в Drive
+        </button>
       </div>
 
       <IncidentGuide compact />
@@ -578,6 +649,10 @@ export default function BullyingCouncilClient({ meId, isManager, members, staff,
                       {uploadingProto === p.id ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />} Качи подписан
                     </button>
                   )}
+                  <button onClick={() => protocolToDrive(p)} disabled={!!driveBusy} title="Протоколът като Google документ в папката на съвета"
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+                    {driveBusy === `p:${p.id}` ? <Loader2 size={14} className="animate-spin" /> : <ExternalLink size={14} />} Drive
+                  </button>
                   <button onClick={() => genProtocol(p)} title="Свали като Word" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-slate-50 border border-slate-200 text-[#0f2240] hover:bg-[#0f2240] hover:text-white hover:border-[#0f2240] transition-all shadow-sm active:scale-[0.98]">
                     <FileText size={16} /> Word
                   </button>
@@ -607,11 +682,19 @@ export default function BullyingCouncilClient({ meId, isManager, members, staff,
              </div>
           </div>
           
+          <div className="flex gap-2">
+          {docs.some(d => !d.drive_url) && (
+            <button onClick={docsToDrive} disabled={!!driveBusy} title="Копие на документите в папката на съвета в Drive"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              {driveBusy === 'docs' ? <Loader2 size={16} className="animate-spin" /> : <FolderOpen size={16} />} Пренеси в Drive
+            </button>
+          )}
           <button onClick={() => pickFile()} disabled={isUploadingDoc}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white shadow-md hover:shadow-lg transition-all active:scale-[0.98] disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
             {isUploadingDoc ? <Loader2 size={18} className="animate-spin" /> : <FilePlus2 size={18} />} 
             Качи документ
           </button>
+          </div>
         </div>
 
         {/* Списък с файлове */}
@@ -646,7 +729,10 @@ export default function BullyingCouncilClient({ meId, isManager, members, staff,
                     </div>
                   </div>
                   <div className="flex flex-col gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button onClick={() => downloadDoc(d)} title="Изтегли" className="p-2 text-slate-400 hover:text-[#0f2240] bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors"><Download size={14} /></button>
+                    <div className="flex gap-1.5">
+                      {d.drive_url && <a href={d.drive_url} target="_blank" rel="noreferrer" title="Отвори в Drive" className="p-2 text-slate-400 hover:text-[#0f2240] bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors"><ExternalLink size={14} /></a>}
+                      <button onClick={() => downloadDoc(d)} title="Изтегли" className="p-2 text-slate-400 hover:text-[#0f2240] bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors"><Download size={14} /></button>
+                    </div>
                     <div className="flex gap-1.5">
                        <button onClick={() => { setEditDocId(d.id); setEditDocDesc(d.description || '') }} title="Редактирай името" className="p-2 text-slate-400 hover:text-[#0f2240] bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors"><Pencil size={14} /></button>
                        <button onClick={() => removeDoc(d)} title="Изтрий" className="p-2 text-slate-400 hover:text-white hover:bg-rose-500 bg-slate-50 rounded-xl transition-colors"><Trash2 size={14} /></button>
