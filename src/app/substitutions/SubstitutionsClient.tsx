@@ -3,12 +3,11 @@ import { useState, useMemo, useEffect, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
 import { smartMatch } from '@/lib/search'
 import { createClient } from '@/lib/supabase/client'
-import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, ChevronLeft, ChevronRight, Download, AlertTriangle, FileText, Lock } from 'lucide-react'
+import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, ChevronLeft, ChevronRight, Download, ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, FileText, Lock } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { cn } from '@/lib/utils'
 import { saveLeavePeriods, generateSubstitution, generatePartOrder, attachPartToMainOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
 import RegistryOrderPick from './RegistryOrderPick'
-import { SortHeader } from '@/components/registry/RegistryParts'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
 import type { KtPart } from '@/lib/kt'
 import { generateSubstitutionOrder } from '@/lib/docx-substitution'
@@ -24,6 +23,17 @@ import { syncLeaveNote } from '../correspondence/actions'
 import { reasonFromKt, KT_ARTICLES, fmt, orderRef, MONTHS_BG, firstOwner, mapToRows, rowsToMap, shortName, uniqueSubs, OverNormPick, PersonCombo, DateField, EndDateField, REASON_BADGE, schoolMonths, MorePeriods, type Staff, type AssignRow } from './sub-helpers'
 
 const addDaysIso = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+
+
+// Подредбата с думи (над списъка)
+const SORT_LABEL: Record<string, string> = {
+  entered: 'последно въведените най-горе',
+  when: 'отсъстващите сега, после предстоящите',
+  absent_asc: 'по отсъстващ, А–Я', absent_desc: 'по отсъстващ, Я–А',
+  sub_asc: 'по заместник, А–Я', sub_desc: 'по заместник, Я–А',
+  from_asc: 'по период, най-ранните горе', from_desc: 'по период, най-късните горе',
+  order_asc: 'по № заповед, най-старите горе', order_desc: 'по № заповед, най-новите горе',
+}
 
 export default function SubstitutionsClient({ rows: initial, staff, years = [], yearId = 'all', schoolYearStart = null, initialTodo }: {
   rows: SubRow[]; staff: Staff[]
@@ -157,7 +167,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // Подредба с клик върху заглавието на колоната (като в регистъра „Заповеди“): <колона>_asc / _desc.
   // По подразбиране 'when': първо текущите, после предстоящите (най-близките горе), накрая миналите —
   // така новите отсъствия (напр. за празниците) са горе, а не най-долу при „без заповед“.
-  const [sort, setSort] = useState('when')
+  const [sort, setSort] = useState('entered')   // по подразбиране: хронология — последно въведените най-горе
   const [moreOpen, setMoreOpen] = useState(false)
   // отпуск в няколко периода: „Създай заповед“ само на период 1 — заповедта е обща (същият заместник, без разпределение по дни)
   const sharedOrderWithFirst = (r: SubRow) => {
@@ -491,7 +501,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       const iso = d.toISOString().slice(0, 10)
       const on = rows.filter(r => r.dateFrom <= iso && r.dateTo >= iso)
       const open = on.filter(r => needsSub(r) || (r.gaps || []).some(g => g.days?.includes(iso) || (g.from <= iso && g.to >= iso))).length
-      return { iso, wd, label: `${iso.slice(8, 10)}.${iso.slice(5, 7)}`, n: new Set(on.map(r => r.absentStaffId)).size, open, isToday: iso === t }
+      return { iso, wd, label: `${iso.slice(8, 10)}.${iso.slice(5, 7)}`, n: new Set(on.map(r => r.absentStaffId)).size, open, isToday: iso === t, isPast: iso < t }
     })
   }, [rows, weekOff]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -562,6 +572,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           return bg(x, y) * k
         }
         case 'to': return a.dateTo.localeCompare(b.dateTo) * k
+        // хронология на въвеждане: най-новите горе (asc — най-старите)
+        case 'entered': return (b.createdAt || '').localeCompare(a.createdAt || '') * (dir === 'asc' ? -1 : 1)
         case 'when': {
           const pa = isPast(a), pb = isPast(b)
           if (pa !== pb) return pa ? 1 : -1                // минали — накрая
@@ -606,11 +618,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       substituteId: r.substitute_staff_id, dateFrom: r.date_from, dateTo: r.date_to,
            reason: r.reason, hasOrder: !!r.substitution_order_id, bsch: r.bsch_eligible === true, ktArticle: r.kt_article,
       manualNumber: r.manual_order_number || null, manualDate: r.manual_order_date || null, noOrder: r.no_order_needed === true,
-      overNorm: r.over_norm !== false,
+      overNorm: r.over_norm !== false, createdAt: r.created_at || null,
       assigns: [], partOrders: [], conflicts: [], noCover: [], gaps: [], gapOk: [],
     } as SubRow
   }
-  const selectCols = `id, date_from, date_to, reason, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, kt_article, over_norm,
+  const selectCols = `id, created_at, date_from, date_to, reason, substitute_staff_id, substitution_order_id, manual_order_number, manual_order_date, no_order_needed, bsch_eligible, kt_article, over_norm,
     absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role),
     sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`
 
@@ -919,6 +931,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           {/* на телефон заглавният ред е скрит — там подредбата е от това меню */}
           <select value={sort} onChange={e => setSort(e.target.value)} title="Подредба"
             className="md:hidden text-xs font-medium border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 text-[#0f2240] focus:outline-none focus:border-slate-400 flex-shrink-0 cursor-pointer">
+            <option value="entered">Последно въведени най-горе</option>
             <option value="when">Сега и предстоящи първо</option>
             <option value="order_desc">По № заповед (най-новите)</option>
             <option value="order_asc">По № заповед (най-старите)</option>
@@ -972,12 +985,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           <div className="grid grid-cols-5 gap-1.5 flex-1">
             {week.map(d => (
               <button key={d.iso} type="button" onClick={() => setDay(day === d.iso ? null : d.iso)}
-                className={`rounded-xl border px-2 py-1.5 text-left transition ${day === d.iso ? 'border-[#0f2240] ring-1 ring-[#0f2240] bg-slate-50' : d.isToday ? 'border-slate-400 bg-slate-50/60' : 'border-slate-200 hover:border-slate-400'}`}>
-                <div className="text-[10px] uppercase tracking-wider text-slate-500">{d.wd} {d.label}{d.isToday ? ' · днес' : ''}</div>
-                <div className="flex items-baseline gap-1.5 mt-0.5">
-                  <span className="text-sm font-semibold text-slate-800 tabular-nums">{d.n}</span>
-                  <span className="text-[10px] text-slate-400">отс.</span>
-                  {d.open > 0 && <span className="ml-auto text-[10px] font-semibold text-red-600 tabular-nums" title="без заместник">{d.open} без зам.</span>}
+                title={day === d.iso ? 'Покажи всички дни' : `Покажи само отсъстващите на ${d.label}`}
+                className={`rounded-xl border px-2.5 py-1.5 text-left transition ${day === d.iso ? 'border-[#0f2240] ring-1 ring-[#0f2240] bg-slate-50' : d.isToday ? 'border-[#0f2240]/60 bg-sky-50/60' : 'border-slate-200 hover:border-slate-400'} ${d.isPast && day !== d.iso ? 'opacity-60' : ''}`}>
+                {/* датата е водеща; отдолу — колко отсъстват (с думи, за да не се бърка с дата) */}
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-[11px] text-slate-500">{d.wd}</span>
+                  <span className="text-sm font-semibold text-slate-800 tabular-nums">{d.label}</span>
+                  {d.isToday && <span className="ml-auto text-[9.5px] font-semibold tracking-wider px-1.5 py-px rounded bg-[#0f2240] text-white">ДНЕС</span>}
+                </div>
+                <div className="mt-0.5 text-[11px] leading-tight">
+                  {d.n === 0
+                    ? <span className="text-slate-400">няма отсъстващи</span>
+                    : <span className="text-slate-600">{d.n === 1 ? '1 отсъства' : `${d.n} отсъстват`}</span>}
+                  {d.open > 0 && <span className="text-red-600 font-medium"> · {d.open} без зам.</span>}
                 </div>
               </button>
             ))}
@@ -1014,9 +1034,6 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           <option value={-1}>Всички месеци</option>
           {SCHOOL_MONTHS_FILTER.map((m, i) => <option key={i} value={i}>{m.label}</option>)}
         </select>
-        {sort !== 'when' && (
-          <button type="button" onClick={() => setSort('when')} className="text-[11px] text-slate-500 hover:text-slate-800 underline whitespace-nowrap">подреди: сега първо</button>
-        )}
       </div>
       {day && (
         <div className="flex items-center gap-2 text-xs text-slate-600 px-1">
@@ -1178,12 +1195,28 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
         </div>
       )}
 
+      {/* Как е подреден списъкът — с думи; заглавията на колоните са бутони за подредба */}
+      <div className="hidden md:flex items-center gap-2 px-1 text-[11.5px] text-slate-500">
+        <ArrowUpDown size={12} className="text-slate-400" />
+        Подредено: <b className="font-medium text-slate-700">{SORT_LABEL[sort] || 'по избраната колона'}</b>
+        <span className="text-slate-400">· натиснете заглавие на колона, за да подредите по нея</span>
+        {sort !== 'entered' && (
+          <button type="button" onClick={() => setSort('entered')} className="ml-auto text-slate-500 hover:text-slate-800 underline whitespace-nowrap">последно въведени най-горе</button>
+        )}
+      </div>
       {/* Заглавен ред */}
-      <div className="hidden md:grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_132px_250px] gap-3 px-5 py-2.5 rounded-xl bg-slate-100 border-b border-slate-200">
-        {/* клик върху заглавие = А–Я / най-ранните първо; пак клик = обратно (по подразбиране: № заповед, най-новите) */}
-        {([['Отсъстващ', 'absent'], ['Заместник', 'sub'], ['Период', 'from'], ['Състояние', 'order']] as const).map(([h, key], i) => (
-          <SortHeader key={i} label={h} sortKey={key} sort={sort} onSort={() => setSort(sort === `${key}_asc` ? `${key}_desc` : `${key}_asc`)} />
-        ))}
+      <div className="hidden md:grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_132px_250px] gap-3 px-3 py-1.5 rounded-xl bg-slate-100 border-b border-slate-200">
+        {([['Отсъстващ', 'absent', 'А–Я', 'Я–А'], ['Заместник', 'sub', 'А–Я', 'Я–А'], ['Период', 'from', 'най-ранните', 'най-късните'], ['Състояние', 'order', 'най-старите № заповед', 'най-новите № заповед']] as const).map(([h, key, ascT, descT]) => {
+          const on = sort === `${key}_asc` ? 'asc' : sort === `${key}_desc` ? 'desc' : null
+          const Icon = on === 'asc' ? ArrowUp : on === 'desc' ? ArrowDown : ArrowUpDown
+          return (
+            <button key={key} type="button" onClick={() => setSort(on === 'asc' ? `${key}_desc` : `${key}_asc`)}
+              title={on ? `Подредено по „${h}“ (${on === 'asc' ? ascT : descT}) — натиснете за обратно` : `Подреди по „${h}“`}
+              className={`justify-self-start inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium uppercase tracking-wider transition ${on ? 'bg-white text-[#0f2240] border border-slate-300 shadow-sm' : 'text-slate-500 border border-transparent hover:bg-white hover:border-slate-200 hover:text-[#0f2240]'}`}>
+              {h}<Icon size={12} className={on ? '' : 'text-slate-400'} />
+            </button>
+          )
+        })}
       </div>
 
       {/* Редове като карти */}
@@ -1261,6 +1294,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   <span key={p.from} className="block whitespace-nowrap">{p.from === p.to ? fmt(p.from) : `${fmt(p.from).slice(0, 5)} – ${fmt(p.to)}`}</span>
                 ))}
                 {dayCount(r) !== null && <span className="block text-[10.5px] text-slate-400">{dayCount(r) === 1 ? '1 уч. ден' : `${dayCount(r)} уч. дни`}</span>}
+                {r.createdAt && <span className="block text-[10.5px] text-slate-400" title="Кога е въведено в ЕИС">въведено {fmt(r.createdAt.slice(0, 10)).slice(0, 5)}</span>}
               </span>
               {/* СЪСТОЯНИЕ — един цветен етикет и най-много едно действие */}
               <div className="flex items-center justify-end gap-1.5 flex-nowrap" onClick={e => e.stopPropagation()}>
