@@ -254,12 +254,12 @@ table { font-variant-numeric: tabular-nums; }
   :where(html[data-theme="dark"]) :is(.border-slate-200, .border-slate-200\/50, .border-slate-200\/60, .border-slate-200\/70, .border-slate-200\/80) { border-color: rgb(150 180 225 / 0.16); }
   :where(html[data-theme="dark"]) .border-slate-300 { border-color: rgb(150 180 225 / 0.24); }
   :where(html[data-theme="dark"]) .input { border-color: rgb(150 180 225 / 0.28); }
-  :where(html[data-theme="dark"]) .input:hover { border-color: rgb(150 180 225 / 0.42); }
-  :where(html[data-theme="dark"]) .input:focus { border-color: #7aa2d6; }
+  html[data-theme="dark"] .input:hover { border-color: rgb(150 180 225 / 0.42); }
+  html[data-theme="dark"] .input:focus { border-color: #7aa2d6; }
   :where(html[data-theme="dark"]) .text-slate-400 { color: #8593ab; }
   :where(html[data-theme="dark"]) .text-slate-500 { color: #a3b0c2; }
   :where(html[data-theme="dark"]) .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]) { background-color: rgb(150 180 225 / 0.04); }
-  :where(html[data-theme="dark"]) .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]):hover { background-color: rgb(150 180 225 / 0.08); }
+  html[data-theme="dark"] .zebra > :nth-child(even):not([class*="bg-amber"]):not([class*="bg-violet"]):not([class*="bg-rose"]):not([class*="bg-emerald"]):hover { background-color: rgb(150 180 225 / 0.08); }
   :where(html[data-theme="dark"]) .dash-title { color: #c9d6e8; }
   :where(html[data-theme="dark"]) .dash-empty { color: #8593ab; }
   :where(html[data-theme="dark"]) .reveal-panel { background: #151e2d; border-color: #7aa2d6 !important; }
@@ -274,6 +274,9 @@ table { font-variant-numeric: tabular-nums; }
   /* сенките — по-меки, иначе картите изглеждат като дупки */
   html[data-theme="dark"] :is(.shadow-sm, .shadow, .shadow-md) { --tw-shadow-color: rgb(0 0 0 / 0.35); --tw-shadow: var(--tw-shadow-colored); }
 
+  /* ВНИМАНИЕ: правилата за посочване/фокус (hover:, focus:, group-hover:) са с html[data-theme] без :where —
+     Tailwind слага вариантите (hover: …) НАЙ-ОТЗАД в CSS-а, след тези правила; с еднаква тежест печелеше
+     тъмносиният цвят от светлата тема → в тъмна тема надписите „изчезваха“ при посочване. */
   :where(html[data-theme="dark"]) .\!border-\[\#0f2240\] { border-color: rgb(122 162 214 / 1) !important; }
   :where(html[data-theme="dark"]) .accent-\[\#0f2240\] { accent-color: #7aa2d6; }
   :where(html[data-theme="dark"]) .bg-\[\#0f2240\] { background-color: #2a5590; }
@@ -299,31 +302,31 @@ table { font-variant-numeric: tabular-nums; }
   :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.28\)\] { border-color: rgb(150 180 225 / 0.36); }
   :where(html[data-theme="dark"]) .border-\[rgba\(15\2c 34\2c 64\2c 0\.40\)\] { border-color: rgb(150 180 225 / 0.52); }
   :where(html[data-theme="dark"]) .border-t-\[\#4a7fa8\] { border-top-color: rgb(111 143 184 / 1); }
-  :where(html[data-theme="dark"]) .focus-within\:border-\[\#0f2240\]:focus-within { border-color: rgb(122 162 214 / 1); }
-  :where(html[data-theme="dark"]) .focus\:border-\[\#0f2240\]:focus { border-color: rgb(122 162 214 / 1); }
-  :where(html[data-theme="dark"]) .focus\:ring-\[\#0f2240\]\/10:focus { --tw-ring-color: rgb(122 162 214 / 0.1); }
-  :where(html[data-theme="dark"]) .focus\:ring-\[\#0f2240\]\/20:focus { --tw-ring-color: rgb(122 162 214 / 0.2); }
-  :where(html[data-theme="dark"]) .group:hover .group-hover\:bg-\[\#0f2240\]\/5 { background-color: rgb(140 175 225 / 0.09); }
-  :where(html[data-theme="dark"]) .group:hover .group-hover\:text-\[\#0f2240\] { color: rgb(219 230 245 / 1); }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#0f2240\]:hover { background-color: #2a5590; }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#0f2240\]\/10:hover { background-color: rgb(140 175 225 / 0.14); }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#0f2240\]\/5:hover { background-color: rgb(140 175 225 / 0.09); }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#19325c\]:hover { background-color: #34639f; }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#1a3358\]:hover { background-color: #34639f; }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#1a3560\]:hover { background-color: #34639f; }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#1e3a68\]:hover { background-color: #34639f; }
-  :where(html[data-theme="dark"]) .hover\:bg-\[\#eaf3fc\]:hover { background-color: #1d2839; }
-  :where(html[data-theme="dark"]) .hover\:bg-\[rgba\(15\2c 34\2c 64\2c 0\.05\)\]:hover { background-color: rgb(150 180 225 / 0.05); }
-  :where(html[data-theme="dark"]) .hover\:bg-\[rgba\(15\2c 34\2c 64\2c 0\.06\)\]:hover { background-color: rgb(150 180 225 / 0.06); }
-  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]:hover { border-color: rgb(122 162 214 / 1); }
-  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]\/20:hover { border-color: rgb(122 162 214 / 0.2); }
-  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]\/30:hover { border-color: rgb(122 162 214 / 0.3); }
-  :where(html[data-theme="dark"]) .hover\:border-\[\#0f2240\]\/40:hover { border-color: rgb(122 162 214 / 0.4); }
-  :where(html[data-theme="dark"]) .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.30\)\]:hover { border-color: rgb(150 180 225 / 0.39); }
-  :where(html[data-theme="dark"]) .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.38\)\]:hover { border-color: rgb(150 180 225 / 0.49); }
-  :where(html[data-theme="dark"]) .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.40\)\]:hover { border-color: rgb(150 180 225 / 0.52); }
-  :where(html[data-theme="dark"]) .hover\:text-\[\#0f2240\]:hover { color: rgb(219 230 245 / 1); }
-  :where(html[data-theme="dark"]) .hover\:text-\[\#1a3560\]:hover { color: rgb(219 230 245 / 1); }
+  html[data-theme="dark"] .focus-within\:border-\[\#0f2240\]:focus-within { border-color: rgb(122 162 214 / 1); }
+  html[data-theme="dark"] .focus\:border-\[\#0f2240\]:focus { border-color: rgb(122 162 214 / 1); }
+  html[data-theme="dark"] .focus\:ring-\[\#0f2240\]\/10:focus { --tw-ring-color: rgb(122 162 214 / 0.1); }
+  html[data-theme="dark"] .focus\:ring-\[\#0f2240\]\/20:focus { --tw-ring-color: rgb(122 162 214 / 0.2); }
+  html[data-theme="dark"] .group:hover .group-hover\:bg-\[\#0f2240\]\/5 { background-color: rgb(140 175 225 / 0.09); }
+  html[data-theme="dark"] .group:hover .group-hover\:text-\[\#0f2240\] { color: rgb(219 230 245 / 1); }
+  html[data-theme="dark"] .hover\:bg-\[\#0f2240\]:hover { background-color: #2a5590; }
+  html[data-theme="dark"] .hover\:bg-\[\#0f2240\]\/10:hover { background-color: rgb(140 175 225 / 0.14); }
+  html[data-theme="dark"] .hover\:bg-\[\#0f2240\]\/5:hover { background-color: rgb(140 175 225 / 0.09); }
+  html[data-theme="dark"] .hover\:bg-\[\#19325c\]:hover { background-color: #34639f; }
+  html[data-theme="dark"] .hover\:bg-\[\#1a3358\]:hover { background-color: #34639f; }
+  html[data-theme="dark"] .hover\:bg-\[\#1a3560\]:hover { background-color: #34639f; }
+  html[data-theme="dark"] .hover\:bg-\[\#1e3a68\]:hover { background-color: #34639f; }
+  html[data-theme="dark"] .hover\:bg-\[\#eaf3fc\]:hover { background-color: #1d2839; }
+  html[data-theme="dark"] .hover\:bg-\[rgba\(15\2c 34\2c 64\2c 0\.05\)\]:hover { background-color: rgb(150 180 225 / 0.05); }
+  html[data-theme="dark"] .hover\:bg-\[rgba\(15\2c 34\2c 64\2c 0\.06\)\]:hover { background-color: rgb(150 180 225 / 0.06); }
+  html[data-theme="dark"] .hover\:border-\[\#0f2240\]:hover { border-color: rgb(122 162 214 / 1); }
+  html[data-theme="dark"] .hover\:border-\[\#0f2240\]\/20:hover { border-color: rgb(122 162 214 / 0.2); }
+  html[data-theme="dark"] .hover\:border-\[\#0f2240\]\/30:hover { border-color: rgb(122 162 214 / 0.3); }
+  html[data-theme="dark"] .hover\:border-\[\#0f2240\]\/40:hover { border-color: rgb(122 162 214 / 0.4); }
+  html[data-theme="dark"] .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.30\)\]:hover { border-color: rgb(150 180 225 / 0.39); }
+  html[data-theme="dark"] .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.38\)\]:hover { border-color: rgb(150 180 225 / 0.49); }
+  html[data-theme="dark"] .hover\:border-\[rgba\(15\2c 34\2c 64\2c 0\.40\)\]:hover { border-color: rgb(150 180 225 / 0.52); }
+  html[data-theme="dark"] .hover\:text-\[\#0f2240\]:hover { color: rgb(219 230 245 / 1); }
+  html[data-theme="dark"] .hover\:text-\[\#1a3560\]:hover { color: rgb(219 230 245 / 1); }
   :where(html[data-theme="dark"]) .ring-\[\#0f2240\] { --tw-ring-color: rgb(122 162 214 / 1); }
   :where(html[data-theme="dark"]) .ring-\[\#0f2240\]\/10 { --tw-ring-color: rgb(122 162 214 / 0.1); }
   :where(html[data-theme="dark"]) .ring-\[\#0f2240\]\/20 { --tw-ring-color: rgb(122 162 214 / 0.2); }
