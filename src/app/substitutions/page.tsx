@@ -28,6 +28,10 @@ export interface SubRow {
   manualDate: string | null
   noOrder: boolean
   overNorm: boolean
+  /** заместване „по споразумение“ (доп. споразумение до завръщане) — без лекторски и заповед */
+  contract?: boolean
+  /** № / дата на споразумението */
+  contractNote?: string | null
   // няколко заместника — периоди по заместник (празно = един заместник)
   assigns: { staffId: string; name: string; from: string; to: string; periods?: number[] | null; orderId?: string | null }[]
   // заместник на заместника: колега, който поема дни след издадената заповед → своя заповед
@@ -78,7 +82,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   }
 
   // Всичко за списъка се чете наведнъж (успоредно), а не едно след друго
-  const [mainRes, grpRes, asgRes, staffRes, teaching, ncRes] = await Promise.all([
+  const [mainRes, grpRes, asgRes, staffRes, teaching, contractRes, ncRes] = await Promise.all([
     // на страници (fetchAll): при „всички години“ редовете минават 1000 и иначе се изрязват тихо
     fetchAll(() => inWindow(supabase
       .from('substitutions')
@@ -96,6 +100,8 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     supabase.from('staff_profiles').select('id, first_name, last_name, role').eq('is_active', true),
     // с преподавателска заетост (разписание / ИЧ / учебен план) — заместват се, независимо от ролята
     teachingStaffIds(supabase),
+    // заместване „по споразумение“ — отделно, за да не падне списъкът преди SQL файла 2026-12-10_substitution_cover_contract.sql
+    supabase.from('substitutions').select('id, note').eq('cover_type', 'contract'),
     // дни без заместник на заместника (поето по съвместяване); преди SQL файла 2026-12-04 — празно
     fetchAll(() => inWindow(supabase.from('substitution_no_cover')
       .select('id, substitution_id, staff_id, date_from, date_to, st:staff_profiles!substitution_no_cover_staff_id_fkey(first_name, last_name)'))
@@ -188,6 +194,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     return Object.values(by)
   }
 
+  const contractMap = new Map<string, string | null>(((contractRes as any).error ? [] : ((contractRes as any).data || [])).map((c: any) => [c.id, c.note || null]))
   const rows: SubRow[] = (data || []).map((r: any) => ({
     id: r.id,
     group: groupBy[r.id] || null,
@@ -207,6 +214,7 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
     manualDate: r.manual_order_date || null,
     noOrder: r.no_order_needed === true,
     overNorm: r.over_norm !== false,
+    ...(contractMap.has(r.id) ? { contract: true, contractNote: contractMap.get(r.id) || null } : {}),
     assigns: assignsBy[r.id] || [],
     partOrders: partOrdersOf(r),
     conflicts: conflictsOf(r),

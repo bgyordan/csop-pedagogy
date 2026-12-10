@@ -210,6 +210,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const [nManualDate, setNManualDate] = useState('')
   const [nLinked, setNLinked] = useState<RegistryOrder | null>(null)
   const [nOverNorm, setNOverNorm] = useState(true)
+  // „по споразумение“: назначен с доп. споразумение до завръщане — без лекторски и заповед за заместване
+  const [nContract, setNContract] = useState(false)
+  const [nContractNote, setNContractNote] = useState('')
   const [absentId, setAbsentId] = useState('')
   const newSubstitutableRole = !absentId || absentStaff().some(s => s.id === absentId)
   const [subId, setSubId] = useState('')
@@ -240,6 +243,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   const [eLinked, setELinked] = useState<RegistryOrder | null>(null)
   const [eLinkedTouched, setELinkedTouched] = useState(false)
   const [eOverNorm, setEOverNorm] = useState(true)
+  const [eContract, setEContract] = useState(false)
+  const [eContractNote, setEContractNote] = useState('')
   const [eSaving, setESaving] = useState(false)
   // Когато отсъства директорът: кой изпълнява функциите на директор (отделно от кой води часовете ѝ).
   // Колегите в „Днес отсъстват“ виждат само него, не учителя, който поема часовете.
@@ -674,13 +679,15 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     const primary = !subbable ? '' : multiOpen ? firstOwner(dayMap, schoolDays) : subId
     const { data, error } = await supabase.from('substitutions').insert({
       absent_staff_id: absentId, substitute_staff_id: primary || null,
-      date_from: from, date_to: to, reason: reasonFromKt(ktArticle), bsch_eligible: subbable && bsch, kt_article: ktArticle,
+      date_from: from, date_to: to, reason: reasonFromKt(ktArticle), bsch_eligible: subbable && bsch && !nContract, kt_article: ktArticle,
       // „Вече е издадена“: избрана от регистъра → връзваме я; иначе ръчен номер
-      ...(orderMode === 'manual' && nLinked ? { substitution_order_id: nLinked.id } : {}),
-      manual_order_number: orderMode === 'manual' && !nLinked ? (nManualNumber.trim() || null) : null,
-      manual_order_date: orderMode === 'manual' && !nLinked ? (nManualDate || null) : null,
-      no_order_needed: !subbable || orderMode === 'none',
-      over_norm: bsch ? true : nOverNorm,
+      ...(orderMode === 'manual' && nLinked && !nContract ? { substitution_order_id: nLinked.id } : {}),
+      manual_order_number: orderMode === 'manual' && !nLinked && !nContract ? (nManualNumber.trim() || null) : null,
+      manual_order_date: orderMode === 'manual' && !nLinked && !nContract ? (nManualDate || null) : null,
+      no_order_needed: !subbable || orderMode === 'none' || nContract,
+      over_norm: nContract ? false : bsch ? true : nOverNorm,
+      // по споразумение — документът е споразумението (№/дата в бележката); без лекторски и заповед
+      ...(subbable && nContract ? { cover_type: 'contract', note: nContractNote.trim() || null } : {}),
     }).select(selectCols).single()
     if (error || !data) { toast('Грешка при запис', 'error'); setSaving(false); return }
     if (isDirectorId(absentId) && nActing) await saveActing(data.id, nActing)
@@ -699,10 +706,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       else if (gapRuns.length) await markGapRuns(data.id, absentId, gapRuns)
     }
     let newRow: any = mapRow(data)
-    if (orderMode === 'manual' && nLinked) newRow.orderNumber = nLinked.number
+    if (subbable && nContract) { newRow.contract = true; newRow.contractNote = nContractNote.trim() || null }
+    if (orderMode === 'manual' && nLinked && !nContract) newRow.orderNumber = nLinked.number
     if (multiOpen) newRow.assigns = toAssigns(mapToRows(dayMap, schoolDays))
     // „Създай заповед" при запис: генерира Word + завежда номер (само ако има заместник)
-    if (subbable && orderMode === 'create' && primary) {
+    if (subbable && orderMode === 'create' && primary && !nContract) {
       const overNorm = bsch ? true : nOverNorm
       const res: any = await generateSubstitution(data.id, overNorm, true)
       if (res.error) { toast(res.error, 'error') }
@@ -741,7 +749,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       }
     }
     router.refresh()   // части/конфликти (заместник на заместника) се смятат на сървъра
-    setAbsentId(''); setSubId(''); setFrom(''); setTo(''); setReason('sick'); setBsch(false); setKtArticle('155'); setKtParts([]); setOrderMode('create'); setNManualNumber(''); setNManualDate(''); setNLinked(null); setNOverNorm(true); setShowNew(false); setSaving(false)
+    setAbsentId(''); setSubId(''); setFrom(''); setTo(''); setReason('sick'); setBsch(false); setKtArticle('155'); setKtParts([]); setOrderMode('create'); setNManualNumber(''); setNManualDate(''); setNLinked(null); setNOverNorm(true); setNContract(false); setNContractNote(''); setShowNew(false); setSaving(false)
     setNExtra([]); setNActing('')
     resetMulti()
   }
@@ -765,6 +773,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     setELinked(null); setELinkedTouched(false)
     if (r.hasOrder) getSubstitutionOrder(r.id).then(x => setELinked(x.order))
     setEOverNorm(overNormMap[r.id] !== false)
+    setEContract(!!r.contract); setEContractNote(r.contractNote || '')
     setEActing('')
     supabase.from('substitutions').select('acting_staff_id').eq('id', r.id).maybeSingle()
       .then(({ data }: any) => setEActing(data?.acting_staff_id || ''))
@@ -806,26 +815,30 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     }
     const dup = await overlapMsg(eAbsent, eFrom, eTo, editId)
     if (dup) { toast(dup, 'error'); return }
-    const useMulti = multiOpen && !eSkip
+    const useMulti = multiOpen && !eSkip && !eContract
     const gapRuns = useMulti ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
     if (gapRuns === false) return
     setESaving(true)
     const primary = eSkip ? '' : useMulti ? firstOwner(dayMap, schoolDays) : eSub
     const { data, error } = await supabase.from('substitutions').update({
       absent_staff_id: eAbsent, substitute_staff_id: primary || null,
-      date_from: eFrom, date_to: eTo, reason: reasonFromKt(eKtArticle), bsch_eligible: eSkip ? false : eBsch, kt_article: eKtArticle,
+      date_from: eFrom, date_to: eTo, reason: reasonFromKt(eKtArticle), bsch_eligible: eSkip || eContract ? false : eBsch, kt_article: eKtArticle,
       // неучебни дни → само отсъствие: без заместник и без заповед
       ...(eSkip ? { substitution_order_id: null } : eLinkedTouched ? { substitution_order_id: eNoOrder ? null : (eLinked?.id || null) } : {}),
       manual_order_number: eSkip ? null : eLinked && !eNoOrder ? null : (eManualNumber.trim() || null),
       manual_order_date: eSkip ? null : eLinked && !eNoOrder ? null : (eManualDate || null),
-      no_order_needed: eSkip ? true : eNoOrder,
-      over_norm: eSkip ? false : eBsch ? true : eOverNorm,
+      no_order_needed: eSkip || eContract ? true : eNoOrder,
+      over_norm: eSkip || eContract ? false : eBsch ? true : eOverNorm,
+      // по споразумение ↔ обикновено (полето се пипа само ако е било или става „по споразумение“ — работи и преди SQL файла)
+      ...(eContract && !eSkip ? { cover_type: 'contract', note: eContractNote.trim() || null }
+        : rows.find(x => x.id === editId)?.contract ? { cover_type: null, note: null } : {}),
     }).eq('id', editId).select(selectCols).single()
     if (error || !data) { toast('Грешка при запис', 'error'); setESaving(false); return }
     const kr: any = await saveKtParts(editId, eKtParts)
     if (kr?.error) { toast(kr.error, 'error'); setESaving(false); return }
     if (isDirectorId(eAbsent)) await saveActing(editId, eActing)
     const mapped: any = mapRow(data); mapped.absentStaffId = eAbsent
+    if (eContract && !eSkip) { mapped.contract = true; mapped.contractNote = eContractNote.trim() || null }
     mapped.orderNumber = (data as any).substitution_order_id ? (eLinked?.number || rows.find(x => x.id === editId)?.orderNumber || null) : null
     const eRanges = useMulti ? mapToRows(dayMap, schoolDays) : []
     const ar: any = await saveAssignments(editId, eRanges)
@@ -1084,12 +1097,12 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             </div>
           )}
           {newSubstitutable && !existingNew.length && (<>
-          <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm cursor-pointer transition-all ${bsch ? 'bg-[#0f2240] text-white border-[#0f2240]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
+          {!nContract && <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm cursor-pointer transition-all ${bsch ? 'bg-[#0f2240] text-white border-[#0f2240]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
             <input type="checkbox" checked={bsch} onChange={e => setBsch(e.target.checked)} className="sr-only" />
             По НП „Без свободен час"
-          </label>
+          </label>}
 
-          <div className="border-t border-slate-100 pt-3">
+          <div className={`border-t border-slate-100 pt-3 ${nContract ? 'hidden' : ''}`}>
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
               <input type="checkbox" checked={multiOpen} disabled={nExtra.length > 0} onChange={e => { setMultiOpen(e.target.checked); if (!e.target.checked) setDayMap({}) }} className="rounded" />
               Няколко заместника{nExtra.length > 0 && <span className="text-[11px] text-slate-400">(само при един период)</span>}
@@ -1110,6 +1123,14 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             defaultTo={multiOpen ? '' : subId} />
 
           <div className="border-t border-slate-100 pt-3 space-y-2.5">
+            {!bsch && <OverNormPick value={nOverNorm} onChange={setNOverNorm} contract={nContract} onContract={v => { setNContract(v); if (v) { setBsch(false); resetMulti() } }} />}
+            {nContract ? (
+              <div className="reveal-panel space-y-2">
+                <p className="text-[12px] text-slate-500">Назначен с допълнително споразумение до завръщане на титуляра: без лекторски часове и без заповед за заместване. Не влиза в декларациите и в „Отчитане“.</p>
+                <input value={nContractNote} onChange={e => setNContractNote(e.target.value)} placeholder="№ / дата на споразумението (по желание)"
+                  className="w-full sm:w-80 px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
+              </div>
+            ) : <>
             <div className="text-xs text-slate-500">Заповед за заместване</div>
             <div className="flex flex-wrap gap-1.5">
               {([['create', 'Създай заповед'], ['manual', 'Вече е издадена'], ['none', 'Без заповед']] as const).map(([v, l]) => (
@@ -1120,7 +1141,6 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </button>
               ))}
             </div>
-            {!bsch && <OverNormPick value={nOverNorm} onChange={setNOverNorm} />}
             {orderMode === 'create' && (
               <div key="create" className="reveal-panel space-y-2">
                 <p className="text-[12px] text-slate-500">При запис системата генерира заповедта (Word) и я завежда с номер{!(multiOpen ? true : !!subId) ? ' — първо посочи заместник' : ''}.</p>
@@ -1140,6 +1160,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 </>}
               </div>
             )}
+            </>}
           </div>
 
           </>)}
@@ -1248,6 +1269,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   )
                   const inner = !r.bsch && overNormMap[r.id] === false
                     ? <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0" title="В рамките на нормата — без заплащане">вътр.</span> : null
+                  if (r.contract) return chip('bg-violet-50 text-violet-700 border-violet-200', <>По споразумение{r.contractNote ? <span className="text-violet-500"> · {r.contractNote}</span> : null}</>, 'Назначен с допълнително споразумение до завръщане на титуляра — без лекторски и заповед за заместване')
                   if ((r as any).manualNumber) return <>{inner}{chip('bg-emerald-50 text-emerald-700 border-emerald-200', <><Check size={12} /> № {(r as any).manualNumber}</>, 'Ръчно издадена заповед')}{dl('Генерирай заповедта в Word с този номер (нищо ново не се завежда)')}</>
                   if (r.hasOrder && r.noHours) return <>{chip('bg-amber-50 text-amber-800 border-amber-200', <>№ {o?.n} · без часове</>, 'Издадена без часове — разписанието беше непълно')}
                     <button onClick={() => genOrder(r.id)} disabled={genId === r.id} title="Същият номер, вече с часовете"
@@ -1458,18 +1480,23 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               </div>
               {eExtra.length === 0 && <div className="md:col-span-2"><KtPartsEditor parts={eKtParts} onChange={setEKtParts} from={eFrom} to={eTo} base={eKtArticle} /></div>}
               <fieldset disabled={editIssued} className="contents">
-              {!eSkip && <div className="md:col-span-2">
+              {!eSkip && !eContract && <div className="md:col-span-2">
                 <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm cursor-pointer transition-all ${eBsch ? 'bg-[#0f2240] text-white border-[#0f2240]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
                   <input type="checkbox" checked={eBsch} onChange={e => setEBsch(e.target.checked)} className="sr-only" />
                   По НП „Без свободен час"
                 </label>
               </div>}
-              {!eBsch && !eSkip && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} /></div>}
+              {!eBsch && !eSkip && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} contract={eContract} onContract={v => { setEContract(v); if (v) { setEBsch(false); setMultiOpen(false); setDayMap({}) } }} /></div>}
+              {eContract && !eSkip && <div className="md:col-span-2 space-y-1.5">
+                <p className="text-[12px] text-slate-500">Назначен с допълнително споразумение до завръщане на титуляра: без лекторски часове и без заповед за заместване.</p>
+                <input value={eContractNote} onChange={e => setEContractNote(e.target.value)} placeholder="№ / дата на споразумението (по желание)"
+                  className="w-full sm:w-80 px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
+              </div>}
               </fieldset>
             </div>
 
             {/* Заповед: ръчно въведена или без заповед (неучебни дни — няма) */}
-            {!eSkip && <div className="border-t border-slate-100 pt-3 space-y-2">
+            {!eSkip && !eContract && <div className="border-t border-slate-100 pt-3 space-y-2">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Заповед за заместване</div>
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={eNoOrder} onChange={e => setENoOrder(e.target.checked)} className="rounded" />
@@ -1499,7 +1526,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             </div>}
 
             {/* Няколко заместника (при издадена заповед — заключено) */}
-            {!eSkip && <fieldset disabled={editIssued} className="border-t border-slate-100 pt-3 min-w-0">
+            {!eSkip && !eContract && <fieldset disabled={editIssued} className="border-t border-slate-100 pt-3 min-w-0">
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={multiOpen} disabled={eExtra.length > 0} onChange={e => { setMultiOpen(e.target.checked); if (!e.target.checked) setDayMap({}) }} className="rounded" />
                 Няколко заместника{eExtra.length > 0 && <span className="text-[11px] text-slate-400">(само при един период)</span>}
