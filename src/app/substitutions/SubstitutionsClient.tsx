@@ -685,7 +685,13 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     for (const r of runs) { try { await markNoCover(substitutionId, absent, r.from, r.to) } catch { /* noop */ } }
   }
 
+  // „Запази“ никога не остава да се върти: ако ЕИС е обновена, докато страницата е отворена,
+  // старата страница не намира функциите на сървъра → грешка → съобщение вместо вечно въртене
   async function saveNew() {
+    try { await saveNewInner() }
+    catch { setSaving(false); toast('Записът не мина — вероятно ЕИС е обновена. Презаредете страницата (F5) и опитайте пак.', 'error') }
+  }
+  async function saveNewInner() {
     if (!absentId || !from || !to) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (nExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
     for (const p of nExtra) { const d2 = await overlapMsg(absentId, p.from, p.to); if (d2) { toast(d2, 'error'); return } }
@@ -809,7 +815,13 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
 
   function closeEdit() { setEditId(null); resetMulti() }
 
+  // „Запази“ никога не остава да се върти: ако ЕИС е обновена, докато страницата е отворена,
+  // старата страница не намира функциите на сървъра → грешка → съобщение вместо вечно въртене
   async function saveEdit() {
+    try { await saveEditInner() }
+    catch { setESaving(false); toast('Записът не мина — вероятно ЕИС е обновена. Презаредете страницата (F5) и опитайте пак.', 'error') }
+  }
+  async function saveEditInner() {
     if (!editId || !eAbsent || !eFrom || !eTo) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (eExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
     if (isOpenEnd(eTo) && (multiOpen || eExtra.length)) { toast('При „не се знае до кога“ изберете един заместник и един период — разпределение по дни се прави, когато има крайна дата', 'error'); return }
