@@ -7,6 +7,7 @@ import { getCoverageGaps } from './actions'
 import { isOpenEnd } from '@/lib/open-end'
 import { declarationPeriods, deadlineOf, sofiaTodayIso } from '@/lib/declaration-periods'
 import { fetchAll } from '@/lib/supabase/fetch-all'
+import { getUncoveredFromDate, type CoverageGap } from '@/lib/coverage-gaps'
 export const dynamic = 'force-dynamic'
 export interface SubRow {
   id: string
@@ -296,6 +297,11 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   })
 
   const staff = (staffRaw || []).map((s: any) => ({ ...s, teaching: teaching.has(s.id) }))
+  // „По образец“: титулярят може да е неактивен (майчинство, дълъг отпуск) — затова всички служители
+  const { data: allStaffRaw } = await supabase.from('staff_profiles').select('id, first_name, last_name, role, is_active').order('last_name')
+  // карта „непокрито от дата“ — само за администратора
+  let uncovered: CoverageGap[] = []
+  if (profile?.role === 'admin') { try { uncovered = await getUncoveredFromDate(today) } catch { uncovered = [] } }
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto animate-in fade-in duration-500">
@@ -313,7 +319,9 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
         years={[...years].reverse().map(v => ({ id: v.id, name: v.name }))}
         yearId={curYear?.id || 'all'}
         schoolYearStart={curYear ? Number(curYear.start_date.slice(0, 4)) : null}
-        initialTodo={initialTodo} />
+        initialTodo={initialTodo}
+        allStaff={(allStaffRaw || []) as any}
+        uncovered={uncovered} />
     </div>
   )
 }

@@ -98,8 +98,8 @@ export function uniqueSubs(a: SubRow['assigns']) {
 }
 
 // Лекторски (над норматив, платено) / Вътрешно (в рамките на нормата, без заплащане)
-// Вид заместване: лекторски (платено) · вътрешно (без заплащане) · по споразумение (доп. споразумение до завръщане —
-// без лекторски и без заповед за заместване). contract/onContract — само където е позволено (формите за отсъствие).
+// Вид заместване: лекторски (платено) · вътрешно (без заплащане) · по образец (назначен до завръщане на титуляря —
+// без лекторски и без заповед за заместване). contract/onContract — само при запис „По образец“ (новите се правят в неговия раздел).
 export function OverNormPick({ value, onChange, contract, onContract }: { value: boolean; onChange: (v: boolean) => void; contract?: boolean; onContract?: (v: boolean) => void }) {
   const btn = (on: boolean) => on
     ? { backgroundColor: '#475569', color: '#fff', borderColor: '#475569' }
@@ -111,8 +111,8 @@ export function OverNormPick({ value, onChange, contract, onContract }: { value:
       <button type="button" onClick={() => { onChange(true); onContract?.(false) }} className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(!isC && value)}>Лекторски (платено)</button>
       <button type="button" onClick={() => { onChange(false); onContract?.(false) }} className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(!isC && !value)}>Вътрешно (без заплащане)</button>
       {onContract && (
-        <button type="button" onClick={() => onContract(true)} title="Назначен с допълнително споразумение до завръщане на титуляра — без лекторски и без заповед за заместване"
-          className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(isC)}>По споразумение</button>
+        <button type="button" onClick={() => onContract(true)} title="Назначен по образец до завръщане на титуляра — без лекторски и без заповед за заместване"
+          className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(isC)}>По образец</button>
       )}
     </div>
   )
