@@ -270,6 +270,15 @@ export async function ensureTeamFolder(yearName: string) {
   return (await findFolder(yProps))?.id ?? (await createFolder(year.replace(/\//g, '-'), rootId, yProps))
 }
 
+// Координационен съвет (тормоз): „Координационен съвет / 2026-2027“ в споделения диск
+export async function ensureCouncilFolder(yearName: string) {
+  const rProps = { kind: 'ks-root' }
+  const rootId = (await findFolder(rProps))?.id ?? (await createFolder('Координационен съвет', driveId(), rProps))
+  const year = yearName || 'Без година'
+  const yProps = { kind: 'ks-year', year }
+  return (await findFolder(yProps))?.id ?? (await createFolder(year.replace(/\//g, '-'), rootId, yProps))
+}
+
 export async function findStaffFolder(staffId: string) {
   return (await findFolder({ kind: 'staff', staffId }))?.id ?? null
 }

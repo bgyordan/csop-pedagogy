@@ -153,6 +153,28 @@ export async function getNotifications(): Promise<Notice[]> {
         href: `/incidents?open=${c.id}`,
       }))
     }),
+    // 7б. Съветът: случаи, отворени над 14 дни, и случаи от II/III ниво без уведомени родители (над 2 дни)
+    safe(async () => {
+      const { data: council, error: e0 } = await supabase.rpc('incident_is_council')
+      if (e0 || !council) return []
+      const { data, error } = await supabase.from('incident_cases').select('id, number, kind, level, occurred_on, parents_notified')
+        .neq('status', 'closed').order('occurred_on').limit(200)
+      if (error || !data?.length) return []
+      const ago = (d: string) => Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(d + 'T12:00:00Z')) / 86400000)
+      const out: Notice[] = []
+      const stale = data.filter((c: any) => ago(c.occurred_on) > 14)
+      if (stale.length) out.push({
+        key: `incident-stale:${stale.length}:${stale[0].id}`, tone: 'amber',
+        title: stale.length === 1 ? `Случай № ${stale[0].number} е отворен над 14 дни` : `${stale.length} случая са отворени над 14 дни`,
+        hint: 'приключете ги или опишете мерките', href: stale.length === 1 ? `/incidents?open=${stale[0].id}` : '/incidents',
+      })
+      data.filter((c: any) => !c.parents_notified && (c.level || 0) >= 2 && ago(c.occurred_on) > 2).slice(0, 5).forEach((c: any) => out.push({
+        key: `incident-parents:${c.id}`, tone: (c.level === 3 ? 'rose' : 'amber') as Notice['tone'],
+        title: `Случай № ${c.number}: родителите не са уведомени`,
+        hint: `${c.kind === 'bullying' ? 'тормоз' : 'поведение'} · ${dm(c.occurred_on)}`, href: `/incidents?open=${c.id}`,
+      }))
+      return out
+    }),
     // 8. Класният: ИУП отчетът за прозореца (27-ми – 8-ми) още не е въведен
     safe(async () => {
       const P = iupPeriod()

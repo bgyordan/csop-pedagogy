@@ -2497,6 +2497,7 @@ export async function generateDutyRoster(
 export async function generateBullyingProtocol(
   data: { number: number; date: string; kind: string; agenda?: string | null; decisions?: string | null; student_name?: string | null; group_name?: string | null; level?: string | null; measures?: string | null },
   members: { name: string; position?: string | null; is_chair: boolean }[],
+  opts: { download?: boolean } = {},
 ) {
   const NONE = {
     top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }, bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
@@ -2567,5 +2568,7 @@ export async function generateBullyingProtocol(
 
   const doc = new Document({ sections: [{ properties: {}, children }] })
   const blob = await Packer.toBlob(doc)
-  saveAs(blob, `протокол_КС_${data.number}_${(data.date || '').replace(/-/g, '.')}.docx`)
+  const file = `протокол_КС_${data.number}_${(data.date || '').replace(/-/g, '.')}.docx`
+  if (opts.download !== false) saveAs(blob, file)
+  return { blob, file }
 }
