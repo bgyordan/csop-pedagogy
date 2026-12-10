@@ -196,22 +196,32 @@ export async function getNotifications(): Promise<Notice[]> {
         href: `/absences/${c.class_id}/${m.month}`,
       })))
     }),
-    // 9. Учителите с лекторски над норматив: седмицата за генериране на декларацията е сега, а още няма подадена
+    // 9. Всеки с лекторски за периода (над норматив / ИФО, замествания, работилници): седмицата за генериране
+    //    е сега, а още не е генерирал декларациите си (дневникът; за над норматив — и подадената в системата)
     safe(async () => {
-      if (!['class_teacher', 'teacher', 'educator', 'speech_therapist'].includes(me.role)) return []
       const p = declarationPeriods('over', today).find(x => x.genOpen)
       if (!p) return []
       const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
-      const [{ count: slots }, { data: decl }] = await Promise.all([
+      const [{ count: slots }, { count: subs }, { count: asg }, { count: ws }] = await Promise.all([
         supabase.from('lecturer_slots').select('id', { count: 'exact', head: true }).eq('staff_id', me.id).eq('academic_year_id', cy?.id)
           .lte('date_from', p.to).gte('date_to', p.from),
+        // замествания с лекторски: по НП или платени (не вътрешни „в рамките на нормата“)
+        supabase.from('substitutions').select('id', { count: 'exact', head: true }).eq('substitute_staff_id', me.id)
+          .lte('date_from', p.to).gte('date_to', p.from).or('bsch_eligible.eq.true,over_norm.eq.true'),
+        supabase.from('substitution_assignments').select('id', { count: 'exact', head: true }).eq('substitute_staff_id', me.id)
+          .lte('date_from', p.to).gte('date_to', p.from),
+        supabase.from('parent_workshops').select('id', { count: 'exact', head: true }).eq('staff_id', me.id).gte('date', p.from).lte('date', p.to),
+      ])
+      if (!slots && !subs && !asg && !ws) return []
+      const [{ data: log }, { data: decl }] = await Promise.all([
+        supabase.from('lecturer_decl_log').select('id').eq('staff_id', me.id).gte('period_from', p.from).lte('period_to', p.to).limit(1),
         supabase.from('lecturer_declarations').select('id').eq('staff_id', me.id).lte('period_from', p.to).gte('period_to', p.from).limit(1),
       ])
-      if (!slots || (decl || []).length) return []
+      if ((log || []).length || (decl || []).length) return []
       return [{
         key: `decl:${p.from}`, tone: (today === p.closesOn ? 'rose' : 'amber') as Notice['tone'],
-        title: `Декларация лекторски: ${p.label}`,
-        hint: `генерира се до ${dm(p.closesOn)}`, href: '/my-lecturer',
+        title: `Декларации лекторски: ${p.label}`,
+        hint: `генерират се до ${dm(p.closesOn)}`, href: ws && !slots && !subs && !asg ? '/my-workshops' : '/my-lecturer',
       }]
     }),
     // 10. Подалият сигнал за сградата: има отговор/нов статус, който още не е видял

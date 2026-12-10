@@ -123,7 +123,7 @@ export async function getSubDeclarations(staffIds: string[], from: string, to: s
   const out: any[] = []
   for (const id of staffIds) {
     const r: any = await getMonthlyDeclarationFor(id, from, to)
-    if (r?.data) out.push(r.data)
+    if (r?.data) out.push({ ...r.data, staffId: id })
   }
   return { data: out }
 }
@@ -175,4 +175,89 @@ export async function getOverDeclPreview(staffId: string, from: string, to: stri
     rate: effectiveRates(await loadLecturerRates(supabase)).over,
     items, fromDecl,
   } }
+}
+
+// ── ДЕКЛАРАЦИИ ЗА ПЕРИОДА — обратна връзка: кой има лекторски, кой е генерирал (кога, с колко часа),
+// чия хартия е получена, проверена, изплатена. Работилниците се броят по месеците вътре в периода.
+export type DeclKindKey = 'np' | 'budget' | 'over' | 'workshop'
+export type DeclState = 'none' | 'received' | 'ok' | 'issue' | 'paid'
+export type DeclGen = { at: string; by: string | null; hours: Record<string, number>; total: number }
+export type DeclOverviewRow = {
+  staffId: string; name: string; position: string
+  hours: Partial<Record<DeclKindKey, number>>
+  state: Partial<Record<DeclKindKey, DeclState>>
+  gen: DeclGen | null; genCount: number
+}
+export async function getDeclOverview(from: string, to: string): Promise<{ error?: string; rows?: DeclOverviewRow[]; logReady?: boolean }> {
+  const { supabase, error } = await manager()
+  if (error) return { error }
+  const period = { from, to }
+  const cm: any = await getCheckMonth(period, period)
+  if (cm.error) return { error: cm.error }
+  const rows: Record<string, DeclOverviewRow> = {}
+  const row = (id: string, name = '—', position = '') => (rows[id] ||= { staffId: id, name, position, hours: {}, state: {}, gen: null, genCount: 0 })
+  ;(cm.data as CheckRow[]).forEach(r => {
+    const x = row(r.staffId, r.name, r.position)
+    if (r.subNp > 0) x.hours.np = r.subNp
+    if (r.subBudget > 0) x.hours.budget = r.subBudget
+    const ov = r.overDeclared || r.overPlanned
+    if (ov > 0) x.hours.over = ov
+  })
+
+  // работилници за родители — записаните в периода (астрономически часове)
+  const { workshopHours } = await import('@/lib/parent-workshops')
+  const { data: ws } = await supabase.from('parent_workshops').select('staff_id, date, time_from, time_to').gte('date', from).lte('date', to)
+  const wsH: Record<string, number> = {}
+  ;(ws || []).forEach((w: any) => { wsH[w.staff_id] = (wsH[w.staff_id] || 0) + workshopHours(w.time_from, w.time_to) })
+  Object.entries(wsH).forEach(([id, h]) => { if (h > 0) row(id).hours.workshop = Math.round(h * 100) / 100 })
+
+  const ids = Object.keys(rows)
+  if (!ids.length) return { rows: [], logReady: true }
+  const missingNames = ids.filter(id => rows[id].name === '—')
+
+  // хартията: отметките на деловодството
+  const toState = (c: any): DeclState => c.paid_at ? 'paid' : c.status === 'ok' ? 'ok' : c.status === 'issue' ? 'issue' : c.received_at ? 'received' : 'none'
+  const RANK: Record<DeclState, number> = { none: 0, received: 1, issue: 1, ok: 2, paid: 3 }
+  const { data: ch } = await supabase.from('lecturer_checks').select('staff_id, kind, period_from, period_to, received_at, status, paid_at')
+    .gte('period_from', from).lte('period_to', to).in('staff_id', ids)
+  const wsChecks: Record<string, DeclState> = {}   // `${staffId}|${месец}` → състояние
+  ;(ch || []).forEach((c: any) => {
+    const x = rows[c.staff_id]; if (!x) return
+    if (c.kind === 'workshop') { wsChecks[`${c.staff_id}|${String(c.period_from).slice(0, 7)}`] = toState(c); return }
+    if (c.period_from !== from || c.period_to !== to) return
+    const k: DeclKindKey | null = c.kind === 'sub_np' ? 'np' : c.kind === 'sub_budget' ? 'budget' : c.kind === 'over' ? 'over' : null
+    if (k) x.state[k] = toState(c)
+  })
+  // работилници: най-слабото състояние от месеците с работилници (напр. октомври проверен, септември — не)
+  Object.keys(wsH).forEach(id => {
+    const months = Array.from(new Set((ws || []).filter((w: any) => w.staff_id === id).map((w: any) => String(w.date).slice(0, 7))))
+    rows[id].state.workshop = months.map(m => wsChecks[`${id}|${m}`] || 'none').reduce((a, st) => RANK[st] < RANK[a] ? st : a, 'paid' as DeclState)
+  })
+
+  // кой е генерирал: дневникът; за над норматив — и подадените в системата преди дневника
+  let logReady = true
+  const { data: logs, error: lErr } = await supabase.from('lecturer_decl_log').select('staff_id, hours, total_hours, generated_by, created_at')
+    .gte('period_from', from).lte('period_to', to).in('staff_id', ids).order('created_at', { ascending: false })
+  if (lErr) logReady = false
+  const byIds = new Set<string>()
+  ;(logs || []).forEach((l: any) => {
+    const x = rows[l.staff_id]; if (!x) return
+    x.genCount++
+    if (!x.gen) { x.gen = { at: l.created_at, by: l.generated_by && l.generated_by !== l.staff_id ? l.generated_by : null, hours: l.hours || {}, total: Number(l.total_hours) || 0 }; if (x.gen.by) byIds.add(x.gen.by) }
+  })
+  const { data: decls } = await supabase.from('lecturer_declarations').select('staff_id, total_hours, created_at')
+    .eq('period_from', from).eq('period_to', to).in('staff_id', ids)
+  ;(decls || []).forEach((d: any) => {
+    const x = rows[d.staff_id]; if (!x || x.gen) return
+    x.gen = { at: d.created_at, by: null, hours: { over: Number(d.total_hours) || 0 }, total: Number(d.total_hours) || 0 }; x.genCount = 1
+  })
+
+  const need = Array.from(new Set([...missingNames, ...byIds]))
+  if (need.length) {
+    const { data: ppl } = await supabase.from('staff_profiles').select('id, first_name, last_name, position').in('id', need)
+    const nm: Record<string, any> = Object.fromEntries((ppl || []).map((p: any) => [p.id, p]))
+    missingNames.forEach(id => { const p = nm[id]; if (p) { rows[id].name = `${p.first_name} ${p.last_name}`; rows[id].position = p.position || '' } })
+    Object.values(rows).forEach(x => { if (x.gen?.by) { const p = nm[x.gen.by]; x.gen.by = p ? `${p.first_name} ${p.last_name}` : 'деловодството' } })
+  }
+  return { rows: Object.values(rows).sort((a, b) => a.name.localeCompare(b.name, 'bg')), logReady }
 }

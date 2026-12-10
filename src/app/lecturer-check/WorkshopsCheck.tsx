@@ -9,6 +9,7 @@ import { PersonPicker } from '../orders/generator/parts'
 import { searchSubstitutionOrders, type RegistryOrder } from '../substitutions/actions'
 import { workshopHours, hoursText, eurText, sumOf, dmy } from '@/lib/parent-workshops'
 import { setCheck } from './actions'
+import { logDeclGenerated } from '@/lib/decl-log-actions'
 import { getWorkshopsMonth, saveWorkshopSetup, type WsSetup, type WsLeaderRow, type WsCheck } from './workshop-actions'
 import { inst } from '@/lib/institution'
 
@@ -118,6 +119,8 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
     try {
       const { generateWorkshopDeclarations } = await import('@/lib/docx-workshops')
       await generateWorkshopDeclarations(withItems.map(r => ({ name: r.name, position: r.position, monthLabel: month.label, orderRef: data!.setup.orderRef, rate, items: r.items })), list.length === 1 ? '_ПРЕГЛЕД' : '')
+      // „за всички“ = за печат и подпис (не преглед) → в дневника, като генерирана от деловодството
+      if (list.length > 1) withItems.forEach(r => logDeclGenerated({ staffId: r.staffId, from: month.from, to: month.to, hours: { workshop: r.items.reduce((a, w) => a + workshopHours(w.timeFrom, w.timeTo), 0) } }).catch(() => {}))
       if (!data!.setup.orderId) toast('Заповедта не е вързана — в декларацията е „Заповед № …“', 'error')
     } catch { toast('Грешка при генериране', 'error') }
     setBusy('')

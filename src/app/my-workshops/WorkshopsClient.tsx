@@ -6,6 +6,7 @@ import { notify, confirmDialog } from '@/components/ui/Toast'
 import { sofiaTodayIso } from '@/lib/declaration-periods'
 import { schoolMonths, defaultWsMonth, workshopHours, hoursText, eurText, sumOf, dmy, type Workshop } from '@/lib/parent-workshops'
 import { saveWorkshop, deleteWorkshop } from './actions'
+import { logDeclGenerated } from '@/lib/decl-log-actions'
 
 type CheckLite = { from: string; locked: boolean; paid: boolean; received: boolean }
 interface Props {
@@ -61,6 +62,7 @@ export default function WorkshopsClient(p: Props) {
     try {
       const { generateWorkshopDeclarations } = await import('@/lib/docx-workshops')
       await generateWorkshopDeclarations([{ name: p.name, position: p.position, monthLabel: month.label, orderRef: p.orderRef, rate: p.rate, items: list }])
+      logDeclGenerated({ from: month.from, to: month.to, hours: { workshop: hours } }).catch(() => {})
       if (!p.hasOrder) notify('Заповедта още не е вързана — в декларацията е „Заповед № …“. Обърнете се към ЗДУД.')
     } catch (e: any) { notify(`Word файлът не се създаде: ${e?.message || e}`) }
     setBusy('')
