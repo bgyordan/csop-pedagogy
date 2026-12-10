@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import * as XLSX from 'xlsx'
 import { createClient } from '@/lib/supabase/client'
-import { Plus, Search, FileSignature, ChevronLeft, ChevronRight, X, Download, CornerDownRight, RefreshCw } from 'lucide-react'
+import { Plus, Search, FileSignature, ChevronLeft, ChevronRight, X, Download, CornerDownRight, RefreshCw, Pencil } from 'lucide-react'
 import { Hl, SortHeader, FileAndActions, ChipGroup, EmptyState } from '@/components/registry/RegistryParts'
 import { PANEL_WIDTH_CLS } from '@/components/registry/SidePanel'
 import { smartMatch } from '@/lib/search'
@@ -180,13 +180,16 @@ export default function ContractsClient({ contracts, canEdit, currentUserId, sta
           {i.status === 'terminated' ? <span className={`text-[11px] px-1.5 py-0.5 rounded-md ${tone.chip}`}>прекратен {fmt(item.terminated_on)}</span>
             : i.end ? (<>
               <span className={`text-[13px] tabular-nums whitespace-nowrap ${tone.text}`}>{fmt(i.end)}</span>
-              {i.status === 'expired' && <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${tone.chip}`}>приключил</span>}
               {i.status === 'expiring' && <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${tone.chip}`} title={i.noticeBy ? `Предизвестие до ${fmt(i.noticeBy)}` : ''}>{i.daysLeft} д.</span>}
               {item.auto_renew && <span title="Подновява се автоматично"><RefreshCw size={11} className="text-slate-400" /></span>}
             </>) : <span className="text-[12px] text-slate-500 truncate">{termLabel(item.term_type) || '—'}</span>}
         </div>
-        <FileAndActions item={item} canEdit={canEdit} canDelete={false}
-          onOpenFile={() => openFile(item.file_url)} onEdit={() => setForm({ item })} onDelete={() => {}} />
+        <div className="flex items-center justify-end gap-0.5" onClick={e => e.stopPropagation()}>
+          <FileAndActions item={item} canEdit={canEdit} canDelete={false}
+            onOpenFile={() => openFile(item.file_url)} onEdit={() => setForm({ item })} onDelete={() => {}} />
+          {canEdit && <button type="button" onClick={() => setForm({ item })} title="Редактирай"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><Pencil size={13} /></button>}
+        </div>
       </div>
     )
   }

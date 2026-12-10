@@ -126,7 +126,7 @@ export default function ContractForm({ item, contracts, staff, currentUserId, on
       basis: basis || null, responsible_id: responsibleId || null,
       start_date: startDate || null, end_date: endDate,
       term_type: termType, term_value: termType === 'months' || termType === 'days' ? parseInt(termValue) : null,
-      auto_renew: autoRenew, notice_days: parseInt(noticeDays) || null, remind_days: parseInt(remindDays) || 30,
+      auto_renew: autoRenew, notice_days: parseInt(noticeDays) || null, remind_days: remindDays === '0' ? 0 : (parseInt(remindDays) || 30),
       description: description.trim() || null, file_url: fileUrl, file_name: fileName,
       terminated_on: terminatedOn || null, termination_reason: terminatedOn ? terminationReason.trim() : null,
     }
@@ -295,7 +295,13 @@ export default function ContractForm({ item, contracts, staff, currentUserId, on
                     </div>
                     <div>
                       <label className={LBL}>Напомни, дни преди</label>
-                      <input type="number" min={1} value={remindDays} onChange={e => setRemindDays(e.target.value)} className="input w-full tabular-nums" />
+                      {remindDays === '0'
+                        ? <div className="input w-full text-slate-500 text-sm">без напомняне</div>
+                        : <input type="number" min={1} value={remindDays} onChange={e => setRemindDays(e.target.value)} className="input w-full tabular-nums" />}
+                      {/* договор за период, който просто изтича — без жълто „Изтича“ и без известие на таблото */}
+                      <label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
+                        <input type="checkbox" checked={remindDays === '0'} onChange={e => setRemindDays(e.target.checked ? '0' : '30')} /> просто изтича
+                      </label>
                     </div>
                   </div>
                   {noticeBy && (
