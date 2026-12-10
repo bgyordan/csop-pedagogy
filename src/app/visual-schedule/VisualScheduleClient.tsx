@@ -221,7 +221,7 @@ export default function VisualScheduleClient({ classes, classId, className, term
 
         {!hasAny ? (
           <div className="border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">
-            Паралелката няма разписание за {term === 1 ? 'I' : 'II'} срок.
+            {/служебна/i.test(className) ? 'Служебната паралелка няма разписание — не ѝ е нужно.' : <>Паралелката няма разписание за {term === 1 ? 'I' : 'II'} срок.</>}
           </div>
         ) : items.length === 0 ? (
           <div className="border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">Няма часове в този ден.</div>

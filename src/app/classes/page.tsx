@@ -8,6 +8,7 @@ import { getFullName } from '@/lib/utils'
 import CoudTabs from './CoudTabs'
 import { iupPeriod, inIup, iupDoneClasses, iupAccepted, IUP_ROWS_SELECT } from '@/lib/iup-period'
 import ClassesTable, { type ClassRow } from './ClassesTable'
+import { isServiceClass } from '@/lib/service-class'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
 import { fetchAll } from '@/lib/supabase/fetch-all'
 export default async function ClassesPage({
@@ -127,14 +128,17 @@ export default async function ClassesPage({
   const classRows: ClassRow[] = (classes || []).map((c: any) => {
     const ids = idsByClass.get(c.id) || []
     const n = (set: Set<string>) => ids.filter(i => set.has(i)).length
+    // служебната — без разписание и ЕПЛР екип по правило (не се отчита като пропуск)
+    const service = isServiceClass(c.name)
     return {
+      service,
       id: c.id, name: c.name, outreach: c.outreach_location || null,
       teachers: teachersByClass.get(c.id) || [], teacherId: teacherIdByClass.get(c.id) || null,
       studentIds: ids, count: countByClass.get(c.id) || 0, ifo: ifoByClass.get(c.id) || 0,
       coud: n(coudSet), isNew: n(newSet), ores: n(oresSet), absentToday: n(absSet),
       // „само класен“ (отметка в ЕПЛР разпределението) — не се брои като липсващ екип
-      noEplr: c.eplr_class_teacher_only ? 0 : ids.filter(i => !eplrSet.has(i)).length,
-      hasSchedule: hasSchedule.has(c.id), iup: iupState(c.id, c.name),
+      noEplr: service || c.eplr_class_teacher_only ? 0 : ids.filter(i => !eplrSet.has(i)).length,
+      hasSchedule: service || hasSchedule.has(c.id), iup: iupState(c.id, c.name),
     }
   })
 

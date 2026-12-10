@@ -16,7 +16,8 @@ export type ClassChange = {
 }
 
 // „Служебна“ не е истинска паралелка — дете там се брои, все едно още не е в паралелка.
-export const isServiceClass = (name: string) => /служебна/i.test(name)
+export { isServiceClass } from './service-class'
+import { isServiceClass } from './service-class'
 
 export function computeChanges(base: RuoClass[], current: RuoClass[]): ClassChange[] {
   const real = (list: RuoClass[]) => list.filter(c => !isServiceClass(c.className))
