@@ -6,6 +6,7 @@ import { yearSchoolDays, getClassEnds } from '../lecturer/actions'
 import { slotHours, dowOf } from '../lecturer/distribute'
 import { loadOwnClasses, groupFields, byStaffGroup } from '@/lib/staff-order'
 import ScheduleClient from './ScheduleClient'
+import LecturerNav from '@/components/lecturer/LecturerNav'
 import type { SchedPerson } from './ScheduleClient'
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +19,7 @@ export default async function LecturerSchedulePage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
-  const { data: me } = await supabase.from('staff_profiles').select('role').eq('user_id', user.id).single()
+  const { data: me } = await supabase.from('staff_profiles').select('role, position').eq('user_id', user.id).single()
   if (!['admin', 'zdud', 'director', 'secretary'].includes(me?.role || '')) redirect('/dashboard')
 
   const { data: cy } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
@@ -72,6 +73,7 @@ export default async function LecturerSchedulePage() {
           <p className="text-sm text-slate-500 mt-0.5">{cy?.name} · над норматива, за всички · по месеци — за проверка на декларациите</p>
         </div>
       </header>
+      <LecturerNav group="plan" role={me?.role} position={(me as any)?.position} />
       <ScheduleClient people={people} yearName={cy?.name || ''} />
     </div>
   )

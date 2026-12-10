@@ -216,10 +216,9 @@ const navItems: NavItem[] = [
     icon: <GraduationCap size={16} />,
     roles: ['admin', 'zdud', 'director'],
     children: [
-      { href: '/lecturer', label: 'Над норматив', icon: <GraduationCap size={14} />, roles: ['admin', 'zdud', 'director'] },
-      { href: '/lecturer-schedule', label: 'График лекторски', icon: <CalendarDays size={14} />, roles: ['admin', 'zdud', 'director'] },
-      { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={14} />, roles: ['admin', 'zdud', 'director'] },
-      { href: '/mon-export', label: 'Отчет НП (МОН)', icon: <FileSpreadsheet size={14} />, roles: ['admin', 'zdud', 'director'] },
+      // два екрана с табове: планиране (разпределение · график · по учебен план) и отчитане (декларации · МОН)
+      { href: '/lecturer', label: 'Над норматив', icon: <GraduationCap size={14} />, roles: ['admin', 'zdud', 'director'], also: ['/lecturer-schedule', '/reports/lecturer-plan'] },
+      { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={14} />, roles: ['admin', 'zdud', 'director'], also: ['/mon-export'] },
       { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={14} />, roles: ['admin', 'zdud', 'director'] },
     ],
   },
@@ -495,7 +494,8 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
 
   function NavGroup({ item }: { item: NavItem }) {
     const kids = item.children || []
-    const hasActiveChild = kids.some(k => pathname === k.href || pathname.startsWith(k.href + '/'))
+    const kidActive = (k: NavItem) => [k.href, ...(k.also || [])].some(h => pathname === h || pathname.startsWith(h + '/'))
+    const hasActiveChild = kids.some(kidActive)
     const open = openKey === item.href && !isMini
     return (
       <div id={`nav-${item.href}`}>
@@ -516,7 +516,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
           <div className="relative my-0.5 space-y-0.5">
             <div className="absolute left-[28px] top-1 bottom-1 w-px bg-[rgba(15,34,64,0.14)] pointer-events-none" />
             {kids.map(kid => {
-              const active = pathname === kid.href || pathname.startsWith(kid.href + '/')
+              const active = kidActive(kid)
               return (
                 <div key={kid.href} className="relative group/row">
                   <Link href={kid.href} onClick={() => setMobileOpen(false)} className={cn(itemCls(active, 'sub'), 'pr-9')}>
