@@ -198,7 +198,8 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
     </button>
   )
   const bigTab = (k: Tab, label: string, n?: number) => (
-    <button onClick={() => { setTab(k); setFilter('all'); setOpen(null) }}
+    // ръчна смяна на таба → без филтъра по име (иначе другите табове изглеждат празни)
+    <button onClick={() => { setTab(k); setFilter('all'); setOpen(null); setSearch('') }}
       className={`relative z-10 flex-1 sm:flex-none sm:min-w-[150px] px-5 py-2.5 rounded-xl text-sm transition ${tab === k ? 'bg-white shadow-sm text-[#0f2240] font-medium' : 'text-slate-500 hover:text-slate-700'}`}>
       {label} {n !== undefined && <span className={`ml-1 text-xs ${tab === k ? 'text-slate-400' : 'text-slate-400'}`}>{n}</span>}
     </button>
@@ -251,7 +252,11 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Търси служител…"
-                className="pl-8 pr-3 py-1.5 w-52 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-100" />
+                className={`pl-8 pr-8 py-1.5 w-52 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-100 ${search.trim() ? 'border-teal-300 bg-teal-50/50' : 'border-slate-200'}`} />
+              {search && (
+                <button type="button" onClick={() => setSearch('')} title="Изчисти търсенето" aria-label="Изчисти търсенето"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"><X size={13} /></button>
+              )}
             </div>
             <div className="ml-auto flex items-center gap-2">
               {tab === 'sub' && (
@@ -292,6 +297,16 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
 
           {/* списък */}
           {error && <div className="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-sm text-rose-700">{error}</div>}
+          {/* филтър по име — да се вижда ясно, че списъкът е стеснен */}
+          {search.trim() && rows && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-teal-200 bg-teal-50/60 text-sm text-teal-900">
+              <Search size={14} /> Показва се само: <b className="font-medium">{search.trim()}</b>
+              <span className="text-teal-700/70">({visible.length} от {tabRows.length})</span>
+              <button type="button" onClick={() => setSearch('')} className="ml-auto inline-flex items-center gap-1 text-teal-800 hover:text-teal-950 underline decoration-dotted">
+                <X size={13} /> покажи всички
+              </button>
+            </div>
+          )}
           {!rows ? (
             <SkeletonRows n={6} />
           ) : visible.length === 0 ? (
