@@ -208,6 +208,8 @@ const navItems: NavItem[] = [
   { href: '/bullying-council', label: 'К. Съвет', icon: <Shield size={16} />, councilOnly: true },
   // дневник на случаите (тормоз и поведение) — Координационният съвет, координиращият екип, управата и класните ръководители
   { href: '/incidents', label: 'Дневник случаи', icon: <ShieldAlert size={16} />, incidentsTeam: true, notMgmt: true },
+  // ежедневна работа — на първо ниво (досега беше скрито в „Лекторски“)
+  { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={16} />, roles: ['admin', 'zdud', 'director'] },
   {
     href: '#lecturer-mgmt',
     label: 'Лекторски',
@@ -216,7 +218,6 @@ const navItems: NavItem[] = [
     children: [
       { href: '/lecturer', label: 'Над норматив', icon: <GraduationCap size={14} />, roles: ['admin', 'zdud', 'director'] },
       { href: '/lecturer-schedule', label: 'График лекторски', icon: <CalendarDays size={14} />, roles: ['admin', 'zdud', 'director'] },
-      { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={14} />, roles: ['admin', 'zdud', 'director'] },
       { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={14} />, roles: ['admin', 'zdud', 'director'] },
       { href: '/mon-export', label: 'Отчет НП (МОН)', icon: <FileSpreadsheet size={14} />, roles: ['admin', 'zdud', 'director'] },
       { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={14} />, roles: ['admin', 'zdud', 'director'] },
