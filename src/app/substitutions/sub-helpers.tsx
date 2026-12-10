@@ -98,15 +98,22 @@ export function uniqueSubs(a: SubRow['assigns']) {
 }
 
 // Лекторски (над норматив, платено) / Вътрешно (в рамките на нормата, без заплащане)
-export function OverNormPick({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+// Вид заместване: лекторски (платено) · вътрешно (без заплащане) · по споразумение (доп. споразумение до завръщане —
+// без лекторски и без заповед за заместване). contract/onContract — само където е позволено (формите за отсъствие).
+export function OverNormPick({ value, onChange, contract, onContract }: { value: boolean; onChange: (v: boolean) => void; contract?: boolean; onContract?: (v: boolean) => void }) {
   const btn = (on: boolean) => on
     ? { backgroundColor: '#475569', color: '#fff', borderColor: '#475569' }
     : { backgroundColor: '#fff', color: '#475569', borderColor: '#e2e8f0' }
+  const isC = !!contract
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
       <span>Вид заместване:</span>
-      <button type="button" onClick={() => onChange(true)} className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(value)}>Лекторски (платено)</button>
-      <button type="button" onClick={() => onChange(false)} className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(!value)}>Вътрешно (без заплащане)</button>
+      <button type="button" onClick={() => { onChange(true); onContract?.(false) }} className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(!isC && value)}>Лекторски (платено)</button>
+      <button type="button" onClick={() => { onChange(false); onContract?.(false) }} className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(!isC && !value)}>Вътрешно (без заплащане)</button>
+      {onContract && (
+        <button type="button" onClick={() => onContract(true)} title="Назначен с допълнително споразумение до завръщане на титуляра — без лекторски и без заповед за заместване"
+          className="px-2.5 py-1 rounded-lg border text-xs transition-all" style={btn(isC)}>По споразумение</button>
+      )}
     </div>
   )
 }

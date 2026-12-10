@@ -15,6 +15,7 @@ export type TodayAbsence = {
   by: string              // заместник(ци) за днес, „“ ако няма
   np: boolean
   acting?: string         // при директор — кой изпълнява функциите на директор
+  contract?: boolean      // замества „по споразумение“ (доп. споразумение до завръщане)
   to: string              // ISO — до кога отсъства
   from?: string           // ISO — от кога (само при { all: true })
 }
@@ -47,7 +48,7 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
   const subsQ = (acting: boolean) => supabase.from('substitutions')
     .select(`id, date_from, date_to, bsch_eligible, absent_staff_id, substitute_staff_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name, role, position), sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)${acting ? ', acting:staff_profiles!substitutions_acting_staff_id_fkey(first_name, last_name)' : ''}`)
     .lte('date_from', today).gte('date_to', today)
-  const [subsRes, { data: assigns }, teaching, ncRes] = await Promise.all([
+  const [subsRes, { data: assigns }, teaching, ncRes, ctRes] = await Promise.all([
     subsQ(true),
     supabase.from('substitution_assignments')
       .select('substitution_id, substitute_staff_id, sub:staff_profiles!substitution_assignments_substitute_staff_id_fkey(first_name, last_name)')
@@ -55,7 +56,10 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
     teachingStaffIds(supabase),
     // днес без заместник на заместника (поето по съвместяване) — преди SQL файла 2026-12-04 — празно
     supabase.from('substitution_no_cover').select('substitution_id, staff_id').lte('date_from', today).gte('date_to', today),
+    // „по споразумение“ — преди SQL файла 2026-12-10_substitution_cover_contract.sql — празно
+    supabase.from('substitutions').select('id').eq('cover_type', 'contract').lte('date_from', today).gte('date_to', today),
   ])
+  const contractIds = new Set<string>(((ctRes as any)?.error ? [] : (ctRes as any)?.data || []).map((c: any) => c.id))
   // заместник, който днес отсъства, а децата са поети по съвместяване — не се показва (без подробности кой поема)
   const noCover = new Set<string>(((ncRes as any)?.error ? [] : (ncRes as any)?.data || []).map((n: any) => `${n.substitution_id}|${n.staff_id}`))
   const coveredBy = new Set<string>(Array.from(noCover).map(k => k.split('|')[0]))
@@ -101,6 +105,7 @@ export async function getTodayAbsences(supabase: any, opts: { all?: boolean; hid
           : extra[s.id] || noCover.has(`${s.id}|${s.substitute_staff_id}`) ? ''   // днес без заместник (съвместяване)
           : nm(s.substitute_staff_id, s.sub),
       np: !!s.bsch_eligible,
+      ...(contractIds.has(s.id) ? { contract: true } : {}),
       acting: s.absent?.role === 'director' ? (s.acting ? full(s.acting) : '—') : '',
       to: s.date_to,
       from: s.date_from as string,
