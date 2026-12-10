@@ -14,6 +14,7 @@ import './theme-colors.css'
 import './globals.css'
 import { ToastProvider } from '@/components/ui/Toast'
 import ImpersonationBar from '@/components/ImpersonationBar'
+import UpdateBanner from '@/components/UpdateBanner'
 import { THEME_BOOT_SCRIPT } from '@/lib/theme'
 
 export const metadata: Metadata = {
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ToastProvider>
           {children}
           <ImpersonationBar />
+          <UpdateBanner />
         </ToastProvider>
       </body>
     </html>
