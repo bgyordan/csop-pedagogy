@@ -1,13 +1,14 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { BackButton } from '@/components/ui/BackButton'
-import { GraduationCap, CalendarRange } from 'lucide-react'
+import { GraduationCap } from 'lucide-react'
 import Link from 'next/link'
 import { getFullName } from '@/lib/utils'
 import LecturerTabs from './LecturerTabs'
 import { yearSchoolDays, getClassEnds } from './actions'
 import { latestEnd } from './distribute'
 import OrderButton from './OrderButton'
+import LecturerNav from '@/components/lecturer/LecturerNav'
 import { loadCurriculum, lecturerOf, TEACHER_NORM } from '@/lib/curriculum'
 import type { CurLine } from '@/lib/curriculum'
 import { loadLecturerOrders } from '@/lib/lecturer-orders'
@@ -20,7 +21,7 @@ export default async function LecturerPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
   const { data: me } = await supabase
-    .from('staff_profiles').select('id, role').eq('user_id', user.id).single()
+    .from('staff_profiles').select('id, role, position').eq('user_id', user.id).single()
   if (!['admin', 'zdud', 'director'].includes(me?.role || '')) redirect('/dashboard')
 
   const { data: currentYear } = await supabase
@@ -137,12 +138,10 @@ export default async function LecturerPage() {
           <p className="text-sm text-slate-500 mt-0.5">Определяне на часове над норматива и заповед</p>
         </div>
         <div className="ml-auto flex items-center gap-2 shrink-0">
-          <Link href="/lecturer-schedule" className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm border border-slate-200 bg-white text-slate-700 hover:border-[#0f2240]">
-            <CalendarRange size={16} /> График за печат
-          </Link>
           <OrderButton />
         </div>
       </header>
+      <LecturerNav group="plan" role={me?.role} position={(me as any)?.position} />
       <LecturerTabs
         academicYearId={currentYear?.id || ''}
         teachers={teachers.map(t => ({ id: t.id, name: t.name }))}

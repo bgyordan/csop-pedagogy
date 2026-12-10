@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { BackButton } from '@/components/ui/BackButton'
 import { FileSpreadsheet } from 'lucide-react'
 import MonExportClient from './MonExportClient'
+import LecturerNav from '@/components/lecturer/LecturerNav'
 import { loadLecturerRates, effectiveRates } from '@/lib/lecturer-rates'
 export const dynamic = 'force-dynamic'
 
@@ -10,7 +11,7 @@ export default async function MonExportPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
-  const { data: me } = await supabase.from('staff_profiles').select('role').eq('user_id', user.id).single()
+  const { data: me } = await supabase.from('staff_profiles').select('role, position').eq('user_id', user.id).single()
   if (!['admin', 'zdud', 'director'].includes(me?.role || '')) redirect('/dashboard')
 
   const R = effectiveRates(await loadLecturerRates(supabase))
@@ -26,6 +27,7 @@ export default async function MonExportPage() {
           <p className="text-sm text-slate-500 mt-0.5">Генериране на файл за импорт в платформата на МОН</p>
         </div>
       </header>
+      <LecturerNav group="check" role={me?.role} position={(me as any)?.position} />
       <MonExportClient rate={R.npMon} cap={R.npCap} pct={R.employerPct} />
     </div>
   )

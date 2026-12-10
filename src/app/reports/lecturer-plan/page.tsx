@@ -8,6 +8,7 @@ import LecturerPlanReport from './LecturerPlanReport'
 import ClassPlanReport from './ClassPlanReport'
 import type { ClassRow } from './ClassPlanReport'
 import ReportTabs from './ReportTabs'
+import LecturerNav from '@/components/lecturer/LecturerNav'
 import ShortReport from './ShortReport'
 import type { PlanRow } from './LecturerPlanReport'
 import { loadOwnClasses, groupFields, byStaffGroup } from '@/lib/staff-order'
@@ -120,6 +121,7 @@ export default async function LecturerPlanPage() {
           </p>
         </div>
       </header>
+      <LecturerNav group="plan" role={me?.role} position={me?.position} />
       <ReportTabs
         short={<ShortReport rows={rows.filter(r => r.hasPlan).map(r => ({ name: r.name, position: r.position, group: r.group, groupLabel: r.groupLabel, ownClass: r.ownClass, norm: r.normAll, normYear: r.normYear, ich: r.ichYearAll, ichFill: r.ichFillYear, ichW1: r.ichW1, ichW2: r.ichW2, diff1: r.diff1, diff2: r.diff2, diffY: r.diffY, simple: r.noIchSimple, mixed: r.noIchMixed, simpleAll: r.yearSimple, mixedAll: r.yearMixed }))} yearName={cy?.name || ''}
           unlinked={Object.entries(lines.filter(l => !l.staffId && l.teacher).reduce((m: Record<string, number>, l) => { m[l.teacher] = (m[l.teacher] || 0) + l.h1; return m }, {}))
