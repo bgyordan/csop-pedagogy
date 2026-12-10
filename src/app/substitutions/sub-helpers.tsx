@@ -34,7 +34,7 @@ export function orderRef(r: SubRow): { n: string; d: string; full: string } | nu
 export const MONTHS_BG = ['Януари','Февруари','Март','Април','Май','Юни','Юли','Август','Септември','Октомври','Ноември','Декември']
 export function statusOf(r: SubRow): { label: string; cls: string } {
   if (r.hasOrder) return { label: 'Заповед издадена', cls: 'bg-emerald-50 text-emerald-600' }
-  if (r.substituteId) return { label: 'Готово за заповед', cls: 'bg-blue-50 text-blue-600' }
+  if (r.substituteId) return { label: 'Чака заповед', cls: 'bg-blue-50 text-blue-600' }
   return { label: 'Чака заместник', cls: 'bg-amber-50 text-amber-600' }
 }
 export function isWeekend(d: string) { const day = new Date(d + 'T00:00').getDay(); return day === 0 || day === 6 }

@@ -155,7 +155,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // „само отсъствия“ (без заместване — специалисти, помощници, неучебни дни) се виждат по подразбиране; филтърът ги скрива
   const [showAbsentOnly, setShowAbsentOnly] = useState(true)
   // „за довършване“: бърз филтър на записите без заместник / без заповед
-  // Стъпки (вместо табове): Всички · Без заместник · Без заповед · Готови · Не се заместват
+  // Стъпки (вместо табове): Всички · Без заместник · Чака заповед · Приключени · Не се заместват
   type Step = 'all' | 'nosub' | 'noorder' | 'done' | 'absent'
   const [step, setStep] = useState<Step>(initialTodo ?? 'all')
   const todo = step !== 'all' ? step : null
@@ -1015,8 +1015,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
         {([
           ['all', 'Всички', 'text-slate-400'],
           ['nosub', '① Без заместник', 'text-red-600 font-semibold'],
-          ['noorder', '② Без заповед', 'text-amber-600 font-semibold'],
-          ['done', '✓ Готови', 'text-emerald-600'],
+          ['noorder', '② Чака заповед', 'text-amber-600 font-semibold'],
+          ['done', '✓ Приключени', 'text-emerald-600'],
           ['absent', 'Не се заместват', 'text-slate-400'],
         ] as const).map(([k, label, tone]) => {
           const n = stepCount[k]
@@ -1325,7 +1325,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   if (r.substituteId || multi) {
                     const on = r.bsch ? true : (overNormMap[r.id] !== false)
                     return <>
-                      {chip('bg-sky-50 text-sky-800 border-sky-200', 'Готово за заповед')}
+                      {chip('bg-sky-50 text-sky-800 border-sky-200', 'Чака заповед', 'Заместникът е избран — натиснете „Създай“, за да се издаде заповедта')}
                       <button type="button" disabled={r.bsch} onClick={() => { if (!r.bsch) toggleOverNorm(r.id) }}
                         className={`relative inline-flex items-center h-6 rounded-full border transition-colors shrink-0 select-none ${r.bsch ? 'opacity-90 cursor-not-allowed' : ''}`}
                         style={{ width: '58px', backgroundColor: on ? '#64748b' : '#e2e8f0', borderColor: on ? '#64748b' : '#cbd5e1' }}
