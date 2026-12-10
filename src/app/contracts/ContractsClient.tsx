@@ -31,7 +31,8 @@ const STATUS_TONE: Record<ContractStatus, { dot: string; text: string; chip: str
   active: { dot: 'bg-emerald-400', text: 'text-slate-700', chip: '' },
   open: { dot: 'bg-emerald-400', text: 'text-slate-600', chip: '' },
   expiring: { dot: 'bg-amber-400', text: 'text-amber-700', chip: 'bg-amber-50 text-amber-700 border border-amber-200' },
-  expired: { dot: 'bg-red-400', text: 'text-red-600', chip: 'bg-red-50 text-red-600 border border-red-100' },
+  // срокът е минал — договорът просто е приключил (не е грешка): сиво, не червено. Действието е преди края („Изтичат“).
+  expired: { dot: 'bg-slate-300', text: 'text-slate-500', chip: 'bg-slate-100 text-slate-500 border border-slate-200' },
   terminated: { dot: 'bg-slate-300', text: 'text-slate-500', chip: 'bg-slate-100 text-slate-600 border border-slate-200' },
 }
 
@@ -179,7 +180,7 @@ export default function ContractsClient({ contracts, canEdit, currentUserId, sta
           {i.status === 'terminated' ? <span className={`text-[11px] px-1.5 py-0.5 rounded-md ${tone.chip}`}>прекратен {fmt(item.terminated_on)}</span>
             : i.end ? (<>
               <span className={`text-[13px] tabular-nums whitespace-nowrap ${tone.text}`}>{fmt(i.end)}</span>
-              {i.status === 'expired' && <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${tone.chip}`}>изтекъл</span>}
+              {i.status === 'expired' && <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${tone.chip}`}>приключил</span>}
               {i.status === 'expiring' && <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${tone.chip}`} title={i.noticeBy ? `Предизвестие до ${fmt(i.noticeBy)}` : ''}>{i.daysLeft} д.</span>}
               {item.auto_renew && <span title="Подновява се автоматично"><RefreshCw size={11} className="text-slate-400" /></span>}
             </>) : <span className="text-[12px] text-slate-500 truncate">{termLabel(item.term_type) || '—'}</span>}
@@ -227,7 +228,7 @@ export default function ContractsClient({ contracts, canEdit, currentUserId, sta
         <ChipGroup value={status} onChange={v => setStatus(v as any)} items={[
           { v: 'current', l: 'Действащи', n: counts.current },
           { v: 'expiring', l: 'Изтичат', n: counts.expiring, tone: 'warn' },
-          { v: 'expired', l: 'Изтекли', n: counts.expired, tone: 'danger' },
+          { v: 'expired', l: 'Приключили', n: counts.expired },
           { v: 'terminated', l: 'Прекратени', n: counts.terminated },
           { v: 'all', l: 'Всички', n: counts.all },
         ]} />

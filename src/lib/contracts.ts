@@ -57,7 +57,7 @@ export const addDays = (s: string, n: number) => { const d = parse(s); d.setDate
 
 export type ContractStatus = 'active' | 'expiring' | 'expired' | 'terminated' | 'open'
 export const STATUS_LABEL: Record<ContractStatus, string> = {
-  active: 'Действащ', expiring: 'Изтича', expired: 'Изтекъл', terminated: 'Прекратен', open: 'Без краен срок',
+  active: 'Действащ', expiring: 'Изтича', expired: 'Приключил', terminated: 'Прекратен', open: 'Без краен срок',
 }
 
 /** Последният ден за предизвестие (за неподновяване / прекратяване) — ако има края и предизвестие */

@@ -94,9 +94,9 @@ export default function ViewContractModal({ item, info, parent, annexes, respons
       )}
 
       {info && (info.status === 'expiring' || info.status === 'expired') && (
-        <div className={`flex items-center gap-2 text-sm px-4 py-3 rounded-xl border ${info.status === 'expired' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-          <AlertTriangle size={15} />
-          {info.status === 'expired' ? `Изтекъл преди ${Math.abs(info.daysLeft || 0)} дни` : `Изтича след ${info.daysLeft} дни`}
+        <div className={`flex items-center gap-2 text-sm px-4 py-3 rounded-xl border ${info.status === 'expired' ? 'bg-slate-50 text-slate-600 border-slate-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+          {info.status === 'expiring' && <AlertTriangle size={15} />}
+          {info.status === 'expired' ? `Приключил преди ${Math.abs(info.daysLeft || 0)} дни` : `Изтича след ${info.daysLeft} дни`}
           {info.status === 'expiring' && info.noticeBy && ` · предизвестие до ${fmt(info.noticeBy)}`}
         </div>
       )}
