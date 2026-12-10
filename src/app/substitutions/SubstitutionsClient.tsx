@@ -166,14 +166,15 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return !!first && !first.hasOrder && first.substituteId === r.substituteId && !first.assigns?.length
   }
   // трябва му заместник (учител/възпитател или с часове), а още няма
-  const needsSub = (r: SubRow) => !r.substituteName && !r.assigns?.length && !r.noSchoolDays
+  // „по споразумение“ е покрито, дори заместникът още да не е в ЕИС (новоназначен — името е в бележката)
+  const needsSub = (r: SubRow) => !r.substituteName && !r.assigns?.length && !r.noSchoolDays && !r.contract
     && (canSubstitute(r.absentRole) || !!staff.find(s => s.id === r.absentStaffId)?.teaching)
   // има заместник, но заповедта още не е издадена (нито е отбелязана ръчна / „без заповед“ / обща с период 1)
   const needsOrder = (r: SubRow) => (!!r.substituteName || !!r.assigns?.length) && !r.noSchoolDays
     && !r.hasOrder && !r.manualNumber && !r.noOrder && !sharedOrderWithFirst(r)
   // „За действие“: няма заместник, няма заповед или заповедта е „без часове“
   const isTodo = (r: SubRow) => needsSub(r) || needsOrder(r) || (r.hasOrder && !!r.noHours) || (r.gaps?.length ?? 0) > 0
-  const isAbsentOnly = (r: any) => !r.substituteName && !(r.assigns?.length)
+  const isAbsentOnly = (r: any) => !r.substituteName && !(r.assigns?.length) && !r.contract
     && (r.noSchoolDays || (!canSubstitute(r.absentRole) && !staff.find(s => s.id === r.absentStaffId)?.teaching))
   // стъпка 1: някой трябва да поеме часовете (няма заместник, ден без покритие, заместникът отсъства)
   const stepNoSub = (r: SubRow) => needsSub(r) || (r.gaps?.length ?? 0) > 0 || (r.conflicts?.length ?? 0) > 0
@@ -1050,7 +1051,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 : !editId && holidayOnly ? holidayNote(from, to)
                 : multiOpen
                 ? <div className="px-3 py-2 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">Задава се по дни долу ↓</div>
-                : <PersonCombo people={pedStaff()} value={subId} onChange={setSubId} placeholder="Търси по име…" excludeId={absentId} />}
+                : <><PersonCombo people={pedStaff()} value={subId} onChange={setSubId} placeholder="Търси по име…" excludeId={absentId} />
+                  {nContract && !subId && <p className="mt-1 text-[11px] text-slate-400">Новоназначен, още не е в ЕИС? Оставете празно — впишете името в полето за споразумението.</p>}</>}
             </div>
             <div>
               <label className="block text-xs text-slate-500 mb-1">От *</label>
@@ -1127,7 +1129,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             {nContract ? (
               <div className="reveal-panel space-y-2">
                 <p className="text-[12px] text-slate-500">Назначен с допълнително споразумение до завръщане на титуляра: без лекторски часове и без заповед за заместване. Не влиза в декларациите и в „Отчитане“.</p>
-                <input value={nContractNote} onChange={e => setNContractNote(e.target.value)} placeholder="№ / дата на споразумението (по желание)"
+                <input value={nContractNote} onChange={e => setNContractNote(e.target.value)} placeholder="№ / дата на споразумението; кой е назначен, ако не е в ЕИС"
                   className="w-full sm:w-80 px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
               </div>
             ) : <>
@@ -1240,6 +1242,10 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                       style={{ background: c.bg, borderColor: c.bd, color: c.tx }}>{shortName(x.name)}</span>
                   )})}
                   <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                </span>
+              ) : !r.substituteName && r.contract ? (
+                <span className="text-[13px] text-violet-700 rounded-lg px-2 py-1 bg-violet-50/70 border border-violet-100 truncate" title="Назначен с допълнително споразумение — името не е избрано от служителите в ЕИС">
+                  назначен по споразумение{r.contractNote ? <span className="text-violet-500"> · {r.contractNote}</span> : null}
                 </span>
               ) : r.substituteName ? (
                 <span className="text-sm text-slate-700 rounded-lg px-2 py-1 bg-emerald-50/70 border border-emerald-100/80 truncate flex items-center gap-1.5">
@@ -1456,7 +1462,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                   : eNoSub ? <div className="px-3 py-2 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl bg-slate-50/60">Длъжността не се замества — само отсъствие, без заместник, лекторски и заповед.</div>
                   : multiOpen
                   ? <div className="px-3 py-2 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">Задава се по дни долу ↓</div>
-                  : <PersonCombo people={pedStaff(eSub)} value={eSub} onChange={setESub} placeholder="Търси по име…" excludeId={eAbsent} />}
+                  : <><PersonCombo people={pedStaff(eSub)} value={eSub} onChange={setESub} placeholder="Търси по име…" excludeId={eAbsent} />
+                    {eContract && !eSub && <p className="mt-1 text-[11px] text-slate-400">Новоназначен, още не е в ЕИС? Оставете празно — впишете името в полето за споразумението.</p>}</>}
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">От *</label>
@@ -1489,7 +1496,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               {!eBsch && !eSkip && <div className="md:col-span-2"><OverNormPick value={eOverNorm} onChange={setEOverNorm} contract={eContract} onContract={v => { setEContract(v); if (v) { setEBsch(false); setMultiOpen(false); setDayMap({}) } }} /></div>}
               {eContract && !eSkip && <div className="md:col-span-2 space-y-1.5">
                 <p className="text-[12px] text-slate-500">Назначен с допълнително споразумение до завръщане на титуляра: без лекторски часове и без заповед за заместване.</p>
-                <input value={eContractNote} onChange={e => setEContractNote(e.target.value)} placeholder="№ / дата на споразумението (по желание)"
+                <input value={eContractNote} onChange={e => setEContractNote(e.target.value)} placeholder="№ / дата на споразумението; кой е назначен, ако не е в ЕИС"
                   className="w-full sm:w-80 px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0f2240]" />
               </div>}
               </fieldset>

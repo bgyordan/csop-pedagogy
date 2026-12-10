@@ -179,7 +179,7 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
               )}
               {sShow.length > 0 && (
                 <Group label="Заместват се">
-                  {sShow.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} by={r.by.split(', ').map(sn).join(', ')} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
+                  {sShow.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} by={r.contract ? r.by : r.by.split(', ').map(sn).join(', ')} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
                 </Group>
               )}
               {aShow.length > 0 && (
