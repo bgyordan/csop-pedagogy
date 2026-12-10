@@ -183,7 +183,7 @@ export default async function DashboardPage() {
       {/* Картите на таблото — в реда, избран от човека в „Подреди таблото“ (стрелки ↑↓).
           Кратките ленти са по две на ред, широките (неучебен ден, ИФО, календар) — на цял ред.
           Празна карта (компонентът не връща нищо) не заема място — empty:hidden. */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-4 empty:hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-4 empty:hidden anim-list">
         {/* Спонтанен неучебен ден — днес или в следващите дни */}
         {show('nonschool') && <div style={ord('nonschool')} className="lg:col-span-2 empty:hidden"><NonSchoolDayStrip /></div>}
 

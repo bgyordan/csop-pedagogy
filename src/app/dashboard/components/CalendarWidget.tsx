@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import Collapse from '@/components/ui/Collapse'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, ArrowRight, Loader2, MailQuestion } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -97,7 +98,8 @@ export default function CalendarWidget({ me }: { me: { id: string; role: string;
         </button>
       </div>
 
-      {!folded && <>
+      {/* плавно свиване/разгъване */}
+      <Collapse open={!folded}><>
 
       {/* 7 дни: колони на голям екран, списък на телефон */}
       <div className="grid grid-cols-1 md:[grid-template-columns:var(--cols)] md:divide-x divide-y md:divide-y-0 divide-slate-100"
@@ -128,7 +130,7 @@ export default function CalendarWidget({ me }: { me: { id: string; role: string;
       {items !== null && total === 0 && (
         <div className="px-4 py-2 text-[12px] text-slate-400 border-t border-slate-100">Няма събития и срокове тази седмица. Създай среща с „Ново“ или виж месеца в Календара.</div>
       )}
-      </>}
+      </></Collapse>
     </div>
   )
 }

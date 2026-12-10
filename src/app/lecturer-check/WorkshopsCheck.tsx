@@ -2,13 +2,15 @@
 // „Отчитане лекторски“ → таб „Работилници“ („Работилници за родители“):
 // горе — заповедта, ставката и водещите за годината; отдолу — водещите с работилниците за месеца,
 // отметките по хартиената декларация (получена → проверена / несъответствие → изплатена) и заповедта за изплащане.
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, FileDown, Check, X, Inbox, Banknote, RotateCcw, AlertTriangle, Settings2, Search, Printer, ChevronDown } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { PersonPicker } from '../orders/generator/parts'
 import { searchSubstitutionOrders, type RegistryOrder } from '../substitutions/actions'
 import { workshopHours, hoursText, eurText, sumOf, dmy } from '@/lib/parent-workshops'
 import { setCheck } from './actions'
+import Collapse from '@/components/ui/Collapse'
+import { SkeletonRows } from '@/components/ui/Skeleton'
 import { logDeclGenerated } from '@/lib/decl-log-actions'
 import { getWorkshopsMonth, saveWorkshopSetup, type WsSetup, type WsLeaderRow, type WsCheck } from './workshop-actions'
 
@@ -126,7 +128,7 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
   }
 
   if (error) return <div className="px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">{error}</div>
-  if (!data) return <div className="flex items-center gap-2 text-sm text-slate-400 py-10 justify-center"><Loader2 size={16} className="animate-spin" /> Зареждане…</div>
+  if (!data) return <SkeletonRows n={4} />
 
   const totalH = Math.round(data.rows.reduce((a, r) => a + hoursOf(r), 0) * 100) / 100
 
@@ -165,11 +167,11 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
       {data.rows.length === 0 ? (
         <div className="text-sm text-slate-400 font-light py-10 text-center">Още няма определени водещи — отвори „Заповед, ставка и водещи“.</div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 overflow-hidden anim-list">
           {data.rows.map((r, i) => {
             const st = stateOf(r), h = hoursOf(r), c = checkOf(r.staffId), isOpen = open === r.staffId
             return (
-              <Fragment key={r.staffId}>
+              <div key={r.staffId}>
                 <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${i % 2 ? 'bg-slate-50/40' : ''}`}>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm text-slate-800 truncate">{r.name}</div>
@@ -182,7 +184,7 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
                   </button>
                   <span className={`text-[11px] px-2 py-0.5 rounded-full border whitespace-nowrap ${STATE[st].cls}`}>{STATE[st].label}</span>
                 </div>
-                {isOpen && (
+                <Collapse open={isOpen}>
                   <div className="px-4 py-3 bg-slate-50/70 space-y-3">
                     <table className="w-full text-[13px]">
                       <thead><tr className="text-[11px] text-slate-400 font-light text-left">
@@ -211,8 +213,8 @@ function WorkshopsMonth({ month, today }: { month: Month; today: string }) {
                     </div>
                     {c?.status === 'issue' && c.note && <div className="text-[12px] text-pink-700">Несъответствие: {c.note}</div>}
                   </div>
-                )}
-              </Fragment>
+                </Collapse>
+              </div>
             )
           })}
         </div>

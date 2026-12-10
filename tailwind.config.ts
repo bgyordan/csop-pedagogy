@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss'
+import animate from 'tailwindcss-animate'
 
 // Цветовете са CSS променливи (src/app/theme-colors.css), за да работи тъмната тема без да се пипат страниците:
 // t- = текст/икони, b- = фонове, l- = линии и рамки. В светлата тема стойностите са стандартните на Tailwind.
@@ -38,7 +39,8 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  // animate-in / fade-in / zoom-in / slide-in-from-* — бяха в 64 страници, но без добавката не правеха нищо
+  plugins: [animate],
 }
 
 export default config
