@@ -19,6 +19,7 @@ import { getMonthlyDeclaration, getMyMonthlyPreview } from '@/app/substitutions/
 import { getMyLecturerDates, submitLecturerDeclaration, getMyDeclContext, getMyDeclEdits, saveMyDeclEdits } from '@/app/my-lecturer/actions'
 import { generateAllMyDeclarations } from '@/lib/docx-substitution'
 import { buildLecturerDecls, declPeriodLabel, type DeclItem } from '@/lib/lecturer-decl'
+import { logDeclGenerated } from '@/lib/decl-log-actions'
 
 const fmt = (iso: string) => iso.split('-').reverse().join('.')
 const DAY_L = ['', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък']
@@ -170,6 +171,8 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
         orderOver: ctx.orderOver, orderIfo: ctx.orderIfo, isSpeech: ctx.isSpeech, rate: ctx.rate, items: overItems })
       await persistEdits(editsNow(), true)
       const n = await generateAllMyDeclarations(subData, b.docs, `декларации_${period.label.replace(/\s+/g, '_')}_${ctx.teacherName.replace(/\s+/g, '_')}.docx`)
+      // обратна връзка за деловодството: кой кога е генерирал и с колко часа (тихо — грешка не спира изтеглянето)
+      logDeclGenerated({ from: period.from, to: period.to, hours: { np: subData?.npHours || 0, budget: subData?.budgetHours || 0, over: overH, ifo: ifoH } }).catch(() => {})
       toast(n > 1 ? `Изтеглен е един файл с ${n} декларации — всяка на своя страница` : 'Декларацията е изтеглена')
       setEdit(false)
       onDone?.()

@@ -9,9 +9,11 @@ import { effectiveRates, type LecturerRates } from '@/lib/lecturer-rates'
 import { generateLecturerPaymentOrder, generateMonthlyNPDeclaration, generateMonthlyBudgetDeclaration, generateMonthlyDeclarationsBatch } from '@/lib/docx-substitution'
 import { downloadLecturerDeclarations, declPeriodLabel } from '@/lib/lecturer-decl'
 import WorkshopsCheck from './WorkshopsCheck'
+import DeclOverview from './DeclOverview'
+import { logDeclGenerated } from '@/lib/decl-log-actions'
 import { getCheckMonth, getCellDetail, setCheck, getSubDeclarations, getOverDeclPreview, type Check as CheckT, type CheckKind, type CheckRow, type DetailLine } from './actions'
 
-type Tab = 'sub' | 'over' | 'ws'
+type Tab = 'decl' | 'sub' | 'over' | 'ws'
 type Filter = 'all' | 'missing' | 'todo' | 'ok' | 'issue'
 type StateKey = 'current' | 'waiting' | 'missing' | 'received' | 'ok' | 'issue' | 'changed' | 'paid'
 
@@ -54,7 +56,7 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
   const month = months.find(m => m.key === monthKey) || months[0]
   const over = overPeriods.find(p => p.to === month.to) || null   // периодите са еднакви за двата вида
 
-  const [tab, setTab] = useState<Tab>('sub')
+  const [tab, setTab] = useState<Tab>('decl')
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState<CheckRow[] | null>(null)
@@ -164,7 +166,10 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
     const res: any = await getSubDeclarations([r.staffId], month.from, month.to)
     const d = res?.data?.[0]
     if (res?.error || !d) { toast(res?.error || 'Няма данни за декларацията', 'error'); setDeclBusy(null); return }
-    try { c.kind === 'sub_np' ? await generateMonthlyNPDeclaration(d) : await generateMonthlyBudgetDeclaration(d) }
+    try {
+      c.kind === 'sub_np' ? await generateMonthlyNPDeclaration(d) : await generateMonthlyBudgetDeclaration(d)
+      logDeclGenerated({ staffId: r.staffId, from: month.from, to: month.to, hours: c.kind === 'sub_np' ? { np: d.npHours } : { budget: d.budgetHours } }).catch(() => {})
+    }
     catch { toast('Грешка при генериране', 'error') }
     setDeclBusy(null)
   }
@@ -191,7 +196,10 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
     const res: any = await getSubDeclarations(who.map(r => r.staffId), month.from, month.to)
     if (res?.error) { toast(res.error, 'error'); setDeclBusy(null); return }
     const list = (res.data || []).filter((d: any) => d.rows.some((x: any) => kind === 'np' ? x.bsch : !x.bsch))
-    try { await generateMonthlyDeclarationsBatch(list, kind, month.label); toast(`${list.length} декларации в един файл`) }
+    try {
+      await generateMonthlyDeclarationsBatch(list, kind, month.label); toast(`${list.length} декларации в един файл`)
+      list.forEach((d: any) => logDeclGenerated({ staffId: d.staffId, from: month.from, to: month.to, hours: kind === 'np' ? { np: d.npHours } : { budget: d.budgetHours } }).catch(() => {}))
+    }
     catch { toast('Грешка при генериране', 'error') }
     setDeclBusy(null)
   }
@@ -209,7 +217,7 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
   )
   const bigTab = (k: Tab, label: string, n?: number) => (
     <button onClick={() => { setTab(k); setFilter('all'); setOpen(null) }}
-      className={`relative z-10 flex-1 sm:flex-none sm:min-w-[180px] px-5 py-2.5 rounded-xl text-sm transition ${tab === k ? 'bg-white shadow-sm text-[#0f2240] font-medium' : 'text-slate-500 hover:text-slate-700'}`}>
+      className={`relative z-10 flex-1 sm:flex-none sm:min-w-[150px] px-5 py-2.5 rounded-xl text-sm transition ${tab === k ? 'bg-white shadow-sm text-[#0f2240] font-medium' : 'text-slate-500 hover:text-slate-700'}`}>
       {label} {n !== undefined && <span className={`ml-1 text-xs ${tab === k ? 'text-slate-400' : 'text-slate-400'}`}>{n}</span>}
     </button>
   )
@@ -241,14 +249,17 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
 
       {/* ── ТАБОВЕ ── */}
       <div className="flex p-1 rounded-2xl bg-slate-100 w-full sm:w-fit">
+        {bigTab('decl', 'Декларации')}
         {bigTab('sub', 'Заместване', subCount)}
         {bigTab('over', 'Над норматив', overCount)}
         {bigTab('ws', 'Работилници')}
       </div>
 
+      {tab === 'decl' && <DeclOverview period={month} onOpen={(t, name) => { setTab(t); setFilter('all'); setOpen(null); setSearch(name) }} />}
+
       {tab === 'ws' && <WorkshopsCheck period={{ from: month.from, to: month.to, label: month.label }} today={today} />}
 
-      {tab !== 'ws' && (tab === 'sub' || over) && (
+      {(tab === 'sub' || (tab === 'over' && over)) && (
         <>
           {/* лента: филтри · търсене · заповед */}
           <div className="flex flex-wrap items-center gap-2">
