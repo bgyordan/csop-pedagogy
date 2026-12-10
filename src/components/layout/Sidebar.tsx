@@ -5,7 +5,7 @@ import { useState, useEffect, cloneElement, isValidElement } from 'react'
 import {
   LayoutDashboard, Users, FileText, BookOpen, ScrollText,
   Calendar, Shield, UserCircle, LogOut,
-  Building2, Menu, X, GitBranch, BarChart3, FileSpreadsheet,
+  Building2, Menu, X, GitBranch, BarChart3,
   Inbox, ClipboardList, ListChecks, FileSignature, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Lightbulb, Cake, HeartHandshake } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { UserRole, ROLE_LABELS } from '@/types'
@@ -154,8 +154,6 @@ const navItems: NavItem[] = [
       { href: '/my-lecturer', label: 'Моите лекторски', icon: <GraduationCap size={14} />, roles: ['class_teacher', 'teacher', 'educator', 'speech_therapist'] },
       // водещите по заповедта (психолози и др.) — по 8,18 € на астрономически час
       { href: '/my-workshops', label: 'Работилници за родители', icon: <HeartHandshake size={14} />, workshopLeader: true },
-      // заявление за отпуск по НП „Без свободен час“ (Приложение № 1) — страницата я имаше, но нямаше път до нея
-      { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={14} />, roles: ['class_teacher', 'teacher', 'educator'] },
     ],
   },
   // Документи — за всички (Портфолио — без помощния персонал)
@@ -219,7 +217,6 @@ const navItems: NavItem[] = [
       // два екрана с табове: планиране (разпределение · график · по учебен план) и отчитане (декларации · МОН)
       { href: '/lecturer', label: 'Над норматив', icon: <GraduationCap size={14} />, roles: ['admin', 'zdud', 'director'], also: ['/lecturer-schedule', '/reports/lecturer-plan'] },
       { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={14} />, roles: ['admin', 'zdud', 'director'], also: ['/mon-export'] },
-      { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={14} />, roles: ['admin', 'zdud', 'director'] },
     ],
   },
   {
@@ -259,7 +256,6 @@ const navItems: NavItem[] = [
   { href: '/admin/schools', label: 'Училища', icon: <School size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={16} />, roles: ['secretary'], section: 'settings' },
-  { href: '/leave-np', label: 'Заявление отпуск (НП)', icon: <FileSignature size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/lecturer-schedule', label: 'График лекторски', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/duties', label: 'Дежурства', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/birthdays', label: 'Рождени и имени дни', icon: <Cake size={16} />, roles: ['secretary'], section: 'settings' },
