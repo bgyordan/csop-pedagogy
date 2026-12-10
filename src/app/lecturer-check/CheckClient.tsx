@@ -55,6 +55,8 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
   const overPeriods = useMemo(() => declarationPeriods('over'), [])
   const [monthKey, setMonthKey] = useState(() => defaultPeriod(months).key)
   const month = months.find(m => m.key === monthKey) || months[0]
+  // минал период (седмицата за генериране е свършила) — застъпването е само за сведение: вече нищо не се поправя
+  const pastPeriod = month.closesOn < today
   const over = overPeriods.find(p => p.to === month.to) || null   // периодите са еднакви за двата вида
 
   const [tab, setTab] = useState<Tab>('decl')
@@ -305,8 +307,8 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                       <div className="text-sm text-slate-800 truncate">{r.name}</div>
                       <div className="text-[11px] text-slate-400 font-light truncate">{r.position}</div>
                       {r.clashes.length > 0 && (
-                        <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-rose-700" title={r.clashes.join('\n')}>
-                          <AlertTriangle size={12} /> застъпване: {r.clashHours} {r.clashHours === 1 ? 'час' : 'часа'} платени два пъти — отвори клетката
+                        <div className={`mt-0.5 inline-flex items-center gap-1 text-[11px] ${pastPeriod ? 'text-slate-400' : 'text-rose-700'}`} title={r.clashes.join('\n')}>
+                          <AlertTriangle size={12} /> застъпване: {r.clashHours} {r.clashHours === 1 ? 'час' : 'часа'}{pastPeriod ? ' — минал период, за сведение' : ' платени два пъти — отвори клетката'}
                         </div>
                       )}
                     </div>
@@ -359,10 +361,12 @@ export default function CheckClient({ rates }: { rates: LecturerRates }) {
                           <DetailTable kind={c.kind} lines={d.lines} />
                         )}
                         {r.clashes.length > 0 && (
-                          <div className="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-800 space-y-0.5">
-                            <div className="font-medium flex items-center gap-1.5"><AlertTriangle size={13} /> Застъпване — в един и същи час два платени часа (физически не може):</div>
+                          <div className={`mt-2 px-3 py-2 rounded-lg border text-xs space-y-0.5 ${pastPeriod ? 'border-slate-200 bg-slate-50 text-slate-600' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+                            <div className="font-medium flex items-center gap-1.5"><AlertTriangle size={13} /> Застъпване — в един и същи час два платени часа{pastPeriod ? ' (минал период — за сведение)' : ' (физически не може)'}:</div>
                             {r.clashes.map((x, k) => <div key={k}>· {x}</div>)}
-                            <div className="text-rose-700/80 font-light">Едното не е взето. Ако собственият час (над норматив / ИФО) не е взет в този ден — колегата го маха при генерирането („Редакция“) и предупреждението изчезва. Ако е взет — заместването трябва да е на друг („Отсъствия и замествания“).</div>
+                            {pastPeriod
+                              ? <div className="text-slate-500 font-light">Периодът е отчетен — тук само за сведение, за следващите периоди.</div>
+                              : <div className="text-rose-700/80 font-light">Едното не е взето. Ако собственият час (над норматив / ИФО) не е взет в този ден — колегата го маха при генерирането („Редакция“) и предупреждението изчезва. Ако е взет — заместването трябва да е на друг („Отсъствия и замествания“).</div>}
                           </div>
                         )}
                         {d && d !== 'loading' && d.lines.some(l => l.orig !== undefined) && (
