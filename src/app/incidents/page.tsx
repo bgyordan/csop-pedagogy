@@ -4,6 +4,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import IncidentsClient from './IncidentsClient'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ open?: string; year?: string; new?: string }> }) {
@@ -23,7 +24,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   )
   const isCouncil = !!council
   // класният ръководител (текущата година) също вписва случаи
-  const { data: myCls } = isCouncil ? { data: [] as any[] } : await supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', me.id).eq('academic_year_id', cy?.id)
+  const { data: myCls } = isCouncil ? { data: [] as any[] } : await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', (await actingFor(me.id)).ids).eq('academic_year_id', cy?.id)
   const isClassTeacher = (myCls || []).length > 0
   if (!isCouncil && !isClassTeacher) redirect('/dashboard')
 

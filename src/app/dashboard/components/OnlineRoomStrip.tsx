@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { MonitorSmartphone, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
+import { actingFor } from '@/lib/acting'
 
 // Онлайн стаи на таблото: децата на ОРЕС в момента, с които колегата работи
 // (класен, часове в паралелката, ИФО, ЦОУД, терапия, ЕПЛР екип). Управата вижда всички.
@@ -24,12 +25,14 @@ export default async function OnlineRoomStrip({ profile, currentYearId }: { prof
 
   if (!['admin', 'zdud', 'director'].includes(profile.role)) {
     const me = profile.id
+    const act: string[] = (await actingFor(me)).ids   // „по образец“
+    const L = act.join(',')
     const [{ data: ct }, { data: scheds }, { data: ifo }, { data: eplr }, { data: coud }] = await Promise.all([
-      supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', me).eq('academic_year_id', currentYearId),
+      supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', currentYearId),
       supabase.from('class_schedules').select('id, class_id').eq('academic_year_id', currentYearId),
-      supabase.from('teacher_ifo_slots').select('student_id').eq('teacher_id', me).eq('academic_year_id', currentYearId),
+      supabase.from('teacher_ifo_slots').select('student_id').in('teacher_id', act).eq('academic_year_id', currentYearId),
       supabase.from('eplr_teams').select('student_id').eq('academic_year_id', currentYearId).in('student_id', ids)
-        .or(`psychologist_id.eq.${me},speech_therapist_id.eq.${me},rehabilitator_id.eq.${me},class_teacher_id.eq.${me}`),
+        .or(`psychologist_id.in.(${L}),speech_therapist_id.in.(${L}),rehabilitator_id.in.(${L}),class_teacher_id.in.(${L})`),
       supabase.from('coud_enrollments').select('student_id, coud_group:coud_groups(teacher_id)').eq('academic_year_id', currentYearId).in('student_id', ids),
     ])
     const myClasses = new Set<string>((ct || []).map((r: any) => r.class_id))
@@ -37,18 +40,18 @@ export default async function OnlineRoomStrip({ profile, currentYearId }: { prof
     ;(scheds || []).forEach((s: any) => { schedClass[s.id] = s.class_id })
     const sids = Object.keys(schedClass)
     if (sids.length) {
-      const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', sids).eq('staff_id', me)
+      const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', sids).in('staff_id', act)
       ;(sl || []).forEach((r: any) => { if (schedClass[r.schedule_id]) myClasses.add(schedClass[r.schedule_id]) })
     }
     const mine = new Set<string>([
       ...(ifo || []).map((r: any) => r.student_id),
       ...(eplr || []).map((r: any) => r.student_id),
-      ...(coud || []).filter((r: any) => r.coud_group?.teacher_id === me).map((r: any) => r.student_id),
+      ...(coud || []).filter((r: any) => act.includes(r.coud_group?.teacher_id)).map((r: any) => r.student_id),
     ])
     list = list.filter((o: any) => {
       const s = o.student
       return mine.has(o.student_id) || myClasses.has(classOf[o.student_id]?.id)
-        || [s.therapist_psychologist_id, s.therapist_speech_id, s.therapist_rehab_id, s.therapist_rehab2_id].includes(me)
+        || [s.therapist_psychologist_id, s.therapist_speech_id, s.therapist_rehab_id, s.therapist_rehab2_id].some((x: string) => act.includes(x))
     })
     if (!list.length) return null
   }

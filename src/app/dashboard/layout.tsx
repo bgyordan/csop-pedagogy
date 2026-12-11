@@ -5,6 +5,7 @@ import { UserRole } from '@/types'
 import { getFullName } from '@/lib/utils'
 import { viewProfile } from '@/lib/view-as'
 import JordanBadge from '@/components/JordanBadge'
+import { actingFor } from '@/lib/acting'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -22,7 +23,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     const { count } = await supabase
       .from('class_teacher_assignments')
       .select('*', { count: 'exact', head: true })
-      .eq('staff_id', profile.id).eq('academic_year_id', cy?.id)
+      .in('staff_id', (await actingFor(profile.id)).ids).eq('academic_year_id', cy?.id)
     hasClass = (count || 0) > 0
   }
   return (

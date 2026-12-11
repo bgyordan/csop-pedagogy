@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { BackButton } from '@/components/ui/BackButton'
 import { getFullName } from '@/lib/utils'
 import DocsReportClient, { type Kid } from './DocsReportClient'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 export default async function DocumentsReportPage({ searchParams }: { searchParams: Promise<{ doc?: string; status?: string; mine?: string }> }) {
@@ -19,7 +20,7 @@ export default async function DocumentsReportPage({ searchParams }: { searchPara
 
   // класният — само неговите паралелки
   const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id, staff:staff_profiles(first_name, last_name, is_active)').eq('academic_year_id', cy?.id)
-  const { data: mine } = await supabase.from('class_teacher_assignments').select('class_id').eq('academic_year_id', cy?.id).eq('staff_id', me.id)
+  const { data: mine } = await supabase.from('class_teacher_assignments').select('class_id').eq('academic_year_id', cy?.id).in('staff_id', (await actingFor(me.id)).ids)
   const myClassIds = new Set<string>((mine || []).map((m: any) => m.class_id))
   if (!isManager && myClassIds.size === 0) redirect('/dashboard')
   const onlyMine = !isManager || sp.mine === '1'

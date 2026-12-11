@@ -52,7 +52,7 @@ export async function getChildrenToday(yearId: string): Promise<ChildrenToday> {
       .eq('day', dow).eq('schedule.term', term).eq('schedule.academic_year_id', yearId),
     db.from('student_absences').select('student_id').lte('date_from', iso).gte('date_to', iso),
     db.from('substitutions')
-      .select('id, absent_staff_id, sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)')
+      .select('id, absent_staff_id, cover_type, sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)')
       .lte('date_from', iso).gte('date_to', iso),
     db.from('substitution_assignments')
       .select('substitution_id, sub:staff_profiles!substitution_assignments_substitute_staff_id_fkey(first_name, last_name)')
@@ -70,11 +70,15 @@ export async function getChildrenToday(yearId: string): Promise<ChildrenToday> {
   const extra: Record<string, string[]> = {}
   ;(assigns || []).forEach((a: any) => { if (a.sub) (extra[a.substitution_id] ||= []).push(nm(a.sub)) })
   const absentStaff: Record<string, string> = {}
-  ;(subs || []).forEach((s: any) => { absentStaff[s.absent_staff_id] = extra[s.id]?.length ? extra[s.id].join(', ') : nm(s.sub) })
+  const obrazec = new Set<string>()   // „по образец“ — назначеният е на мястото на титуляря
+  ;(subs || []).forEach((s: any) => {
+    absentStaff[s.absent_staff_id] = extra[s.id]?.length ? extra[s.id].join(', ') : nm(s.sub)
+    if (s.cover_type === 'contract' && s.sub) obrazec.add(s.absent_staff_id)
+  })
   const who = (staffId: string, name: string) => {
     if (!(staffId in absentStaff)) return { who: name, note: '' }
     const by = absentStaff[staffId]
-    return by ? { who: by, note: `замества ${name}` } : { who: name, note: `${name} отсъства` }
+    return by ? { who: by, note: obrazec.has(staffId) ? `на мястото на ${name}` : `замества ${name}` } : { who: name, note: `${name} отсъства` }
   }
   const row = (period: number, what: string, w: { who: string; note: string }, therapy: boolean): TodayRow => {
     const p = PERIOD_BY_N[period]

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { getFullName } from '@/lib/utils'
 import DocumentsMatrixClient from './DocumentsMatrixClient'
+import { actingFor } from '@/lib/acting'
 
 const ATTACHMENT_TYPES = [
   { key: 'enrollment_application', label: 'Записване' },
@@ -38,7 +39,7 @@ export default async function DocumentsMatrixPage() {
   if (isClassTeacher) {
     const { data: assignments } = await supabase
       .from('class_teacher_assignments').select('class_id')
-      .eq('staff_id', profile!.id).eq('academic_year_id', currentYear?.id)
+      .in('staff_id', (await actingFor(profile!.id)).ids).eq('academic_year_id', currentYear?.id)
     myClassIds = assignments?.map(a => a.class_id) || []
     classQuery = classQuery.in('id', myClassIds.length > 0 ? myClassIds : ['none'])
   }

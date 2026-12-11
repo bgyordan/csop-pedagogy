@@ -7,6 +7,7 @@ import { MyScheduleView } from './MyScheduleView'
 import EducatorScheduleView from './EducatorScheduleView'
 import ScheduleTabs from './ScheduleTabs'
 import { isScheduleLocked } from '@/lib/curriculum'
+import { actingFor, scheduleOwners, actingNote } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 export default async function MySchedulePage({
@@ -38,6 +39,10 @@ export default async function MySchedulePage({
 
   const { data: currentYear } = await supabase
     .from('academic_years').select('id, name').eq('is_current', true).single()
+  // „по образец“: за периода графикът на титуляря е графикът на назначения
+  const acting = await actingFor(target.id)
+  const owners = scheduleOwners(acting, target.id)
+  const note = actingNote(acting)
 
   // Всички разписания за текущата година и срок (НЕ само на паралелките, на които
   // учителят е класен). Учителят пише слотове със staff_id=аз и в ЧУЖДИ паралелки
@@ -54,7 +59,7 @@ export default async function MySchedulePage({
   if (scheduleIds.length > 0) {
     const { data: slots } = await supabase
       .from('schedule_slots').select('schedule_id, day, period, subject:subjects(name, allows_pullout)')
-      .in('schedule_id', scheduleIds).eq('staff_id', target.id)
+      .in('schedule_id', scheduleIds).in('staff_id', owners)
     classSlots = (slots || []).map((s: any) => ({
       source: 'class' as const, day: s.day, period: s.period,
       subjectName: s.subject?.name || '', allowsPullout: s.subject?.allows_pullout || false,
@@ -65,7 +70,7 @@ export default async function MySchedulePage({
   const { data: ifoSlots } = await supabase
     .from('teacher_ifo_slots')
     .select('day, period, student_id, subject:subjects(name, allows_pullout), student:students(first_name, middle_name, last_name)')
-    .eq('teacher_id', target.id).eq('academic_year_id', currentYear?.id).eq('term', term)
+    .in('teacher_id', owners).eq('academic_year_id', currentYear?.id).eq('term', term)
   // ИФО дете — „ИФО“; дете в дневна форма с отделен час (ИЧ) — „ИЧ“
   const ifoKidIds = Array.from(new Set((ifoSlots || []).map((s: any) => s.student_id).filter(Boolean)))
   const { data: kidForms } = ifoKidIds.length
@@ -82,7 +87,7 @@ export default async function MySchedulePage({
 
   // паралелките, на които е класен (табове „Паралелка X“)
   const { data: cta } = await supabase.from('class_teacher_assignments')
-    .select('class:classes(id, name)').eq('staff_id', target.id).eq('academic_year_id', currentYear?.id)
+    .select('class:classes(id, name)').in('staff_id', acting.ids).eq('academic_year_id', currentYear?.id)
   const myClasses = (cta || []).map((a: any) => a.class).filter(Boolean)
     .sort((a: any, b: any) => a.name.localeCompare(b.name, 'bg')) as { id: string; name: string }[]
   // „Редактирай“: собственото разписание (учител/класен) или от името на друг (админ/ЗДУД)
@@ -102,7 +107,7 @@ export default async function MySchedulePage({
   if (isEducator) {
     const { data: eduSlots } = await supabase
       .from('educator_slots').select('day, period, activity')
-      .eq('educator_id', target.id).eq('academic_year_id', currentYear?.id).eq('term', term)
+      .in('educator_id', owners).eq('academic_year_id', currentYear?.id).eq('term', term)
     educatorView = (eduSlots || []).map((s: any) => ({ day: s.day, period: s.period, activity: s.activity }))
   }
 
@@ -125,6 +130,9 @@ export default async function MySchedulePage({
           <p className="text-slate-500 text-sm mt-0.5">{target.first_name} {target.last_name} · {currentYear?.name}</p>
         </div>
       </div>
+      {note && (
+        <div className="mb-4 px-4 py-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-800 text-sm">{note}</div>
+      )}
       {lock && !isEducator && (
         <div className="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">
           Разписанието за {term === 2 ? 'II' : 'I'} срок е утвърдено{lock.by ? ` (${lock.by}, ${new Date(lock.locked_at).toLocaleDateString('bg-BG')})` : ''}{meManager ? ' — управата може да го променя.' : ' — промени само чрез управата.'}

@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { smartMatch } from '@/lib/search'
 import { redirect } from 'next/navigation'
+import { actingFor, therapistOr } from '@/lib/acting'
 import Link from 'next/link'
 import { Plus, Users, GraduationCap, Home, Coffee, Wifi, X, LayoutGrid, Sparkles, HelpCircle, Archive } from 'lucide-react'
 import { getFullName } from '@/lib/utils'
@@ -49,17 +50,19 @@ export default async function StudentsPage({
   let visibleClasses = allClasses || []
   // за терапевтите: защо детето е в списъка им — ЕПЛР екип и/или терапия
   const myLinks: Record<string, ('eplr' | 'therapy')[]> = {}
+  // „по образец“: назначеният вижда и децата/паралелките на титуляря
+  const me = profileData ? (await actingFor(profileData.id)).ids : []
    if (isClassTeacher) {
     const { data: assignments } = await supabase
       .from('class_teacher_assignments').select('class_id')
-      .eq('staff_id', profileData!.id).eq('academic_year_id', currentYear?.id)
+      .in('staff_id', me).eq('academic_year_id', currentYear?.id)
     const myClassIds = new Set((assignments || []).map(a => a.class_id))
     // + паралелките, в които преподавам по разписание (учител без своя паралелка)
     
     const { data: mySlots } = await supabase
       .from('schedule_slots')
       .select('schedule:class_schedules(class_id)')
-      .eq('staff_id', profileData!.id)
+      .in('staff_id', me)
     ;(mySlots || []).forEach((sl: any) => { if (sl.schedule?.class_id) myClassIds.add(sl.schedule.class_id) })
     const allMyClassIds = Array.from(myClassIds)
     query = query.in('class_id', allMyClassIds.length > 0 ? allMyClassIds : ['no-results'])
@@ -67,14 +70,12 @@ export default async function StudentsPage({
   } else if (isSpecialist && !isCoordinator) {
     // Терапевт: децата от ДВАТА списъка — ЕПЛР екипа (официалния за годината) И терапията (кой реално работи с детето).
     // Двата не се наливат един в друг, затова тук се обединяват, а до името стои етикет защо детето е „мое“.
-    const me = profileData!.id
     const roleField = role === 'psychologist' ? 'psychologist_id'
       : role === 'speech_therapist' ? 'speech_therapist_id' : 'rehabilitator_id'
     const [{ data: eplrTeams }, { data: therapyKids }] = await Promise.all([
       supabase.from('eplr_teams').select('student_id')
-        .eq(roleField, me).eq('academic_year_id', currentYear?.id),
-      supabase.from('students').select('id')
-        .or(`therapist_psychologist_id.eq.${me},therapist_speech_id.eq.${me},therapist_rehab_id.eq.${me},therapist_rehab2_id.eq.${me}`),
+        .in(roleField, me).eq('academic_year_id', currentYear?.id),
+      supabase.from('students').select('id').or(therapistOr(me)),
     ])
     ;(eplrTeams || []).forEach((t: any) => { (myLinks[t.student_id] = myLinks[t.student_id] || []).push('eplr') })
     ;(therapyKids || []).forEach((t: any) => { (myLinks[t.id] = myLinks[t.id] || []).push('therapy') })
@@ -83,7 +84,7 @@ export default async function StudentsPage({
   } else if (role === 'educator' && !isCoordinator) {
     // Възпитател — само децата от неговите ЦОУД групи
     const { data: myGroups } = await supabase
-      .from('coud_groups').select('id').eq('teacher_id', profileData!.id).eq('academic_year_id', currentYear?.id)
+      .from('coud_groups').select('id').in('teacher_id', me).eq('academic_year_id', currentYear?.id)
     const groupIds = (myGroups || []).map(g => g.id)
     let coudStudentIds: string[] = []
     if (groupIds.length > 0) {

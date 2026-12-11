@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { getFullName } from '@/lib/utils'
 import { IfoScheduleView } from './IfoScheduleView'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 export default async function IfoSchedulePage({
   params, searchParams,
@@ -28,20 +29,21 @@ export default async function IfoSchedulePage({
   // Достъп: админ/здуд, класният на паралелката, ИЛИ учител който води ИФО часове на детето
   let canView = ['admin', 'zdud', 'director'].includes(profile?.role || '')
   if (!canView && profile?.id) {
+    const act = (await actingFor(profile.id)).ids   // „по образец“
     const { data: enr } = await supabase
       .from('student_enrollments').select('class_id')
       .eq('student_id', studentId).eq('academic_year_id', currentYear?.id).maybeSingle()
     if (enr?.class_id) {
       const { data: cta } = await supabase
         .from('class_teacher_assignments')
-        .select('id').eq('staff_id', profile.id).eq('class_id', enr.class_id)
-        .eq('academic_year_id', currentYear?.id).maybeSingle()
+        .select('id').in('staff_id', act).eq('class_id', enr.class_id)
+        .eq('academic_year_id', currentYear?.id).limit(1).maybeSingle()
       canView = !!cta
     }
     if (!canView) {
       const { data: mine } = await supabase
         .from('teacher_ifo_slots').select('id')
-        .eq('teacher_id', profile.id).eq('student_id', studentId)
+        .in('teacher_id', act).eq('student_id', studentId)
         .eq('academic_year_id', currentYear?.id).limit(1).maybeSingle()
       canView = !!mine
     }

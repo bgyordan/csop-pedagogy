@@ -2,6 +2,7 @@
 // Класният изрязва картите и ги дава на родителите (или ги снима и праща лично). Спрените линкове не се печатат.
 
 import { redirect, notFound } from 'next/navigation'
+import { actingFor } from '@/lib/acting'
 import QRCode from 'qrcode'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
@@ -24,7 +25,7 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
     .select('id, class_id, academic_year_id, from_date, to_date, class:classes(name)').eq('id', id).maybeSingle()
   if (!room) notFound()
   if (!isManagerRole(profile.role)) {
-    const mine = await myClassIds(supabase, profile.id, (room as any).academic_year_id || '')
+    const mine = await myClassIds(supabase, profile.id, (room as any).academic_year_id || '', (await actingFor(profile.id)).ids)
     if (!mine.has(room.class_id)) redirect('/rooms')
   }
   const className = (room as any).class?.name || '—'

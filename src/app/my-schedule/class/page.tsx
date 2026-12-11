@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { Users } from 'lucide-react'
 import ClassScheduleView from '@/app/classes/[id]/schedule-view/ClassScheduleView'
 import ScheduleTabs from '../ScheduleTabs'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 // „Разписание → Паралелка X“: разписанието на паралелката на класния (само за четене),
@@ -22,7 +23,7 @@ export default async function MyClassSchedulePage({
   const { data: cy } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
 
   const { data: cta } = await supabase.from('class_teacher_assignments')
-    .select('class:classes(id, name)').eq('staff_id', targetId).eq('academic_year_id', cy?.id)
+    .select('class:classes(id, name)').in('staff_id', (await actingFor(targetId)).ids).eq('academic_year_id', cy?.id)
   const myClasses = (cta || []).map((a: any) => a.class).filter(Boolean)
     .sort((a: any, b: any) => a.name.localeCompare(b.name, 'bg')) as { id: string; name: string }[]
   const cls = myClasses.find(x => x.id === c) || myClasses[0]

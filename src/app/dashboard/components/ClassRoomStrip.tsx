@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { actingFor } from '@/lib/acting'
 import { Users, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
@@ -18,7 +19,7 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   const manager = isManagerRole(profile.role)
   let list = (rooms as any[]).filter(r => isClassRoomActive(r, today))
   if (!manager) {
-    const mine = await myClassIds(supabase, profile.id, currentYearId)
+    const mine = await myClassIds(supabase, profile.id, currentYearId, (await actingFor(profile.id)).ids)
     list = list.filter(r => mine.has(r.class_id))
   }
   if (!list.length) return null

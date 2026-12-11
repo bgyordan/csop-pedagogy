@@ -8,6 +8,7 @@ import SharedFiles from './SharedFiles'
 import ClassTeacherTabs from './ClassTeacherTabs'
 import ExpiringDocsCard from './ExpiringDocsCard'
 import ClassTeacherSide, { NewsCard } from './ClassTeacherSide'
+import { actingFor } from '@/lib/acting'
 // "01" → "I паралелка"; нечислови имена остават както са
 function paralelkaTitle(name: string) {
   const m = (name || '').trim().match(/^0*(\d+)$/)
@@ -26,7 +27,7 @@ export default async function ClassTeacherDashboard({ profile, currentYearId }: 
   const { data: assignments } = await supabase
     .from('class_teacher_assignments')
     .select('class:classes(*)')
-    .eq('staff_id', profile.id)
+    .in('staff_id', (await actingFor(profile.id)).ids)   // „по образец“ — и паралелката на титуляря
     .eq('academic_year_id', currentYearId)
   const myClasses = assignments?.map((a: any) => a.class).filter(Boolean) || []
   if (myClasses.length === 0) {

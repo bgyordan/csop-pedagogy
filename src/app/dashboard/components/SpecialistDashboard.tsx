@@ -6,6 +6,7 @@ import { DocumentType } from '@/types'
 import SharedFiles from './SharedFiles'
 import SpecialistTabs from './SpecialistTabs'
 import ClassTeacherSide from './ClassTeacherSide'
+import { actingFor } from '@/lib/acting'
 const ALL_DOC_TYPES: DocumentType[] = [
   'protocol_1', 'protocol_2', 'protocol_3',
   'iup', 'iu_program', 'support_plan', 'parent_program'
@@ -38,6 +39,9 @@ export default async function SpecialistDashboard({ profile, currentYearId }: an
   const supabase = await createClient()
   const studentField = ROLE_STUDENT_FIELD[profile.role]
   const eplrField = ROLE_EPLR_FIELD[profile.role]
+  // „по образец“: назначеният на мястото на титуляр вижда неговите деца, ЕПЛР и днешния му график
+  const act: string[] = (await actingFor(profile.id)).ids
+  const isMe = (id: string | null | undefined) => !!id && act.includes(id)
   // ── ТАБ 1: реалните ми терапевтични деца ──
   const { data: allActive } = await supabase
     .from('students')
@@ -50,8 +54,8 @@ export default async function SpecialistDashboard({ profile, currentYearId }: an
       reh2:staff_profiles!students_therapist_rehab2_id_fkey(first_name, last_name)`)
     .eq('status', 'active')
   const myTherapyStudents = studentField
-    ? (allActive || []).filter((s: any) => s[studentField] === profile.id
-        || (studentField === 'therapist_rehab_id' && s.therapist_rehab2_id === profile.id))
+    ? (allActive || []).filter((s: any) => isMe(s[studentField])
+        || (studentField === 'therapist_rehab_id' && isMe(s.therapist_rehab2_id)))
     : []
   const activeIds = (allActive || []).map((s: any) => s.id)
   const { data: enrollments } = activeIds.length > 0
@@ -72,7 +76,7 @@ export default async function SpecialistDashboard({ profile, currentYearId }: an
         .select(`student_id,
           student:students(id, first_name, middle_name, last_name, therapist_psychologist_id, therapist_speech_id, therapist_rehab_id, therapist_rehab2_id),
           class_teacher:staff_profiles!eplr_teams_class_teacher_id_fkey(first_name, last_name)`)
-        .eq(eplrField, profile.id)
+        .in(eplrField, act)
         .eq('academic_year_id', currentYearId)
     : { data: [] }
   const eplrStudentIds = (eplrTeams || []).map((e: any) => e.student_id)
@@ -90,8 +94,8 @@ export default async function SpecialistDashboard({ profile, currentYearId }: an
     if (profile.role !== 'psychologist' && s.psy) others.push(`психолог ${s.psy.first_name} ${s.psy.last_name}`)
     if (profile.role !== 'speech_therapist' && s.spe) others.push(`логопед ${s.spe.first_name} ${s.spe.last_name}`)
     // рехабилитатори — показва колегата(ите) на другото място (не мен)
-    if (s.reh && s.therapist_rehab_id !== profile.id) others.push(`рехаб. ${s.reh.first_name} ${s.reh.last_name}`)
-    if (s.reh2 && s.therapist_rehab2_id !== profile.id) others.push(`рехаб. ${s.reh2.first_name} ${s.reh2.last_name}`)
+    if (s.reh && !isMe(s.therapist_rehab_id)) others.push(`рехаб. ${s.reh.first_name} ${s.reh.last_name}`)
+    if (s.reh2 && !isMe(s.therapist_rehab2_id)) others.push(`рехаб. ${s.reh2.first_name} ${s.reh2.last_name}`)
     return {
       id: s.id,
       name: getFullName(s),
@@ -105,8 +109,8 @@ export default async function SpecialistDashboard({ profile, currentYearId }: an
   const studentField2 = studentField
   const eplrRows = (eplrTeams || []).map((e: any) => {
     const st = e.student as any
-    const isReal = st && studentField2 && (st[studentField2] === profile.id
-      || (studentField2 === 'therapist_rehab_id' && st.therapist_rehab2_id === profile.id))
+    const isReal = st && studentField2 && (isMe(st[studentField2])
+      || (studentField2 === 'therapist_rehab_id' && isMe(st.therapist_rehab2_id)))
     return {
       id: e.student_id,
       name: st ? getFullName(st) : '—',
@@ -138,7 +142,7 @@ export default async function SpecialistDashboard({ profile, currentYearId }: an
     ? await supabase.from('therapist_slots')
         .select('period, student_id, schedule:therapist_schedules!inner(staff_id, term, academic_year_id)')
         .eq('day', dow)
-        .eq('schedule.staff_id', profile.id).eq('schedule.term', term).eq('schedule.academic_year_id', currentYearId)
+        .in('schedule.staff_id', act).eq('schedule.term', term).eq('schedule.academic_year_id', currentYearId)
     : { data: [] as any[] }
   const nameOf: Record<string, any> = {}
   ;(allActive || []).forEach((st: any) => { nameOf[st.id] = st })

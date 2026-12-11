@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { actingFor, therapistOr } from '@/lib/acting'
 import OutreachBadge from '@/components/OutreachBadge'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -31,23 +32,24 @@ export default async function ClassesPage({
   if (!isManager && myProfile?.id) {
     // моите паралелки: класен + където имам часове по разписание + паралелките на „моите“ деца (терапевт / възпитател)
     const me = myProfile.id, role = myProfile.role || ''
+    const act = (await actingFor(me)).ids   // „по образец“ — и паралелките/децата на титуляря
     const ids = new Set<string>()
     const { data: myCta } = await supabase
       .from('class_teacher_assignments').select('class_id')
-      .eq('staff_id', me).eq('academic_year_id', currentYear?.id)
+      .in('staff_id', act).eq('academic_year_id', currentYear?.id)
     ;(myCta || []).forEach((a: any) => ids.add(a.class_id))
-    const { data: mySlots } = await supabase.from('schedule_slots').select('schedule:class_schedules(class_id, academic_year_id)').eq('staff_id', me)
+    const { data: mySlots } = await supabase.from('schedule_slots').select('schedule:class_schedules(class_id, academic_year_id)').in('staff_id', act)
     ;(mySlots || []).forEach((sl: any) => { if (sl.schedule?.class_id && sl.schedule.academic_year_id === currentYear?.id) ids.add(sl.schedule.class_id) })
     let kidIds: string[] = []
     if (['psychologist', 'speech_therapist', 'rehabilitator'].includes(role)) {
       const f = role === 'psychologist' ? 'psychologist_id' : role === 'speech_therapist' ? 'speech_therapist_id' : 'rehabilitator_id'
       const [{ data: et }, { data: tk }] = await Promise.all([
-        supabase.from('eplr_teams').select('student_id').eq(f, me).eq('academic_year_id', currentYear?.id),
-        supabase.from('students').select('id').or(`therapist_psychologist_id.eq.${me},therapist_speech_id.eq.${me},therapist_rehab_id.eq.${me},therapist_rehab2_id.eq.${me}`),
+        supabase.from('eplr_teams').select('student_id').in(f, act).eq('academic_year_id', currentYear?.id),
+        supabase.from('students').select('id').or(therapistOr(act)),
       ])
       kidIds = [...(et || []).map((r: any) => r.student_id), ...(tk || []).map((r: any) => r.id)]
     } else if (role === 'educator') {
-      const { data: gs } = await supabase.from('coud_groups').select('id').eq('teacher_id', me).eq('academic_year_id', currentYear?.id)
+      const { data: gs } = await supabase.from('coud_groups').select('id').in('teacher_id', act).eq('academic_year_id', currentYear?.id)
       const gIds = (gs || []).map((g: any) => g.id)
       if (gIds.length) {
         const { data: ce } = await supabase.from('coud_enrollments').select('student_id').in('coud_group_id', gIds).eq('academic_year_id', currentYear?.id)

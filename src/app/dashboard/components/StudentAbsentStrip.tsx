@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { REASONS, todaySofia, addDays, span } from '@/lib/student-absences'
 import AddStudentAbsence from '@/components/absences/AddStudentAbsence'
 import RemoveAbsence from '@/components/absences/RemoveAbsence'
+import { actingFor } from '@/lib/acting'
 
 // „Отсъстващи деца“ — днес и следващите 7 дни: класният отразява (семейни / медицинска бележка),
 // терапевтите и учителите на детето го виждат и си планират часовете. Базата показва само „моите“ деца.
@@ -16,7 +17,7 @@ export default async function StudentAbsentStrip({ profile, currentYearId }: { p
   if (error) return null
 
   // децата от моята паралелка — за „+ Отсъствие“
-  const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', profile.id).eq('academic_year_id', currentYearId)
+  const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', (await actingFor(profile.id)).ids).eq('academic_year_id', currentYearId)
   const classIds = (cta || []).map((c: any) => c.class_id)
   let mine: { id: string; name: string }[] = []
   if (classIds.length) {

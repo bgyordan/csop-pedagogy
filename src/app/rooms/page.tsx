@@ -4,6 +4,7 @@
 // Отворена стая = материали за цялата паралелка + личен линк за родителя на всяко дете (виж /rooms/[id]).
 
 import Link from 'next/link'
+import { actingFor } from '@/lib/acting'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText } from 'lucide-react'
@@ -46,7 +47,7 @@ export default async function RoomsPage() {
     ;(old || []).forEach((c: any) => { className[c.id] = c.name })
   }
   if (!isManager) {
-    const mine = await myClassIds(supabase, profile.id, year?.id || '')
+    const mine = await myClassIds(supabase, profile.id, year?.id || '', (await actingFor(profile.id)).ids)
     rooms = rooms.filter(r => mine.has(r.class_id))
   }
   const today = todaySofia()

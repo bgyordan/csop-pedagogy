@@ -9,6 +9,7 @@ import { Images } from 'lucide-react'
 import { PERIOD_BY_N } from '@/lib/periods'
 import VisualScheduleClient from './VisualScheduleClient'
 import type { Slot, Override, ChangeRow } from './VisualScheduleClient'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 export default async function VisualSchedulePage({ searchParams }: { searchParams: Promise<{ c?: string; term?: string }> }) {
@@ -28,12 +29,13 @@ export default async function VisualSchedulePage({ searchParams }: { searchParam
     classIds = new Set((scheds || []).map((s: any) => s.class_id))
   } else {
     classIds = new Set<string>()
-    const { data: ct } = await supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', me.id).eq('academic_year_id', cy?.id)
+    const act = (await actingFor(me.id)).ids   // „по образец“
+    const { data: ct } = await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', cy?.id)
     ;(ct || []).forEach((r: any) => r.class_id && classIds.add(r.class_id))
     const byId: Record<string, string> = {}
     ;(scheds || []).forEach((s: any) => { byId[s.id] = s.class_id })
     if (Object.keys(byId).length) {
-      const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', Object.keys(byId)).eq('staff_id', me.id)
+      const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', Object.keys(byId)).in('staff_id', act)
       ;(sl || []).forEach((r: any) => byId[r.schedule_id] && classIds.add(byId[r.schedule_id]))
     }
   }

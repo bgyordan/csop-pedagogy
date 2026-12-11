@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { computeIupMembers, iupKey, IupMember } from '@/lib/iup-members'
 import { iupReader } from '@/lib/iup-reader'
 import { IUP_ACK_KIND, iupAckRef } from '@/lib/iup-period'
+import { actingFor } from '@/lib/acting'
 
 /** Децата в отчета на паралелката за месеца (вкл. преместените и отписаните през него). */
 export async function getIupMembers(classId: string, month: number): Promise<{ year: number; members: IupMember[] } | { error: string }> {
@@ -16,7 +17,7 @@ export async function getIupMembers(classId: string, month: number): Promise<{ y
   // само ръководството и класният на паралелката
   if (!['admin', 'zdud', 'director'].includes(me.role)) {
     const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id')
-      .eq('staff_id', me.id).eq('class_id', classId).eq('academic_year_id', yearData.id).maybeSingle()
+      .in('staff_id', (await actingFor(me.id)).ids).eq('class_id', classId).eq('academic_year_id', yearData.id).limit(1).maybeSingle()
     if (!cta) return { error: 'Нямате достъп до тази паралелка' }
   }
 

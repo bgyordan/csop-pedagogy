@@ -5,6 +5,7 @@ import { ArrowLeft, Eye } from 'lucide-react'
 import { ROLE_LABELS } from '@/types'
 import { TherapistScheduleGrid } from './TherapistScheduleGrid'
 import { PERIOD_DEFS } from '@/lib/periods'
+import { actingFor, scheduleOwners, actingNote } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 const ROLE_FIELD: Record<string, string> = {
   psychologist: 'therapist_psychologist_id',
@@ -39,7 +40,8 @@ export default async function TherapistSchedulePage({
   const isManager = ['admin', 'zdud', 'director'].includes(me.role)
   let target = me
   let viewingOther = false
-  if (staffParam && staffParam !== me.id) {
+  // ?staff= на титуляря, на чието място съм по образец — това е моят график
+  if (staffParam && staffParam !== me.id && !(await actingFor(me.id)).ids.includes(staffParam)) {
     if (!isManager) redirect('/dashboard')
     const { data: other } = await supabase
       .from('staff_profiles').select('id, role, therapy_role, first_name, last_name').eq('id', staffParam).single()
@@ -58,6 +60,11 @@ export default async function TherapistSchedulePage({
   }
   const { data: currentYear } = await supabase
     .from('academic_years').select('id, name').eq('is_current', true).single()
+  // „по образец“: за периода графикът и децата на титуляря са на назначения — той ги вижда и редактира
+  const acting = await actingFor(target.id)
+  const graphOwner = scheduleOwners(acting, target.id)[0]
+  const note = actingNote(acting)
+  const isMine = (id: string | null | undefined) => !!id && acting.ids.includes(id)
 
   const { data: allActive } = await supabase
     .from('students')
@@ -65,7 +72,7 @@ export default async function TherapistSchedulePage({
     .eq('status', 'active').order('first_name')
   // рехабилитатор: детето може да е на първото или второто място
   const myStudents = (allActive || []).filter((s: any) =>
-    s[field] === target.id || (field === 'therapist_rehab_id' && s.therapist_rehab2_id === target.id))
+    isMine(s[field]) || (field === 'therapist_rehab_id' && isMine(s.therapist_rehab2_id)))
   const studentIds = (myStudents || []).map(s => s.id)
 
   const { data: enrollments } = studentIds.length > 0
@@ -138,13 +145,13 @@ export default async function TherapistSchedulePage({
     const sch = s.schedule
     if (!sch) return
     if (sch.term !== term || sch.academic_year_id !== currentYear?.id) return
-    if (sch.staff_id === target.id) return
+    if (sch.staff_id === target.id || sch.staff_id === graphOwner) return
     takenByOthers[`${s.student_id}-${s.day}-${s.period}`] = sch.staff ? `${sch.staff.first_name} ${sch.staff.last_name}` : 'друг терапевт'
   })
 
   const { data: mySchedule } = await supabase
     .from('therapist_schedules').select('id')
-    .eq('staff_id', target.id).eq('academic_year_id', currentYear?.id).eq('term', term).maybeSingle()
+    .eq('staff_id', graphOwner).eq('academic_year_id', currentYear?.id).eq('term', term).maybeSingle()
   let mySlots: any[] = []
   if (mySchedule) {
     const { data } = await supabase.from('therapist_slots').select('day, period, student_id').eq('schedule_id', mySchedule.id)
@@ -167,6 +174,9 @@ export default async function TherapistSchedulePage({
           <Eye size={15} /> Преглед и редакция на чужд график (като управляващ)
         </div>
       )}
+      {note && (
+        <div className="mb-4 px-4 py-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-800 text-sm">{note}</div>
+      )}
       <div className="mb-6">
         <h1 className="text-xl md:text-2xl font-semibold text-slate-800">Седмичен график</h1>
         <p className="text-slate-500 text-sm mt-1">
@@ -182,7 +192,7 @@ export default async function TherapistSchedulePage({
         studentSchedule={studentSchedule}
         takenByOthers={takenByOthers}
         existingSlots={mySlots}
-        targetStaffId={viewingOther ? target.id : undefined}
+        targetStaffId={graphOwner !== me.id ? graphOwner : undefined}
       />
     </div>
   )
