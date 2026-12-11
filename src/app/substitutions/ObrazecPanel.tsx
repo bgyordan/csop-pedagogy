@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { isOpenEnd, OPEN_END } from '@/lib/open-end'
 import type { CoverageGap } from '@/lib/coverage-gaps'
+import { ackCoverage, unackCoverage } from './coverage-actions'
 import type { SubRow } from './page'
 import { KT_ARTICLES, fmt, reasonFromKt, PersonCombo, type Staff } from './sub-helpers'
 
@@ -22,21 +23,91 @@ const period = (f: string, t: string) => `${fmt(f)} – ${isOpenEnd(t) ? 'до �
 
 // Карта за администратора: какво остава без човек от дадена дата
 export function UncoveredCard({ items }: { items: CoverageGap[] }) {
+  const router = useRouter()
+  const { toast } = useToast()
+  const [asking, setAsking] = useState<string | null>(null)   // ключ на реда, за който се пише бележка
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [showAcked, setShowAcked] = useState(false)
+  const open = items.filter(g => !g.ack)
+  const acked = items.filter(g => g.ack)
+  const when = (g: CoverageGap) => `От ${fmt(g.from)}${g.to && !isOpenEnd(g.to) ? ` до ${fmt(g.to)}` : ''}:`
+
+  async function run(p: Promise<{ error?: string } | { ok: true }>) {
+    setBusy(true)
+    const r: any = await p
+    setBusy(false)
+    if (r?.error) { toast(r.error, 'error'); return false }
+    router.refresh(); return true
+  }
+  async function ack(key: string) {
+    if (await run(ackCoverage(key, note))) { setAsking(null); setNote('') }
+  }
+
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-      <div className="flex items-center gap-2 text-sm font-medium text-amber-900">
-        <AlertTriangle size={15} className="text-amber-500" /> Непокрито от дата
-        <span className="text-[11px] font-normal text-amber-700">· вижда се само от администратора</span>
-      </div>
-      <ul className="mt-1.5 space-y-1">
-        {items.map(g => (
-          <li key={g.key} className="text-[13px] text-amber-900 leading-snug">
-            <b className="font-medium tabular-nums">От {fmt(g.from)}{g.to && !isOpenEnd(g.to) ? ` до ${fmt(g.to)}` : ''}:</b>{' '}
-            <b className="font-medium">{g.name}</b> ({g.what}) — {g.why}.
-          </li>
-        ))}
-      </ul>
-      <p className="mt-1.5 text-[11px] text-amber-700">Кой поема — запис „По образец“ (раздел по-долу) или заместване в общия списък.</p>
+    <div className="space-y-1.5">
+      {open.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-amber-900">
+            <AlertTriangle size={15} className="text-amber-500" /> Непокрито от дата
+            <span className="text-[11px] font-normal text-amber-700">· вижда се само от администратора</span>
+          </div>
+          <ul className="mt-1.5 space-y-1.5">
+            {open.map(g => (
+              <li key={g.key} className="text-[13px] text-amber-900 leading-snug">
+                <div className="flex items-start gap-2">
+                  <span className="flex-1">
+                    <b className="font-medium tabular-nums">{when(g)}</b>{' '}
+                    <b className="font-medium">{g.name}</b> ({g.what}) — {g.why}.
+                  </span>
+                  {asking !== g.key && (
+                    <button onClick={() => { setAsking(g.key); setNote('') }}
+                      className="shrink-0 text-[12px] px-2 py-0.5 rounded-lg border border-amber-300 bg-white/70 hover:bg-white text-amber-800">
+                      Знам
+                    </button>
+                  )}
+                </div>
+                {asking === g.key && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <input autoFocus value={note} onChange={e => setNote(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') ack(g.key); if (e.key === 'Escape') setAsking(null) }}
+                      placeholder="Бележка (по желание) — напр. „терапиите се поемат от колегите“"
+                      className="flex-1 min-w-[220px] text-[13px] px-2.5 py-1 rounded-lg border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-200" />
+                    <button disabled={busy} onClick={() => ack(g.key)}
+                      className="text-[12px] px-2.5 py-1 rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50">
+                      {busy ? <Loader2 size={12} className="animate-spin" /> : 'Потвърди'}
+                    </button>
+                    <button onClick={() => setAsking(null)} className="text-[12px] text-amber-700 hover:underline">Отказ</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[11px] text-amber-700">Кой поема — запис „По образец“ (раздел по-долу) или заместване в общия списък. „Знам“ — ако е известно и е съзнателно така.</p>
+        </div>
+      )}
+      {acked.length > 0 && (
+        <div className="px-1 text-[12px] text-slate-500">
+          <button onClick={() => setShowAcked(v => !v)} className="hover:underline">
+            ✓ Потвърдени като известни: {acked.length} {showAcked ? '▴' : '▾'}
+          </button>
+          {showAcked && (
+            <ul className="mt-1 space-y-1">
+              {acked.map(g => (
+                <li key={g.key} className="flex items-start gap-2">
+                  <span className="flex-1">
+                    <span className="tabular-nums">{when(g)}</span> {g.name} ({g.what})
+                    {g.ack?.note ? <> — <i>{g.ack.note}</i></> : null}
+                    <span className="text-slate-400"> · {g.ack?.by}, {fmt(g.ack!.at)}</span>
+                  </span>
+                  <button disabled={busy} onClick={() => run(unackCoverage(g.key))}
+                    className="shrink-0 text-[11px] text-slate-500 hover:text-slate-800 hover:underline">върни</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }

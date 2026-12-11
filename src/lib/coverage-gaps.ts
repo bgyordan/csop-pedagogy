@@ -15,6 +15,7 @@ export type CoverageGap = {
   name: string
   what: string     // „група ЦОУД“, „паралелка 5А, ИФО (3 ч.)“, „14 деца (терапии)“
   why: string      // защо е непокрито („без човек — …“)
+  ack?: { note: string | null; by: string; at: string }   // „Знам“ — потвърдено като известно (coverage_acks)
 }
 
 const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
@@ -105,6 +106,14 @@ export async function getUncoveredFromDate(today: string): Promise<CoverageGap[]
     const from = s.date_from > today ? s.date_from : today
     if (!w || replacedOn(id, from)) continue
     out.push({ key: `long|${s.id}`, from, to: s.date_to, staffId: id, name: nameOf(id), what: w, why: 'без човек — дълго отсъствие без заместник и без „по образец“' })
+  }
+  // „Знам“ — потвърдените остават в списъка, но картата ги свива в сив ред
+  if (out.length) {
+    const { data: acks, error } = await db.from('coverage_acks').select('key, note, acked_by, acked_at').in('key', out.map(g => g.key))
+    if (!error) (acks || []).forEach((a: any) => {
+      const g = out.find(x => x.key === a.key)
+      if (g) g.ack = { note: a.note, by: nameOf(a.acked_by), at: String(a.acked_at).slice(0, 10) }
+    })
   }
   return out.sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name, 'bg'))
 }
