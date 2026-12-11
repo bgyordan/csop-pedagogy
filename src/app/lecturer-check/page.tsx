@@ -3,13 +3,12 @@ import { redirect } from 'next/navigation'
 import { BackButton } from '@/components/ui/BackButton'
 import { ListChecks } from 'lucide-react'
 import { loadLecturerRates } from '@/lib/lecturer-rates'
-import CheckClient from './CheckClient'
+import SimpleReport from './SimpleReport'
 import RatesPanel from './RatesPanel'
 import LecturerNav from '@/components/lecturer/LecturerNav'
 export const dynamic = 'force-dynamic'
 
-// „Отчитане лекторски“ — горе периодът, отдолу табове Заместване | Над норматив.
-// Деловодството сверява хартиената декларация с реда в системата и отмята.
+// „Отчитане лекторски“ — просто: часовете на колегите по видове за периода и отметка „получена“ (хартията).
 export default async function LecturerCheckPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -27,11 +26,11 @@ export default async function LecturerCheckPage() {
         </div>
         <div>
           <h1 className="text-xl md:text-2xl font-semibold text-slate-800 tracking-tight">Отчитане лекторски</h1>
-          <p className="text-sm text-slate-500 font-light mt-0.5">Подписаните декларации — сверяване със системата и отметки</p>
+          <p className="text-sm text-slate-500 font-light mt-0.5">Часовете по видове за периода и получените декларации</p>
         </div>
       </header>
       <LecturerNav group="check" role={me?.role} position={(me as any)?.position} />
-      <CheckClient rates={rates} />
+      <SimpleReport />
       {/* ставките за лекторски час (преместени от старата „Проверка лекторски“) */}
       <div className="mt-10"><RatesPanel rates={rates} /></div>
     </div>
