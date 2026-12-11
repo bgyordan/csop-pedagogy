@@ -83,15 +83,16 @@ export async function undoMonBatch(at: string) {
   return { success: true }
 }
 
-// Проверени ли са декларациите по НП на колегите за периода (Марина): ok/изплатена, без „несъответствие“
+// Получени ли са декларациите по НП на колегите за периода (Марина): получена/ok/изплатена, без „несъответствие“
 export async function getNpCheckStatus(first: string, last: string, staffIds: string[]): Promise<Record<string, 'ok' | 'issue' | 'none'>> {
   const m = await manager()
   if ('error' in m || !staffIds.length) return {}
-  const { data } = await m.supabase.from('lecturer_checks').select('staff_id, status, paid_at, period_from, period_to')
+  const { data } = await m.supabase.from('lecturer_checks').select('staff_id, status, paid_at, received_at, period_from, period_to')
     .eq('kind', 'sub_np').in('staff_id', staffIds).lte('period_from', last).gte('period_to', first)
   const out: Record<string, 'ok' | 'issue' | 'none'> = {}
   ;(data || []).forEach((c: any) => {
-    const s = c.status === 'issue' ? 'issue' : (c.status === 'ok' || c.paid_at) ? 'ok' : 'none'
+    // „Отчитане“ вече има само „получена“ → получената декларация се брои за готова
+    const s = c.status === 'issue' ? 'issue' : (c.status === 'ok' || c.paid_at || c.received_at) ? 'ok' : 'none'
     const prev = out[c.staff_id]
     out[c.staff_id] = prev === 'issue' || s === 'issue' ? 'issue' : prev === 'none' || s === 'none' ? 'none' : 'ok'
   })

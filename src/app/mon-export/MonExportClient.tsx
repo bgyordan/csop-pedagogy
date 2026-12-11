@@ -190,7 +190,7 @@ export default function MonExportClient({ rate, cap, pct }: { rate: number; cap:
                     <th className="text-left py-2 font-medium">чл.</th>
                     <th className="text-right py-2 font-medium">Часове</th>
                     <th className="text-right py-2 font-medium">€ с осиг.</th>
-                    <th className="text-left py-2 pl-3 font-medium">Проверка</th>
+                    <th className="text-left py-2 pl-3 font-medium">Декларация</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -209,7 +209,7 @@ export default function MonExportClient({ rate, cap, pct }: { rate: number; cap:
                         <td className="py-2 text-right tabular-nums">{done ? `подадени ${r.already}` : r.hoursTaken}{!done && r.already > 0 && <span className="text-[11px] text-slate-400"> (+{r.already} подадени)</span>}</td>
                         <td className="py-2 text-right tabular-nums">{done ? '—' : eurStr(cost(r))}</td>
                         <td className="py-2 pl-3 text-[12px]">
-                          {ch === 'ok' ? <span className="text-emerald-700">проверена</span> : ch === 'issue' ? <span className="text-pink-700">несъответствие</span> : <span className="text-slate-400">непроверена</span>}
+                          {ch === 'ok' ? <span className="text-emerald-700">получена</span> : ch === 'issue' ? <span className="text-pink-700">несъответствие</span> : <span className="text-slate-400">не е получена</span>}
                           {r.corrected && <span className="text-amber-700"> · с корекции</span>}
                         </td>
                       </tr>
@@ -235,7 +235,7 @@ export default function MonExportClient({ rate, cap, pct }: { rate: number; cap:
               </div>
             </div>
             <p className="text-[11px] text-slate-400">
-              По подразбиране са отметнати проверените записи без корекции, по реда на заповедите, докато се побират в лимита. Неотметнатите просто не се подават в МОН — изплащането на лекторските не се променя.
+              По подразбиране са отметнати записите с получена декларация и без корекции, по реда на заповедите, докато се побират в лимита. Неотметнатите просто не се подават в МОН — изплащането на лекторските не се променя.
             </p>
           </>
         )}
