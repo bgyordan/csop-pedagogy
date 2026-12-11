@@ -2,20 +2,21 @@
 //  • класен на паралелката;  • има часове в паралелката (седмично разписание);  • ИФО часове;
 //  • възпитател на ЦОУД група;  • терапевт на детето;  • член на ЕПЛР екипа.
 // Връща множество от student_id (само активни деца). Ползва се там, където колегата трябва да вижда „само своите“.
+// „По образец“: назначеният на мястото на титуляр вижда и децата на титуляря (actingFor).
+import { actingFor, therapistOr, eplrOr } from '@/lib/acting'
 
 export async function myChildrenIds(supabase: any, staffId: string, yearId: string | null | undefined): Promise<Set<string>> {
   const ids = new Set<string>()
   if (!staffId || !yearId) return ids
+  const me = (await actingFor(staffId)).ids
 
   const [{ data: ct }, { data: scheds }, { data: ifo }, { data: cg }, { data: th }, { data: et }] = await Promise.all([
-    supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', staffId).eq('academic_year_id', yearId),
+    supabase.from('class_teacher_assignments').select('class_id').in('staff_id', me).eq('academic_year_id', yearId),
     supabase.from('class_schedules').select('id, class_id').eq('academic_year_id', yearId),
-    supabase.from('teacher_ifo_slots').select('student_id').eq('teacher_id', staffId).eq('academic_year_id', yearId),
-    supabase.from('coud_groups').select('id').eq('teacher_id', staffId).eq('academic_year_id', yearId),
-    supabase.from('students').select('id')
-      .or(`therapist_psychologist_id.eq.${staffId},therapist_speech_id.eq.${staffId},therapist_rehab_id.eq.${staffId},therapist_rehab2_id.eq.${staffId}`),
-    supabase.from('eplr_teams').select('student_id').eq('academic_year_id', yearId)
-      .or(`psychologist_id.eq.${staffId},speech_therapist_id.eq.${staffId},rehabilitator_id.eq.${staffId},class_teacher_id.eq.${staffId}`),
+    supabase.from('teacher_ifo_slots').select('student_id').in('teacher_id', me).eq('academic_year_id', yearId),
+    supabase.from('coud_groups').select('id').in('teacher_id', me).eq('academic_year_id', yearId),
+    supabase.from('students').select('id').or(therapistOr(me)),
+    supabase.from('eplr_teams').select('student_id').eq('academic_year_id', yearId).or(eplrOr(me)),
   ])
 
   // паралелки: класен + часове в разписанието
@@ -24,7 +25,7 @@ export async function myChildrenIds(supabase: any, staffId: string, yearId: stri
   ;(scheds || []).forEach((s: any) => { schedClass[s.id] = s.class_id })
   const sids = Object.keys(schedClass)
   if (sids.length) {
-    const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', sids).eq('staff_id', staffId)
+    const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', sids).in('staff_id', me)
     ;(sl || []).forEach((r: any) => { if (schedClass[r.schedule_id]) classIds.add(schedClass[r.schedule_id]) })
   }
   if (classIds.size) {

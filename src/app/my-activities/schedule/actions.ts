@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { replaceRows } from '@/lib/safe-replace'
 import { revalidatePath } from 'next/cache'
+import { actingFor } from '@/lib/acting'
 
 // Помощна: намира с кой staff_id да работим.
 // Ако е подаден targetStaffId и извикващият е admin/zdud/director → него.
@@ -13,7 +14,8 @@ async function resolveStaffId(supabase: any, targetStaffId?: string | null) {
     .from('staff_profiles').select('id, role').eq('user_id', user.id).single()
   if (!profile) return { error: 'Няма профил' as const }
   if (targetStaffId && targetStaffId !== profile.id) {
-    if (!['admin', 'zdud', 'director'].includes(profile.role)) {
+    // „по образец“: назначеният редактира графика на титуляря за периода
+    if (!['admin', 'zdud', 'director'].includes(profile.role) && !(await actingFor(profile.id)).ids.includes(targetStaffId)) {
       return { error: 'Нямате право да редактирате чужд график' as const }
     }
     return { staffId: targetStaffId as string }

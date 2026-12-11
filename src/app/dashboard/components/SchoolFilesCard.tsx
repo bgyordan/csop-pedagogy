@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { School } from 'lucide-react'
 import SchoolFilesCardClient from './SchoolFilesCardClient'
+import { actingFor } from '@/lib/acting'
 
 // Сървърен: взема училищата (с файлове) на децата от паралелките на класния
 export default async function SchoolFilesCard({ profileId, currentYearId, bare = false }: { profileId: string; currentYearId: string; bare?: boolean }) {
@@ -16,7 +17,7 @@ export async function loadSchoolFileGroups(profileId: string, currentYearId: str
   // моите паралелки
   const { data: cta } = await supabase
     .from('class_teacher_assignments').select('class_id')
-    .eq('staff_id', profileId).eq('academic_year_id', currentYearId)
+    .in('staff_id', (await actingFor(profileId)).ids).eq('academic_year_id', currentYearId)
   const classIds = (cta || []).map(a => a.class_id)
   if (classIds.length === 0) return null
 

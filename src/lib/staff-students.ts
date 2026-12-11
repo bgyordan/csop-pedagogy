@@ -1,4 +1,5 @@
 import { getFullName } from '@/lib/utils'
+import { actingFor } from '@/lib/acting'
 
 // Учениците на един служител за учебната година: като класен ръководител, по ЕПЛР (терапевтите) и в ЦОУД.
 // Ползва се от профила на служителя (/staff/[id]) и от „Моят профил“ (/profile).
@@ -25,12 +26,13 @@ export async function loadStaffStudents(supabase: any, staffId: string, role: st
   if (!yearId) return empty
 
   const field = EPLR_FIELD[role] || (therapyRole ? EPLR_FIELD[therapyRole] : undefined)
+  const act = (await actingFor(staffId)).ids   // „по образец“ — и паралелките/децата на титуляря
   const [{ data: myClasses }, { data: eplr }, { data: coud }] = await Promise.all([
-    supabase.from('class_teacher_assignments').select('id, class:classes(id, name)').eq('staff_id', staffId).eq('academic_year_id', yearId),
+    supabase.from('class_teacher_assignments').select('id, class:classes(id, name)').in('staff_id', act).eq('academic_year_id', yearId),
     field
-      ? supabase.from('eplr_teams').select('student:students(id, first_name, middle_name, last_name, status)').eq(field, staffId).eq('academic_year_id', yearId)
+      ? supabase.from('eplr_teams').select('student:students(id, first_name, middle_name, last_name, status)').in(field, act).eq('academic_year_id', yearId)
       : Promise.resolve({ data: [] }),
-    supabase.from('coud_groups').select('id, name').eq('teacher_id', staffId).eq('academic_year_id', yearId),
+    supabase.from('coud_groups').select('id, name').in('teacher_id', act).eq('academic_year_id', yearId),
   ])
 
   const classes = ((myClasses || []) as any[])

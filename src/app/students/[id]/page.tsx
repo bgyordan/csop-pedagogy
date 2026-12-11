@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { actingFor, therapistOr } from '@/lib/acting'
 import { redirect, notFound } from 'next/navigation'
 import OutreachBadge from '@/components/OutreachBadge'
 import Link from 'next/link'
@@ -91,6 +92,8 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   if (!student) notFound()
 
   const canManage = ['admin', 'zdud'].includes(profile?.role || '')
+  // „по образец“: назначеният на мястото на титуляр има и неговите деца/паралелки
+  const actIds = profile?.id ? (await actingFor(profile.id)).ids : []
   const isCoordinator = profile?.is_coordinator === true
 
   const [
@@ -115,7 +118,7 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
     supabase.from('student_ores').select('*').eq('student_id', id).order('from_date', { ascending: false }),
     // паралелките, на които съм класен (текущата година) — сравняват се с тази на детето по-долу
     profile?.id
-      ? supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', profile.id).eq('academic_year_id', currentYear?.id)
+      ? supabase.from('class_teacher_assignments').select('class_id').in('staff_id', actIds).eq('academic_year_id', currentYear?.id)
       : Promise.resolve({ data: [] as { class_id: string }[] }),
     // анкетата остава достъпна и след „Вече не е нов“
     supabase.from('student_surveys').select('status').eq('student_id', id).limit(1).maybeSingle(),
@@ -166,15 +169,14 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   let navLabel = ''
   if (profile?.id && isTherapist) {
     const roleField = role === 'psychologist' ? 'psychologist_id' : role === 'speech_therapist' ? 'speech_therapist_id' : 'rehabilitator_id'
-    const me = profile.id
     const [{ data: et }, { data: tk }] = await Promise.all([
-      supabase.from('eplr_teams').select('student_id').eq(roleField, me).eq('academic_year_id', currentYear?.id),
-      supabase.from('students').select('id').or(`therapist_psychologist_id.eq.${me},therapist_speech_id.eq.${me},therapist_rehab_id.eq.${me},therapist_rehab2_id.eq.${me}`),
+      supabase.from('eplr_teams').select('student_id').in(roleField, actIds).eq('academic_year_id', currentYear?.id),
+      supabase.from('students').select('id').or(therapistOr(actIds)),
     ])
     navIds = Array.from(new Set([...(et || []).map((r: any) => r.student_id), ...(tk || []).map((r: any) => r.id)]))
     navLabel = 'Моите деца'
   } else if (profile?.id && isEducator) {
-    const { data: gs } = await supabase.from('coud_groups').select('id').eq('teacher_id', profile.id).eq('academic_year_id', currentYear?.id)
+    const { data: gs } = await supabase.from('coud_groups').select('id').in('teacher_id', actIds).eq('academic_year_id', currentYear?.id)
     const gIds = (gs || []).map((g: any) => g.id)
     const { data: ce } = gIds.length
       ? await supabase.from('coud_enrollments').select('student_id').in('coud_group_id', gIds).eq('academic_year_id', currentYear?.id)

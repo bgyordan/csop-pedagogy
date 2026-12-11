@@ -6,6 +6,7 @@ import OutreachBadge from '@/components/OutreachBadge'
 import { iupPeriod, iupPrevious, iupOwes, inIup, iupEntryComplete, iupAccepted, iupAckRef, IUP_OPEN_DAY, IUP_CLOSE_DAY } from '@/lib/iup-period'
 import { computeIupMembers, iupKey, iupMoveNote } from '@/lib/iup-members'
 import { iupReader } from '@/lib/iup-reader'
+import { actingFor } from '@/lib/acting'
 
 export default async function AbsencesPage() {
   const supabase = await createClient()
@@ -64,7 +65,7 @@ export default async function AbsencesPage() {
     const { data } = await supabase
       .from('class_teacher_assignments')
       .select('class:classes(*)')
-      .eq('staff_id', profile.id)
+      .in('staff_id', (await actingFor(profile.id)).ids)
       .eq('academic_year_id', currentYear?.id)
     classes = data?.map((d: any) => d.class).filter(Boolean) || []
   }

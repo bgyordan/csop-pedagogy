@@ -3,6 +3,7 @@
 // и правата — кой може да пише (всички педагогически), кой управлява линковете (класният и ръководството).
 
 import { redirect, notFound } from 'next/navigation'
+import { actingFor } from '@/lib/acting'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
 import { isClassRoomActive, isManagerRole, myClassIds } from '@/lib/class-rooms'
@@ -24,10 +25,10 @@ export default async function ClassRoomPage({ params }: { params: Promise<{ id: 
   const isManager = isManagerRole(profile.role)
   const yearId = (room as any).academic_year_id || ''
   if (!isManager) {
-    const mine = await myClassIds(supabase, profile.id, yearId)
+    const mine = await myClassIds(supabase, profile.id, yearId, (await actingFor(profile.id)).ids)
     if (!mine.has(room.class_id)) redirect('/rooms')
   }
-  const { data: ct } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).eq('staff_id', profile.id).limit(1)
+  const { data: ct } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).in('staff_id', (await actingFor(profile.id)).ids).limit(1)
   const canManage = isManager || (ct || []).length > 0
 
   const { data: mem } = await supabase.from('class_room_members')

@@ -7,6 +7,7 @@ import { canSubstitute } from '@/lib/pedagogues'
 import { isOpenEnd } from '@/lib/open-end'
 import { iupPeriod, inIup, IUP_CLOSE_DAY } from '@/lib/iup-period'
 import { declarationPeriods } from '@/lib/declaration-periods'
+import { actingFor } from '@/lib/acting'
 
 export type Notice = {
   key: string                       // устойчив ключ — по него се помни „видяно“
@@ -185,7 +186,7 @@ export async function getNotifications(): Promise<Notice[]> {
       const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
       if (!cy) return []
       const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id, class:classes(name)')
-        .eq('staff_id', me.id).eq('academic_year_id', cy.id)
+        .in('staff_id', (await actingFor(me.id)).ids).eq('academic_year_id', cy.id)   // „по образец“ — и паралелката на титуляря
       const mine = (cta || []).filter((c: any) => inIup(c.class?.name))
       if (!mine.length) return []
       const { data: done } = await supabase.from('monthly_absences').select('class_id, month, year')

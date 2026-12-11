@@ -3,6 +3,7 @@ import { Clock3 } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getChildrenToday } from '@/lib/children-today'
 import ChildrenTodayClient from './ChildrenTodayClient'
+import { actingFor } from '@/lib/acting'
 
 // „Деца в ИФО — днес“ — картички с имена; докосване отваря деня на детето (сега / следва / целият ден).
 //  • search (помощници) — „Децата днес“ с търсене сред ВСИЧКИ деца; без търсене се виждат ИФО децата;
@@ -19,11 +20,12 @@ export default async function IfoTodayCard({ currentYearId, staffId, search, ful
 
   if (mine) {
     const db = createAdminClient()
+    const act = (await actingFor(staffId)).ids   // „по образец“
     const [{ data: cta }, { data: myIfo }, { data: myTher }, { data: enr }] = await Promise.all([
-      db.from('class_teacher_assignments').select('class_id').eq('staff_id', staffId).eq('academic_year_id', currentYearId),
-      db.from('teacher_ifo_slots').select('student_id').eq('teacher_id', staffId).eq('academic_year_id', currentYearId),
+      db.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', currentYearId),
+      db.from('teacher_ifo_slots').select('student_id').in('teacher_id', act).eq('academic_year_id', currentYearId),
       db.from('therapist_slots').select('student_id, schedule:therapist_schedules!inner(staff_id, academic_year_id)')
-        .eq('schedule.staff_id', staffId).eq('schedule.academic_year_id', currentYearId),
+        .in('schedule.staff_id', act).eq('schedule.academic_year_id', currentYearId),
       db.from('student_enrollments').select('student_id, class_id').eq('academic_year_id', currentYearId).eq('education_form', 'ifo'),
     ])
     const myClasses = new Set((cta || []).map((c: any) => c.class_id))

@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import DevOverviewClient from './DevOverviewClient'
 import type { OverviewRow } from './DevOverviewClient'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 // „Развитие на децата“ — обща картина за координиращия екип и психолозите:
@@ -76,6 +77,7 @@ export default async function DevelopmentOverviewPage() {
     return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / (v.length * 4) * 100) : null
   }
 
+  const actIds = (await actingFor(me.id)).ids   // „по образец“ — и децата на титуляря са „мои“
   const rows: OverviewRow[] = kids.map((e: any) => {
     const s = e.student
     const all = asOrder(asBy[s.id] || [])
@@ -92,7 +94,7 @@ export default async function DevelopmentOverviewPage() {
     const lastGas = tIds.map(tid => gas.filter(g => g.target_id === tid).sort((x, y) => (order[y.assessment_id] ?? -1) - (order[x.assessment_id] ?? -1))[0]?.gas).filter(v => v !== undefined) as number[]
     return {
       id: s.id, name: `${s.first_name} ${s.last_name}`, classId: e.class?.id || '', className: e.class?.name || '',
-      mine: s.therapist_psychologist_id === me.id, profile: prBy[s.id] || null,
+      mine: actIds.includes(s.therapist_psychologist_id), profile: prBy[s.id] || null,
       entry: stage('entry'), mid: stage('mid'), exit: stage('exit'), last: all.length ? all[all.length - 1].assessed_on : null,
       count: inYear.length,
       targets: tIds.length, rated: lastGas.length, reached: lastGas.filter(v => v >= 0).length, change,

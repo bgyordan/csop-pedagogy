@@ -6,15 +6,17 @@ import { PERIOD_TIMES, coudPeriod } from '@/lib/periods'
 import ClassTeacherDashboard from './ClassTeacherDashboard'
 import ClassTeacherSide from './ClassTeacherSide'
 import SharedFiles from './SharedFiles'
+import { actingFor, scheduleOwners } from '@/lib/acting'
 
 // Табло на възпитателя: неговата ЦОУД група (като паралелката при класния) — децата като карти
 // + днешният ЦОУД график. Ако няма група → общото табло.
 export default async function EducatorDashboard({ profile, currentYearId }: any) {
   const supabase = await createClient()
 
+  const acting = await actingFor(profile.id)   // „по образец“ — групата и графикът на титуляря
   const { data: groups } = await supabase
     .from('coud_groups').select('id, name')
-    .eq('teacher_id', profile.id).eq('academic_year_id', currentYearId).order('name')
+    .in('teacher_id', acting.ids).eq('academic_year_id', currentYearId).order('name')   // „по образец“ — и групата на титуляря
   if (!groups || groups.length === 0) return <ClassTeacherDashboard profile={profile} currentYearId={currentYearId} />
   const groupIds = groups.map((g: any) => g.id)
 
@@ -57,7 +59,7 @@ export default async function EducatorDashboard({ profile, currentYearId }: any)
   let todaySlots: { period: number; activity: string }[] = []
   if (today?.is_school_day && today.day_of_week >= 1 && today.day_of_week <= 5) {
     const { data: sl } = await supabase.from('educator_slots').select('period, activity')
-      .eq('educator_id', profile.id).eq('academic_year_id', currentYearId)
+      .in('educator_id', scheduleOwners(acting, profile.id)).eq('academic_year_id', currentYearId)
       .eq('term', today.term === 2 ? 2 : 1).eq('day', today.day_of_week).order('period')
     todaySlots = sl || []
   }

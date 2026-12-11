@@ -12,6 +12,7 @@ import type { Passport } from '../students/[id]/passport/lib'
 import PrintButton from './PrintButton'
 import PassportList from './PassportList'
 import type { ListKid } from './PassportList'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 type Kid = { id: string; name: string; group: string }
@@ -46,19 +47,21 @@ export default async function PassportsPage({ searchParams }: { searchParams: Pr
     const { data: st } = await supabase.from('staff_profiles').select('first_name, last_name').eq('id', sp.staff).maybeSingle()
     if (sp.staff === me?.id) title = 'Децата, с които работя'
     else if (st) title = `Децата на ${st.first_name} ${st.last_name}`
-    // паралелки: класен + всяка паралелка, в която има часове
+    // паралелки: класен + всяка паралелка, в която има часове („по образец“ — и тези на титуляря)
+    const act = (await actingFor(sp.staff)).ids
+    const L = act.join(',')
     const [{ data: ct }, { data: scheds }, { data: ifo }, { data: cg }] = await Promise.all([
-      supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', sp.staff).eq('academic_year_id', yearId),
+      supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', yearId),
       supabase.from('class_schedules').select('id, class_id').eq('academic_year_id', yearId),
-      supabase.from('teacher_ifo_slots').select('student_id').eq('teacher_id', sp.staff).eq('academic_year_id', yearId),
-      supabase.from('coud_groups').select('id').eq('teacher_id', sp.staff).eq('academic_year_id', yearId),
+      supabase.from('teacher_ifo_slots').select('student_id').in('teacher_id', act).eq('academic_year_id', yearId),
+      supabase.from('coud_groups').select('id').in('teacher_id', act).eq('academic_year_id', yearId),
     ])
     ;(ct || []).forEach((r: any) => r.class_id && classIds.add(r.class_id))
     const schedClass: Record<string, string> = {}
     ;(scheds || []).forEach((s: any) => { schedClass[s.id] = s.class_id })
     const sids = Object.keys(schedClass)
     if (sids.length) {
-      const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', sids).eq('staff_id', sp.staff)
+      const { data: sl } = await supabase.from('schedule_slots').select('schedule_id').in('schedule_id', sids).in('staff_id', act)
       ;(sl || []).forEach((r: any) => schedClass[r.schedule_id] && classIds.add(schedClass[r.schedule_id]))
     }
     ;(ifo || []).forEach((r: any) => add(r.student_id, 'ИФО'))
@@ -66,9 +69,9 @@ export default async function PassportsPage({ searchParams }: { searchParams: Pr
     // терапевтите: децата, с които работят, и ЕПЛР екипите им
     const [{ data: th }, { data: et }] = await Promise.all([
       supabase.from('students').select('id, status')
-        .or(`therapist_psychologist_id.eq.${sp.staff},therapist_speech_id.eq.${sp.staff},therapist_rehab_id.eq.${sp.staff},therapist_rehab2_id.eq.${sp.staff}`),
+        .or(`therapist_psychologist_id.in.(${L}),therapist_speech_id.in.(${L}),therapist_rehab_id.in.(${L}),therapist_rehab2_id.in.(${L})`),
       supabase.from('eplr_teams').select('student_id').eq('academic_year_id', yearId)
-        .or(`psychologist_id.eq.${sp.staff},speech_therapist_id.eq.${sp.staff},rehabilitator_id.eq.${sp.staff},class_teacher_id.eq.${sp.staff}`),
+        .or(`psychologist_id.in.(${L}),speech_therapist_id.in.(${L}),rehabilitator_id.in.(${L}),class_teacher_id.in.(${L})`),
     ])
     ;(th || []).filter((r: any) => r.status === 'active').forEach((r: any) => add(r.id, ''))
     ;(et || []).forEach((r: any) => add(r.student_id, ''))

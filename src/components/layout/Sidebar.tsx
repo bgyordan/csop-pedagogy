@@ -349,7 +349,9 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       if (!cy) return
       const [{ data }, { data: cls }] = await Promise.all([
         supabase.from('bullying_council_members').select('id').eq('staff_id', prof.id).eq('academic_year_id', cy.id).limit(1),
-        supabase.from('class_teacher_assignments').select('class_id').eq('staff_id', prof.id).eq('academic_year_id', cy.id).limit(1),
+        // „по образец“: my_staff_ids() = аз + титулярите, на чието място съм днес (без SQL файла — само аз)
+        supabase.rpc('my_staff_ids').then(({ data: ids }: any) =>
+          supabase.from('class_teacher_assignments').select('class_id').in('staff_id', Array.isArray(ids) && ids.length ? ids : [prof.id]).eq('academic_year_id', cy.id).limit(1)),
       ])
       if (!active) return
       setIsCouncil((data || []).length > 0)
@@ -404,8 +406,9 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         supabase.from('academic_years').select('id').eq('is_current', true).maybeSingle(),
       ])
       if (!prof || !cy || off) return
+      const { data: ids } = await supabase.rpc('my_staff_ids')   // „по образец“ — и паралелката на титуляря
       const { count } = await supabase.from('class_teacher_assignments').select('*', { count: 'exact', head: true })
-        .eq('staff_id', (prof as any).id).eq('academic_year_id', (cy as any).id)
+        .in('staff_id', Array.isArray(ids) && ids.length ? ids : [(prof as any).id]).eq('academic_year_id', (cy as any).id)
       if (!off) setHasClassOwn((count || 0) > 0)
     })()
     return () => { off = true }

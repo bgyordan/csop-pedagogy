@@ -7,6 +7,7 @@ import {
   findTemplatesFolder, copyFile, replaceMarkers, ensureYearFolder,
 } from '@/lib/google-drive'
 import { seesAllKids, ensureWriters } from '@/lib/drive-access'
+import { actingFor } from '@/lib/acting'
 
 // Тези роли могат да качват/създават документи за всяко дете; останалите — само ако са в ЕПЛР екипа му
 const MANAGERS = ['admin', 'zdud', 'director', 'secretary']
@@ -78,7 +79,9 @@ export async function studentContext(studentId: string, year?: string): Promise<
   const emails = Array.from(new Set(members.map(m => m.email as string).filter(Boolean)))
   const people = emails.map(accountEmails).filter(a => a.length)
 
-  const isMember = !!me && byId.has(me.id)
+  // „по образец“: назначеният на мястото на член от екипа има неговите права над документите в ЕИС
+  const act = me ? (await actingFor(me.id)).ids : []
+  const isMember = !!me && act.some(id => byId.has(id))
   const allKids = seesAllKids(me)
   const canEdit = !!me && (MANAGERS.includes(me.role) || isMember || allKids)
 
@@ -94,19 +97,19 @@ export async function studentContext(studentId: string, year?: string): Promise<
       const ids = (scheds || []).map((x: any) => x.id)
       if (ids.length) {
         const { count } = await supabase.from('schedule_slots').select('*', { count: 'exact', head: true })
-          .in('schedule_id', ids).eq('staff_id', me.id)
+          .in('schedule_id', ids).in('staff_id', act)
         canView = (count || 0) > 0
       }
     }
     if (!canView) {
       const { count } = await supabase.from('teacher_ifo_slots').select('*', { count: 'exact', head: true })
-        .eq('teacher_id', me.id).eq('student_id', studentId).eq('academic_year_id', year_.id)
+        .in('teacher_id', act).eq('student_id', studentId).eq('academic_year_id', year_.id)
       canView = (count || 0) > 0
     }
     if (!canView) {
       const { data: coud } = await supabase.from('coud_enrollments').select('coud_group:coud_groups(teacher_id)')
         .eq('student_id', studentId).eq('academic_year_id', year_.id)
-      canView = (coud || []).some((c: any) => c.coud_group?.teacher_id === me.id)
+      canView = (coud || []).some((c: any) => act.includes(c.coud_group?.teacher_id))
     }
   }
 
