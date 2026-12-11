@@ -3,17 +3,18 @@
 // Проверката Марина я прави в НЕИСПУО и личния състав; ако в декларация трябва корекция — казва и се оправя.
 // Без „генерирал“, „остаряла“, проверена/несъответствие/изплатена — данните от тях остават, само не се показват.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, Search, Check, Printer, ChevronDown, X } from 'lucide-react'
+import { Loader2, Search, Check, Printer, ChevronDown, X, FileDown, AlertTriangle } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { smartMatch } from '@/lib/search'
 import { declarationPeriods, defaultPeriod } from '@/lib/declaration-periods'
-import { generateMonthlyDeclarationsBatch } from '@/lib/docx-substitution'
+import { generateMonthlyDeclarationsBatch, generateMonthlyNPDeclaration, generateMonthlyBudgetDeclaration } from '@/lib/docx-substitution'
+import { downloadLecturerDeclarations, declPeriodLabel } from '@/lib/lecturer-decl'
 import { logDeclGenerated } from '@/lib/decl-log-actions'
 import Collapse from '@/components/ui/Collapse'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import DetailTable from './DetailTable'
 import WorkshopsCheck from './WorkshopsCheck'
-import { getDeclOverview, getCellDetail, setCheck, getSubDeclarations, type DeclOverviewRow, type CheckKind, type DetailLine } from './actions'
+import { getDeclOverview, getCellDetail, setCheck, getSubDeclarations, getOverDeclPreview, type DeclOverviewRow, type CheckKind, type DetailLine } from './actions'
 
 type K = 'np' | 'budget' | 'over' | 'ifo' | 'workshop'
 const COLS: { k: K; label: string }[] = [
@@ -21,6 +22,9 @@ const COLS: { k: K; label: string }[] = [
 ]
 // за подробностите и отметката: ИФО е в декларацията „над норматив“
 const CHECK_KIND: Record<K, CheckKind> = { np: 'sub_np', budget: 'sub_budget', over: 'over', ifo: 'over', workshop: 'workshop' }
+// изглед: всичко или само един вид декларации (колоните и колегите с часове в тях)
+type View = 'all' | 'sub' | 'over'
+const VIEW_COLS: Record<View, K[]> = { all: ['np', 'budget', 'over', 'ifo', 'workshop'], sub: ['np', 'budget'], over: ['over', 'ifo'] }
 const num = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',')
 
 // месеците в периода (за работилниците — отметките им са по месеци)
@@ -44,7 +48,8 @@ export default function SimpleReport() {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<string | null>(null)       // `${staffId}|${k}`
-  const [detail, setDetail] = useState<Record<string, DetailLine[] | 'loading'>>({})
+  const [detail, setDetail] = useState<Record<string, { lines: DetailLine[]; hasDecl?: boolean } | 'loading'>>({})
+  const [view, setView] = useState<View>('all')
   const [busy, setBusy] = useState<string | null>(null)
   const [printMenu, setPrintMenu] = useState(false)
   const [wsOpen, setWsOpen] = useState(false)
@@ -61,10 +66,12 @@ export default function SimpleReport() {
   }, [month.from, month.to])
   useEffect(() => { load() }, [load])
 
-  const kindsOf = (r: DeclOverviewRow) => COLS.filter(c => (r.hours[c.k] || 0) > 0).map(c => c.k)
+  // отметката „получена“ — за видовете в избрания изглед (в „Всички“ — за всичките му декларации)
+  const kindsOf = (r: DeclOverviewRow) => COLS.filter(c => VIEW_COLS[view].includes(c.k) && (r.hours[c.k] || 0) > 0).map(c => c.k)
   const received = (r: DeclOverviewRow) => kindsOf(r).every(k => (r.state[k] || 'none') !== 'none')
-  const visible = (rows || []).filter(r => !search.trim() || smartMatch(`${r.name} ${r.position}`, search))
-  const nReceived = (rows || []).filter(received).length
+  const inView = (r: DeclOverviewRow) => VIEW_COLS[view].some(k => (r.hours[k] || 0) > 0)
+  const visible = (rows || []).filter(r => inView(r) && (!search.trim() || smartMatch(`${r.name} ${r.position}`, search)))
+  const nReceived = visible.filter(received).length
 
   async function showDetail(r: DeclOverviewRow, k: K) {
     if (k === 'workshop') return
@@ -75,7 +82,7 @@ export default function SimpleReport() {
     setDetail(p => ({ ...p, [id]: 'loading' }))
     const res = await getCellDetail(r.staffId, CHECK_KIND[k], month.from, month.to)
     if (res.error) { toast(res.error, 'error'); setDetail(p => { const x = { ...p }; delete x[id]; return x }); setOpen(null); return }
-    setDetail(p => ({ ...p, [id]: res.lines || [] }))
+    setDetail(p => ({ ...p, [id]: { lines: res.lines || [], hasDecl: res.hasDecl } }))
   }
 
   async function toggleReceived(r: DeclOverviewRow) {
@@ -92,7 +99,7 @@ export default function SimpleReport() {
         }
       }
       setRows(p => (p || []).map(x => x.staffId !== r.staffId ? x : {
-        ...x, state: Object.fromEntries(kindsOf(x).map(k => [k, was ? 'none' : 'received'])) as any,
+        ...x, state: { ...x.state, ...Object.fromEntries(kindsOf(x).map(k => [k, was ? 'none' : 'received'])) },
       }))
     } catch { toast('Не се записа — презаредете страницата (F5)', 'error') }
     setBusy(null)
@@ -115,11 +122,45 @@ export default function SimpleReport() {
     setBusy(null)
   }
 
-  const colTotal = (k: K) => visible.reduce((a, r) => a + (r.hours[k] || 0), 0)
-  const shownCols = COLS.filter(c => colTotal(c.k) > 0 || (rows || []).some(r => (r.hours[c.k] || 0) > 0))
+  const shownCols = COLS.filter(c => VIEW_COLS[view].includes(c.k) && (rows || []).some(r => (r.hours[c.k] || 0) > 0))
+  const viewCount = (v: View) => (rows || []).filter(r => VIEW_COLS[v].some(k => (r.hours[k] || 0) > 0)).length
+
+  // декларация за един колега: заместване (НП / бюджет) — Word за подпис; над норматив / ИФО — преглед (същия Word като на колегата)
+  async function oneDecl(r: DeclOverviewRow, k: K) {
+    const id = `decl|${r.staffId}|${k}`
+    setBusy(id)
+    try {
+      if (k === 'np' || k === 'budget') {
+        const res: any = await getSubDeclarations([r.staffId], month.from, month.to)
+        const d = res?.data?.[0]
+        if (res?.error || !d) { toast(res?.error || 'Няма данни за декларацията', 'error'); setBusy(null); return }
+        k === 'np' ? await generateMonthlyNPDeclaration(d) : await generateMonthlyBudgetDeclaration(d)
+        logDeclGenerated({ staffId: r.staffId, from: month.from, to: month.to, hours: k === 'np' ? { np: d.npHours } : { budget: d.budgetHours } }).catch(() => {})
+      } else {
+        const res: any = await getOverDeclPreview(r.staffId, month.from, month.to)
+        if (res?.error || !res?.data) { toast(res?.error || 'Няма данни за декларацията', 'error'); setBusy(null); return }
+        const d = res.data
+        const n = await downloadLecturerDeclarations({ ...d, periodLabel: declPeriodLabel(month.label, month.from, month.to), tagSuffix: '_ПРЕГЛЕД' })
+        const miss = [n.over && d.missingOrder.over ? 'над норматив' : '', n.ifo && d.missingOrder.ifo ? 'ИФО' : ''].filter(Boolean)
+        if (miss.length) toast(`Няма вързана заповед за ${miss.join(' и ')} — в декларацията е „Заповед № …“`, 'error')
+        else toast(`${n.over && n.ifo ? 'Един файл с две декларации (над норматив + ИФО)' : 'Декларацията'} · ${d.fromDecl ? 'по подадените дати' : 'по графика (още не е подадена)'}`)
+      }
+    } catch { toast('Грешка при генериране', 'error') }
+    setBusy(null)
+  }
 
   return (
     <div className="space-y-4">
+      {/* изглед: всички · заместване · над норматив */}
+      <div className="inline-flex p-1 rounded-xl bg-slate-100">
+        {([['all', 'Всички'], ['sub', 'Заместване'], ['over', 'Над норматив']] as const).map(([v, label]) => (
+          <button key={v} type="button" onClick={() => { setView(v); setOpen(null) }}
+            className={`px-4 py-1.5 rounded-lg text-sm transition ${view === v ? 'bg-white shadow-sm text-[#0f2240] font-medium' : 'text-slate-500 hover:text-slate-700'}`}>
+            {label}{rows && <span className="ml-1.5 text-xs text-slate-400 tabular-nums">{viewCount(v)}</span>}
+          </button>
+        ))}
+      </div>
+
       {/* период, търсене, печат */}
       <div className="flex flex-wrap items-center gap-2">
         <select value={monthKey} onChange={e => setMonthKey(e.target.value)}
@@ -132,8 +173,8 @@ export default function SimpleReport() {
             className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-slate-400" />
           {search && <button type="button" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"><X size={13} /></button>}
         </div>
-        {rows && rows.length > 0 && <span className="text-sm text-slate-500 tabular-nums">Получени: <b className="font-medium text-slate-800">{nReceived}</b> от {rows.length}</span>}
-        <div className="relative ml-auto">
+        {visible.length > 0 && <span className="text-sm text-slate-500 tabular-nums">Получени: <b className="font-medium text-slate-800">{nReceived}</b> от {visible.length}</span>}
+        {view !== 'over' && <div className="relative ml-auto">
           <button type="button" onClick={() => setPrintMenu(o => !o)} disabled={busy === 'print'}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 hover:border-slate-400 disabled:opacity-50">
             {busy === 'print' ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} Декларации за печат <ChevronDown size={13} />
@@ -144,7 +185,7 @@ export default function SimpleReport() {
               <button onClick={() => printAll('budget')} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Заместване от бюджета — всички</button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {rows === null ? <SkeletonRows n={6} /> : error ? (
@@ -201,9 +242,28 @@ export default function SimpleReport() {
                       <tr key={`${r.staffId}-d`} className="border-b border-slate-100 bg-slate-50/60">
                         <td colSpan={shownCols.length + 2} className="px-4 py-3">
                           <Collapse open>
-                            {detail[`${r.staffId}|${openK}`] === 'loading' || !detail[`${r.staffId}|${openK}`]
-                              ? <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
-                              : <DetailTable kind={CHECK_KIND[openK]} lines={detail[`${r.staffId}|${openK}`] as DetailLine[]} />}
+                            <div className="flex flex-wrap items-center gap-2 mb-2">
+                              <span className="text-xs text-slate-500">{COLS.find(c => c.k === openK)?.label} · {r.name} · както е в декларацията на колегата</span>
+                              <button type="button" onClick={() => oneDecl(r, openK)} disabled={busy === `decl|${r.staffId}|${openK}`}
+                                title={openK === 'over' || openK === 'ifo' ? 'Същият Word, който колегата изтегля — без да се подава нищо' : 'Декларацията за подпис (Word)'}
+                                className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
+                                {busy === `decl|${r.staffId}|${openK}` ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />}
+                                {openK === 'over' || openK === 'ifo' ? 'Преглед на декларацията' : 'Декларация (Word)'}
+                              </button>
+                            </div>
+                            {(() => {
+                              const d = detail[`${r.staffId}|${openK}`]
+                              if (d === 'loading' || !d) return <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
+                              return (<>
+                                <DetailTable kind={CHECK_KIND[openK]} lines={d.lines} />
+                                {d.lines.some(l => l.orig !== undefined) && (
+                                  <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-800"><AlertTriangle size={13} /> Колегата е махнал часове в декларацията си („Редакция“) — броят се както на хартията.</div>
+                                )}
+                                {(openK === 'over' || openK === 'ifo') && !d.hasDecl && (
+                                  <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle size={13} /> Колегата още не е подал декларацията през системата — показан е графикът.</div>
+                                )}
+                              </>)
+                            })()}
                           </Collapse>
                         </td>
                       </tr>
