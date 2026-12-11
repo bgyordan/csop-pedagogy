@@ -47,7 +47,8 @@ export default function SimpleReport() {
   const [rows, setRows] = useState<DeclOverviewRow[] | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [open, setOpen] = useState<string | null>(null)       // `${staffId}|${k}`
+  // отворени подробности: колега + кои видове (натиснато име → всичките му видове в изгледа; число → само този)
+  const [open, setOpen] = useState<{ staffId: string; kinds: K[] } | null>(null)
   const [detail, setDetail] = useState<Record<string, { lines: DetailLine[]; hasDecl?: boolean } | 'loading'>>({})
   const [view, setView] = useState<View>('all')
   const [busy, setBusy] = useState<string | null>(null)
@@ -73,16 +74,24 @@ export default function SimpleReport() {
   const visible = (rows || []).filter(r => inView(r) && (!search.trim() || smartMatch(`${r.name} ${r.position}`, search)))
   const nReceived = visible.filter(received).length
 
-  async function showDetail(r: DeclOverviewRow, k: K) {
-    if (k === 'workshop') return
+  async function loadDetail(r: DeclOverviewRow, k: K) {
     const id = `${r.staffId}|${k}`
-    if (open === id) { setOpen(null); return }
-    setOpen(id)
-    if (detail[id] && detail[id] !== 'loading') return
+    if (detail[id]) return
     setDetail(p => ({ ...p, [id]: 'loading' }))
     const res = await getCellDetail(r.staffId, CHECK_KIND[k], month.from, month.to)
-    if (res.error) { toast(res.error, 'error'); setDetail(p => { const x = { ...p }; delete x[id]; return x }); setOpen(null); return }
+    if (res.error) { toast(res.error, 'error'); setDetail(p => { const x = { ...p }; delete x[id]; return x }); return }
     setDetail(p => ({ ...p, [id]: { lines: res.lines || [], hasDecl: res.hasDecl } }))
+  }
+  // над норматив и ИФО са в една декларация — при натиснато име се показва веднъж
+  function detailKinds(r: DeclOverviewRow): K[] {
+    const ks = shownCols.map(c => c.k).filter(k => k !== 'workshop' && (r.hours[k] || 0) > 0)
+    return ks.includes('over') ? ks.filter(k => k !== 'ifo') : ks
+  }
+  function showDetail(r: DeclOverviewRow, kinds: K[]) {
+    const same = open?.staffId === r.staffId && open.kinds.join() === kinds.join()
+    if (same || !kinds.length) { setOpen(null); return }
+    setOpen({ staffId: r.staffId, kinds })
+    kinds.forEach(k => loadDetail(r, k))
   }
 
   async function toggleReceived(r: DeclOverviewRow) {
@@ -208,21 +217,24 @@ export default function SimpleReport() {
               <tbody>
                 {visible.map(r => {
                   const got = received(r)
-                  const openK = shownCols.find(c => open === `${r.staffId}|${c.k}`)?.k
+                  const openKs = open?.staffId === r.staffId ? open.kinds : []
                   return [
                     <tr key={r.staffId} className="border-b border-slate-100">
                       <td className="px-4 py-2">
-                        <div className="text-slate-800">{r.name}</div>
-                        <div className="text-[11px] text-slate-400">{r.position}</div>
+                        <button type="button" onClick={() => showDetail(r, detailKinds(r))} title="Часовете от декларацията — по дни"
+                          className="text-left group">
+                          <div className={`group-hover:text-[#0f2240] group-hover:underline underline-offset-4 decoration-slate-300 ${openKs.length ? 'text-[#0f2240] font-medium' : 'text-slate-800'}`}>{r.name}</div>
+                          <div className="text-[11px] text-slate-400">{r.position}</div>
+                        </button>
                       </td>
                       {shownCols.map(c => {
                         const h = r.hours[c.k] || 0
-                        const isOpen = open === `${r.staffId}|${c.k}`
+                        const isOpen = openKs.includes(c.k) || (c.k === 'ifo' && openKs.includes('over'))
                         return (
                           <td key={c.k} className="px-3 py-2 text-right tabular-nums">
                             {h > 0 ? (
                               c.k === 'workshop' ? <span className="text-slate-700">{num(h)}</span> :
-                                <button type="button" onClick={() => showDetail(r, c.k)} title="Подробности по дни"
+                                <button type="button" onClick={() => showDetail(r, [c.k])} title="Подробности по дни"
                                   className={`px-2 py-0.5 rounded-md hover:bg-slate-100 underline decoration-dotted underline-offset-4 decoration-slate-300 ${isOpen ? 'bg-slate-100 text-[#0f2240] font-medium' : 'text-slate-700'}`}>
                                   {num(h)}
                                 </button>
@@ -238,32 +250,41 @@ export default function SimpleReport() {
                         </button>
                       </td>
                     </tr>,
-                    openK ? (
+                    openKs.length ? (
                       <tr key={`${r.staffId}-d`} className="border-b border-slate-100 bg-slate-50/60">
                         <td colSpan={shownCols.length + 2} className="px-4 py-3">
                           <Collapse open>
-                            <div className="flex flex-wrap items-center gap-2 mb-2">
-                              <span className="text-xs text-slate-500">{COLS.find(c => c.k === openK)?.label} · {r.name} · както е в декларацията на колегата</span>
-                              <button type="button" onClick={() => oneDecl(r, openK)} disabled={busy === `decl|${r.staffId}|${openK}`}
-                                title={openK === 'over' || openK === 'ifo' ? 'Същият Word, който колегата изтегля — без да се подава нищо' : 'Декларацията за подпис (Word)'}
-                                className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
-                                {busy === `decl|${r.staffId}|${openK}` ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />}
-                                {openK === 'over' || openK === 'ifo' ? 'Преглед на декларацията' : 'Декларация (Word)'}
-                              </button>
-                            </div>
-                            {(() => {
-                              const d = detail[`${r.staffId}|${openK}`]
-                              if (d === 'loading' || !d) return <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
-                              return (<>
-                                <DetailTable kind={CHECK_KIND[openK]} lines={d.lines} />
-                                {d.lines.some(l => l.orig !== undefined) && (
-                                  <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-800"><AlertTriangle size={13} /> Колегата е махнал часове в декларацията си („Редакция“) — броят се както на хартията.</div>
-                                )}
-                                {(openK === 'over' || openK === 'ifo') && !d.hasDecl && (
-                                  <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle size={13} /> Колегата още не е подал декларацията през системата — показан е графикът.</div>
-                                )}
-                              </>)
-                            })()}
+                          <div className="space-y-4">
+                          {openKs.map(k => {
+                            const d = detail[`${r.staffId}|${k}`]
+                            const isOver = k === 'over' || k === 'ifo'
+                            const label = isOver && (r.hours.ifo || 0) > 0 && (r.hours.over || 0) > 0 ? 'Над норматив и ИФО' : COLS.find(c => c.k === k)?.label
+                            return (
+                              <div key={k}>
+                                <div className="flex flex-wrap items-center gap-2 mb-2">
+                                  <span className="text-xs text-slate-500"><b className="font-medium text-slate-700">{label}</b> · както е в декларацията на колегата (зачеркнатото не се плаща)</span>
+                                  <button type="button" onClick={() => oneDecl(r, k)} disabled={busy === `decl|${r.staffId}|${k}`}
+                                    title={isOver ? 'Същият Word, който колегата изтегля — без да се подава нищо' : 'Декларацията за подпис (Word)'}
+                                    className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
+                                    {busy === `decl|${r.staffId}|${k}` ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />}
+                                    {isOver ? 'Преглед на декларацията' : 'Декларация (Word)'}
+                                  </button>
+                                </div>
+                                {d === 'loading' || !d
+                                  ? <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
+                                  : (<>
+                                    <DetailTable kind={CHECK_KIND[k]} lines={d.lines} />
+                                    {d.lines.some(l => l.orig !== undefined) && (
+                                      <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-800"><AlertTriangle size={13} /> Колегата е махнал часове в декларацията си („Редакция“) — броят се както на хартията.</div>
+                                    )}
+                                    {isOver && !d.hasDecl && (
+                                      <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle size={13} /> Колегата още не е подал декларацията през системата — показан е графикът.</div>
+                                    )}
+                                  </>)}
+                              </div>
+                            )
+                          })}
+                          </div>
                           </Collapse>
                         </td>
                       </tr>
