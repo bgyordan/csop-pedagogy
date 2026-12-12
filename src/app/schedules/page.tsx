@@ -165,13 +165,19 @@ export default async function SchedulesPage({
       : { data: [] }
     const countBySched: Record<string, number> = {}
     ;(slotCounts || []).forEach((s: any) => { countBySched[s.schedule_id] = (countBySched[s.schedule_id] || 0) + 1 })
+    // „по образец“ днес: назначеният води графика на титуляря
+    const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia' }).format(new Date())
+    const { data: obr } = await supabase.from('substitutions').select('absent_staff_id, substitute_staff_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name)')
+      .eq('cover_type', 'contract').lte('date_from', todayIso).gte('date_to', todayIso).not('substitute_staff_id', 'is', null)
+    const obrOf: Record<string, string> = {}, obrAway = new Set<string>()
+    ;(obr || []).forEach((x: any) => { obrOf[x.substitute_staff_id] = x.absent ? `${x.absent.first_name} ${x.absent.last_name}` : ''; obrAway.add(x.absent_staff_id) })
     therapists = activeStaff.map((t: any) => {
       const field = roleField[t.role]
       const kids = (allStud || []).filter((s: any) =>
         s[field] === t.id || (field === 'therapist_rehab_id' && s.therapist_rehab2_id === t.id)).length
       const schedId = schedByStaff[t.id]
       const hours = schedId ? (countBySched[schedId] || 0) : 0
-      return { id: t.id, name: getFullName(t), role: t.role, kids, hours }
+      return { id: t.id, name: getFullName(t), role: t.role, kids, hours, obrazec: obrOf[t.id] || null, away: obrAway.has(t.id) }
     }).sort((a: any, b: any) => a.name.localeCompare(b.name, 'bg'))
   }
 
@@ -326,7 +332,10 @@ export default async function SchedulesPage({
             <tbody className="[&>tr]:border-b [&>tr]:border-slate-100 [&>tr:last-child]:border-0 [&>tr>td]:border-r [&>tr>td]:border-slate-100 [&>tr>td:last-child]:border-0">
               {therapists.map((t, i) => (
                 <tr key={t.id} className={`hover:bg-blue-50/40 transition-colors ${i % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
-                  <td className="px-4 py-2.5 font-semibold text-slate-800">{t.name}</td>
+                  <td className="px-4 py-2.5 font-semibold text-slate-800">{t.name}
+                    {t.obrazec && <div className="text-[11px] font-normal text-violet-700">по образец на мястото на {t.obrazec}</div>}
+                    {t.away && <div className="text-[11px] font-normal text-slate-400">отсъства — графикът се води „по образец“</div>}
+                  </td>
                   <td className="px-4 py-2.5 text-slate-500">{ROLE_LABELS[t.role as keyof typeof ROLE_LABELS] || t.role}</td>
                   <td className="px-4 py-2.5 text-center text-slate-500">{t.kids}</td>
                   <td className="px-4 py-2.5 text-center">

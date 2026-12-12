@@ -926,7 +926,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (!editId) return
     const row = rows.find(x => x.id === editId)
     const nPer = row?.group ? (leavePeriods[row.group.id]?.length || 1) : 1
-    if (!await confirmDialog(`Изтрий това ${nPer > 1 ? `отсъствие (всичките ${nPer} периода)` : 'заместване'}?${(row as any)?.hasOrder ? '\nЗаповедта към него се освобождава като резервиран номер в регистъра (ако няма качен файл).' : ''}`)) return
+    if (!await confirmDialog(`Изтрий това ${nPer > 1 ? `отсъствие (всичките ${nPer} периода)` : row?.contract ? 'записване „по образец“' : 'заместване'}?${(row as any)?.hasOrder ? '\nЗаповедта към него се освобождава като резервиран номер в регистъра (ако няма качен файл).' : ''}`)) return
     // отпуск в няколко периода — първо другите периоди (без заповед), после период 1
     if (row?.group) { const pr: any = await saveLeavePeriods(editId, [], { deleting: true }); if (pr?.error) { toast(pr.error, 'error'); return } }
     // на сървъра: разпределение, заповед и самото заместване — с проверка, че наистина е изтрито
@@ -1594,6 +1594,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 <label className="block text-xs text-slate-500 mb-1">Вид отпуск / член от КТ на титуляря</label>
                 <select value={eKtArticle} onChange={e => setEKtArticle(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-slate-400 cursor-pointer">
+                  {/* член, който го няма в краткия списък (напр. майчинство 163/164 при „по образец“) — да не се подмени тихо */}
+                  {eKtArticle && !KT_ARTICLES.some(a => a.v === eKtArticle) && <option value={eKtArticle}>{eKtArticle === '163' || eKtArticle === '164' ? 'чл. 163 / 164 – майчинство, отглеждане на дете' : `чл. ${eKtArticle}`}</option>}
                   {KT_ARTICLES.map(a => <option key={a.v} value={a.v}>{a.l}</option>)}
                 </select>
               </div>

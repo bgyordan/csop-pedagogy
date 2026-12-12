@@ -59,7 +59,7 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
   // по споразумение — без съкращаване (може да е бележка: име / № на споразумението)
   const subs = (r: TodayAbsence) => r.contract ? [r.by] : r.by.split(', ').map(short)
   const coverText = (r: TodayAbsence, director: string) => r.acting ? director
-    : r.contract ? (r.by === 'назначен по образец' ? 'назначен по образец' : 'на мястото е') : 'замества'
+    : r.contract ? (r.by === 'назначен по образец' ? 'назначен по образец' : 'на мястото:') : 'заместник:'
   const coverWho = (r: TodayAbsence) => r.contract && r.by === 'назначен по образец' ? '' : subs(r).join(', ')
   const until = (r: TodayAbsence) => isOpenEnd(r.to) ? (r.from === today ? 'от днес' : '') : `${r.from === today ? 'от днес, ' : ''}до ${dm(r.to)}`
 

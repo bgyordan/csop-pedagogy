@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { HeartPulse } from 'lucide-react'
 import { ROLE_LABELS } from '@/types'
 import MyActivitiesClient from './MyActivitiesClient'
+import { actingFor } from '@/lib/acting'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,6 +70,10 @@ export default async function MyActivitiesPage() {
     : tRole === 'speech_therapist' ? 'speech' : 'rehab'
 
   const nameOf = (p: any) => `${p.first_name} ${p.last_name}`
+  // „по образец“: децата на титуляря са мои за периода (заключени — не се махат оттук)
+  const acting = await actingFor(profile.id)
+  const titularIds = acting.titulars.map(t => t.id)
+  const titularName = (id: string) => acting.titulars.find(t => t.id === id)?.name || ''
   const rows = (students || []).map((s: any) => {
     const base = {
       id: s.id,
@@ -79,20 +84,24 @@ export default async function MyActivitiesPage() {
     // Рехабилитатор: две места — детето е „заето“ само ако и двете са при колеги
     if (myKey === 'rehab') {
       const holders = [s.rehab, s.rehab2].filter(Boolean)
-      const mine = holders.some((h: any) => h.id === profile.id)
-      const others = holders.filter((h: any) => h.id !== profile.id).map(nameOf)
+      const own = holders.some((h: any) => h.id === profile.id)
+      const tit = holders.find((h: any) => titularIds.includes(h.id))
+      const others = holders.filter((h: any) => h.id !== profile.id && !titularIds.includes(h.id)).map(nameOf)
       return {
         ...base,
-        mine,
-        takenBy: !mine && others.length >= 2 ? others.join(', ') : null,
+        mine: own || !!tit,
+        obrazec: !own && tit ? titularName(tit.id) : null,
+        takenBy: !own && !tit && others.length >= 2 ? others.join(', ') : null,
         coHolder: others.length === 1 ? others[0] : null,
       }
     }
     const holder = s[myKey]
+    const tit = holder && titularIds.includes(holder.id)
     return {
       ...base,
-      mine: holder?.id === profile.id,
-      takenBy: holder && holder.id !== profile.id ? nameOf(holder) : null,
+      mine: holder?.id === profile.id || !!tit,
+      obrazec: tit ? titularName(holder.id) : null,
+      takenBy: holder && holder.id !== profile.id && !tit ? nameOf(holder) : null,
       coHolder: null,
     }
   })

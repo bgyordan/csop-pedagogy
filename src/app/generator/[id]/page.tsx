@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { BackButton } from '@/components/ui/BackButton'
 import { FileText, ChevronRight, Check, Circle } from 'lucide-react'
 import { getFullName } from '@/lib/utils'
+import { canOpenChild } from '@/lib/child-access'
 export const dynamic = 'force-dynamic'
 
 // Документите, които показваме в генератора (засега няколко; после повече)
@@ -22,6 +23,8 @@ export default async function GeneratorStudentPage({ params }: { params: Promise
   const { data: cy } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
 
   const { data: student } = await supabase.from('students').select('*').eq('id', id).single()
+  const { data: meP } = await supabase.from('staff_profiles').select('id, role, is_coordinator').eq('user_id', user.id).single()
+  if (!(await canOpenChild(supabase, meP as any, id))) redirect('/generator')
   if (!student) notFound()
 
   const { data: enr } = await supabase

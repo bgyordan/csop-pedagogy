@@ -133,6 +133,9 @@ export default function ObrazecPanel({ rows, allStaff, activeStaff, onEdit }: {
 
   const sorted = [...rows].sort((a, b) => b.dateFrom.localeCompare(a.dateFrom))
 
+  // съобщенията на базата за „по образец“ са на български (длъжност, вече на друго място) — показват се както са
+  const errText = (m: string) => /cover_type/.test(m) ? 'Пуснете SQL файла 2026-12-10_substitution_cover_contract.sql'
+    : /[а-яА-Я]/.test(m) ? m : 'Грешка при запис'
   async function save() {
     if (!titular || !repl || !from || !to) { toast('Титуляр, назначен и период са задължителни', 'error'); return }
     if (titular === repl) { toast('Назначеният не може да е самият титуляр', 'error'); return }
@@ -154,12 +157,23 @@ export default function ObrazecPanel({ rows, allStaff, activeStaff, onEdit }: {
         if (e.substitution_order_id || e.manual_order_number) { toast(`Титулярят има отсъствие ${period(e.date_from, e.date_to)} с издадена заповед — то не се пипа. Въведете „По образец“ след него.`, 'error'); return }
         const { count } = await supabase.from('substitution_assignments').select('id', { count: 'exact', head: true }).eq('substitution_id', e.id)
         if (e.substitute_staff_id || (count || 0) > 0) { toast(`Титулярят има отсъствие ${period(e.date_from, e.date_to)} със заместник — оправете го в общия списък`, 'error'); return }
+        if (e.date_from < from) {
+          // отсъствието е започнало ПРЕДИ „по образец“ → то остава до деня преди, а „по образец“ е нов запис (началото не се губи)
+          const dayBefore = new Date(from + 'T12:00:00Z'); dayBefore.setUTCDate(dayBefore.getUTCDate() - 1)
+          const cut = dayBefore.toISOString().slice(0, 10)
+          if (!await confirmDialog(`Титулярят вече има отсъствие ${period(e.date_from, e.date_to)}.\nТо ще остане до ${fmt(cut)}, а от ${fmt(from)} — „По образец“.`)) return
+          const { error: uErr } = await supabase.from('substitutions').update({ date_to: cut }).eq('id', e.id)
+          if (uErr) { toast(errText(uErr.message), 'error'); return }
+          const { error } = await supabase.from('substitutions').insert({ absent_staff_id: titular, ...fields })
+          if (error) { await supabase.from('substitutions').update({ date_to: e.date_to }).eq('id', e.id); toast(errText(error.message), 'error'); return }
+          toast('Записано — „По образец“'); reset(); router.refresh(); return
+        }
         if (!await confirmDialog(`Титулярят вече има въведено отсъствие ${period(e.date_from, e.date_to)}.\nТо ще стане „По образец“ с новия период и назначения.`)) return
         const { error } = await supabase.from('substitutions').update(fields).eq('id', e.id)
-        if (error) { toast(/cover_type/.test(error.message) ? 'Пуснете SQL файла 2026-12-10_substitution_cover_contract.sql' : 'Грешка при запис', 'error'); return }
+        if (error) { toast(errText(error.message), 'error'); return }
       } else {
         const { error } = await supabase.from('substitutions').insert({ absent_staff_id: titular, ...fields })
-        if (error) { toast(/cover_type/.test(error.message) ? 'Пуснете SQL файла 2026-12-10_substitution_cover_contract.sql' : 'Грешка при запис', 'error'); return }
+        if (error) { toast(errText(error.message), 'error'); return }
       }
       toast('Записано — „По образец“')
       reset()

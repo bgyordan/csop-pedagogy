@@ -5,6 +5,7 @@ import { getFullName } from '@/lib/utils'
 import MyScheduleEditor from './MyScheduleEditor'
 import ScheduleTabs from '../ScheduleTabs'
 import { loadPlanCards, STAFF_NORM, isScheduleLocked } from '@/lib/curriculum'
+import { actingFor, scheduleOwners, actingNote } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 export default async function MyScheduleEditPage({
@@ -26,6 +27,14 @@ export default async function MyScheduleEditPage({
       .from('staff_profiles').select('id, first_name, last_name, role').eq('id', staffParam).single()
     if (other) { target = other as any; viewingOther = true }
   }
+  // „по образец“: назначеният на мястото на титуляр подрежда неговото разписание (то е негово за периода)
+  const acting = viewingOther ? null : await actingFor(me.id)
+  if (acting && acting.titulars.length) {
+    const { data: tit } = await supabase
+      .from('staff_profiles').select('id, first_name, last_name, role').eq('id', scheduleOwners(acting, me.id)[0]).single()
+    if (tit) { target = tit as any; viewingOther = true }
+  }
+  const actingNoteText = acting ? actingNote(acting) : ''
   const targetId = target.id
 
   const { data: currentYear } = await supabase
@@ -119,6 +128,7 @@ export default async function MyScheduleEditPage({
           <p className="text-slate-500 text-sm mt-0.5">{target.first_name} {target.last_name} · {currentYear?.name}{viewingOther ? " · (от името на служителя)" : ""}</p>
         </div>
       </div>
+      {actingNoteText && <div className="mb-3 px-4 py-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-800 text-sm">{actingNoteText}</div>}
       <ScheduleTabs current="mine" classes={myClassesTabs} staffId={viewingOther ? targetId : undefined} term={term}
         doneHref={`/my-schedule${[viewingOther ? `staff=${targetId}` : '', term === 2 ? 'term=2' : ''].filter(Boolean).join('&').replace(/^./, m => '?' + m)}`} />
       <MyScheduleEditor

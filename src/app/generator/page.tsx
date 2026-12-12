@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { BackButton } from '@/components/ui/BackButton'
 import { FileText, ChevronRight, Users } from 'lucide-react'
 import { getFullName } from '@/lib/utils'
+import { actingFor } from '@/lib/acting'
 export const dynamic = 'force-dynamic'
 
 export default async function GeneratorPage() {
@@ -24,11 +25,12 @@ export default async function GeneratorPage() {
     .select('student_id, student:students(id, first_name, middle_name, last_name, status)')
     .eq('academic_year_id', cy?.id)
   if (!isManager) {
-    if (role === 'class_teacher' || role === 'teacher' || role === 'educator') teamQuery = teamQuery.eq('class_teacher_id', me.id)
-    else if (role === 'psychologist') teamQuery = teamQuery.eq('psychologist_id', me.id)
-    else if (role === 'speech_therapist') teamQuery = teamQuery.eq('speech_therapist_id', me.id)
-    else if (role === 'rehabilitator') teamQuery = teamQuery.eq('rehabilitator_id', me.id)
-    else teamQuery = teamQuery.eq('student_id', 'no-results')
+    const act = (await actingFor(me.id)).ids   // „по образец“ — и децата на титуляря
+    if (role === 'class_teacher' || role === 'teacher' || role === 'educator') teamQuery = teamQuery.in('class_teacher_id', act)
+    else if (role === 'psychologist') teamQuery = teamQuery.in('psychologist_id', act)
+    else if (role === 'speech_therapist') teamQuery = teamQuery.in('speech_therapist_id', act)
+    else if (role === 'rehabilitator') teamQuery = teamQuery.in('rehabilitator_id', act)
+    else teamQuery = teamQuery.in('student_id', [])
   }
   const { data: teams } = await teamQuery
   const students = (teams || [])

@@ -75,6 +75,20 @@ export async function studentContext(studentId: string, year?: string): Promise<
   const byId = new Map<string, any>()
   for (const m of [team?.psychologist, team?.speech_therapist, team?.rehabilitator, team?.class_teacher, ...(therapists || [])])
     if (m) byId.set((m as any).id, m)
+  // „по образец“: назначеният на мястото на член от екипа получава и правата в Drive за периода
+  {
+    const memberIds = Array.from(byId.keys())
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia' }).format(new Date())
+    const { data: ob } = memberIds.length
+      ? await supabase.from('substitutions').select('substitute_staff_id').eq('cover_type', 'contract')
+          .in('absent_staff_id', memberIds).lte('date_from', today).gte('date_to', today).not('substitute_staff_id', 'is', null)
+      : { data: [] as any[] }
+    const extra = Array.from(new Set((ob || []).map((x: any) => x.substitute_staff_id as string))).filter(id => !byId.has(id))
+    if (extra.length) {
+      const { data: ap } = await supabase.from('staff_profiles').select('id, email').in('id', extra)
+      ;(ap || []).forEach((m: any) => byId.set(m.id, m))
+    }
+  }
   const members = Array.from(byId.values())
   const emails = Array.from(new Set(members.map(m => m.email as string).filter(Boolean)))
   const people = emails.map(accountEmails).filter(a => a.length)

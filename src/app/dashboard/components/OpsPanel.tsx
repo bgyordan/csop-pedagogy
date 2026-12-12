@@ -101,6 +101,16 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
   const hasTeach = new Set([...(classT || []).map((x: any) => x.staff_id), ...(ifoT || []).map((x: any) => x.teacher_id)])
   const hasTher = new Set((therT || []).map((x: any) => x.schedule?.staff_id))
   const active = (staffAll || []).filter((p: any) => p.is_active !== false)
+  // „по образец“: назначеният работи по графика на титуляря — не е „без график“
+  {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia' }).format(new Date())
+    const { data: ob } = await supabase.from('substitutions').select('absent_staff_id, substitute_staff_id')
+      .eq('cover_type', 'contract').lte('date_from', today).gte('date_to', today).not('substitute_staff_id', 'is', null)
+    ;(ob || []).forEach((x: any) => {
+      if (hasTeach.has(x.absent_staff_id)) hasTeach.add(x.substitute_staff_id)
+      if (hasTher.has(x.absent_staff_id)) hasTher.add(x.substitute_staff_id)
+    })
+  }
   const noTeach = active.filter((p: any) => ['class_teacher', 'teacher'].includes(p.role) && !hasTeach.has(p.id) && !outreachTeachers.has(p.id))
     .map((p: any) => `${p.first_name} ${p.last_name}`).sort((a: string, b: string) => a.localeCompare(b, 'bg'))
   const noTher = active.filter((p: any) => ['psychologist', 'speech_therapist', 'rehabilitator'].includes(p.role) && !hasTher.has(p.id))
@@ -150,11 +160,11 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
           )
           // НП не се показва — тук е важно кой го няма и кой поема, не как се плаща.
           // Един ред на човек; заместеният — „Радина Ч. замества Албена М.“ (кой кого, както се казва).
-          const Row = ({ name, right, by, acting, fix }: { name: string; right: string; by?: string; acting?: string; fix?: boolean }) => (
+          const Row = ({ name, right, by, acting, fix, obr }: { name: string; right: string; by?: string; acting?: string; fix?: boolean; obr?: boolean }) => (
             <div className="text-[13px] leading-snug">
               <div className="flex items-baseline gap-2">
-                <span className="text-slate-800 truncate min-w-0" title={by && !acting ? `${by} замества ${name}` : name}>
-                  {by && !acting ? <>{by} <span className="text-slate-400">замества</span> {name}</> : name}
+                <span className="text-slate-800 truncate min-w-0" title={by && !acting ? `${by} ${obr ? 'е на мястото на' : 'замества'} ${name}` : name}>
+                  {by && !acting ? <>{by} <span className="text-slate-400">{obr ? 'е на мястото на' : 'замества'}</span> {name}</> : name}
                 </span>
                 {/* действието е на самия ред — без да се търси в „Отсъствия и замествания“ */}
                 {fix && <Link href="/substitutions" className="shrink-0 text-[11.5px] font-medium text-amber-700 hover:underline">Определи →</Link>}
@@ -179,7 +189,7 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
               )}
               {sShow.length > 0 && (
                 <Group label="Заместват се">
-                  {sShow.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} by={r.contract ? r.by : r.by.split(', ').map(sn).join(', ')} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
+                  {sShow.map(r => <Row key={r.id} name={sn(r.absent)} right={until(r.to)} by={r.contract ? r.by : r.by.split(', ').map(sn).join(', ')} obr={!!r.contract && r.by !== 'назначен по образец'} acting={r.acting && r.acting !== '—' ? sn(r.acting) : r.acting || ''} />)}
                 </Group>
               )}
               {aShow.length > 0 && (
