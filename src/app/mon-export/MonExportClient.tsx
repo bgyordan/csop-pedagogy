@@ -22,11 +22,19 @@ const r2 = (v: number) => Math.round(v * 100) / 100
 
 type Day = { iso: string; hours: number; amount: number; insurance: number }
 type Row = {
-  key: string; subId: string; staffId: string; days: Day[]; corrected: boolean; already: number
+  key: string; subId: string; staffId: string; days: Day[]; corrected: boolean; already: number; noOrder?: boolean
   name: string; docType: string; docNumber: string; docDate: string; hoursTaken: number; nonSpecHoursTaken: number; kt: string; amount: number; insurance: number
 }
 
 // rate — ставката на час във файла, pct — осигуровки от работодателя, cap — таванът с осигуровките
+// статус на декларацията за ВСЕКИ месец, в който са дните на реда (декември не покрива януари)
+function rowCheck(ch: Record<string, 'ok' | 'issue' | 'none'>, r: { staffId: string; days: { iso: string }[] }): 'ok' | 'issue' | 'none' {
+  const months = Array.from(new Set(r.days.map(d => d.iso.slice(0, 7))))
+  if (!months.length) return 'none'
+  const st = months.map(m => ch[`${r.staffId}|${m}`] || 'none')
+  return st.includes('issue') ? 'issue' : st.every(x => x === 'ok') ? 'ok' : 'none'
+}
+
 export default function MonExportClient({ rate, cap, pct }: { rate: number; cap: number; pct: number }) {
   const { toast } = useToast()
   const SM = schoolMonths()
@@ -66,7 +74,7 @@ export default function MonExportClient({ rate, cap, pct }: { rate: number; cap:
     const pick = new Set<string>()
     let left = free ?? Number.POSITIVE_INFINITY
     list.forEach(r => {
-      if (r.hoursTaken <= 0 || r.corrected || ch[r.staffId] !== 'ok') return
+      if (r.hoursTaken <= 0 || r.corrected || r.noOrder || rowCheck(ch, r) !== 'ok') return
       const c = cost(r)
       if (c <= left) { pick.add(r.key); left -= c }
     })
@@ -83,7 +91,9 @@ export default function MonExportClient({ rate, cap, pct }: { rate: number; cap:
   async function markDone() {
     const chosen = (rows || []).filter(r => sel.has(r.key) && r.hoursTaken > 0)
     if (!chosen.length) { toast('Няма избрани записи', 'error'); return }
-    if (!await confirmDialog(`Отбележи ${chosen.length} записа (${selHours} ч., ${eurStr(selTotal)} €) като подадени в МОН?\nТе няма да се предлагат отново и се броят в лимита.`)) return
+    const over = free != null && selTotal > free ? r2(selTotal - free) : 0
+    if (!await confirmDialog(`Отбележи ${chosen.length} записа (${selHours} ч., ${eurStr(selTotal)} €) като подадени в МОН?\nТе няма да се предлагат отново и се броят в лимита.` +
+      (over > 0 ? `\n\nВНИМАНИЕ: това е с ${eurStr(over)} € НАД лимита.` : ''))) return
     const r: any = await markMonSubmitted(chosen.map(x => ({ subId: x.subId, staffId: x.staffId, days: x.days })))
     if (r.error) { toast(r.error, 'error'); return }
     toast('Отбелязани като подадени в МОН')
@@ -196,15 +206,15 @@ export default function MonExportClient({ rate, cap, pct }: { rate: number; cap:
                 <tbody>
                   {rows.map(r => {
                     const done = r.hoursTaken <= 0
-                    const ch = checks[r.staffId] || 'none'
+                    const ch = rowCheck(checks, r)
                     return (
                       <tr key={r.key} className={`border-b border-slate-100 ${done ? 'opacity-50' : ''}`}>
                         <td className="py-2 text-center">
-                          {done ? <Check size={14} className="inline text-emerald-600" /> :
+                          {done ? <Check size={14} className="inline text-emerald-600" /> : r.noOrder ? <span title="Няма заповед — в МОН се подава само по заповед" className="text-[11px] text-slate-400">—</span> :
                             <input type="checkbox" checked={sel.has(r.key)} onChange={() => toggle(r.key)} className="rounded cursor-pointer" />}
                         </td>
                         <td className="py-2 text-slate-800">{r.name}</td>
-                        <td className="py-2 text-slate-600 tabular-nums">№ {r.docNumber}{r.docDate ? ` / ${dmy(r.docDate)}` : ''}</td>
+                        <td className="py-2 text-slate-600 tabular-nums">{r.noOrder ? <span className="text-amber-700">без заповед</span> : <>№ {r.docNumber}{r.docDate ? ` / ${dmy(r.docDate)}` : ''}</>}</td>
                         <td className="py-2 text-slate-600">{r.kt}</td>
                         <td className="py-2 text-right tabular-nums">{done ? `подадени ${r.already}` : r.hoursTaken}{!done && r.already > 0 && <span className="text-[11px] text-slate-400"> (+{r.already} подадени)</span>}</td>
                         <td className="py-2 text-right tabular-nums">{done ? '—' : eurStr(cost(r))}</td>

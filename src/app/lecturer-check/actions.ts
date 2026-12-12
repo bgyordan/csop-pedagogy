@@ -229,9 +229,18 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
 
   // работилници за родители — записаните в периода (астрономически часове)
   const { workshopHours } = await import('@/lib/parent-workshops')
-  const { data: ws } = await supabase.from('parent_workshops').select('staff_id, date, time_from, time_to').gte('date', from).lte('date', to)
+  const { data: wsAll } = await supabase.from('parent_workshops').select('staff_id, date, time_from, time_to').gte('date', from).lte('date', to)
+  // само определените водещи; една и съща работилница (ден + час), записана два пъти, се брои веднъж
+  const { data: leaders } = await supabase.from('parent_workshop_leaders').select('staff_id')
+  const lead = new Set((leaders || []).map((l: any) => l.staff_id))
+  const seenWs = new Set<string>()
+  const ws = (wsAll || []).filter((w: any) => {
+    const k = `${w.staff_id}|${w.date}|${w.time_from}|${w.time_to}`
+    if (!lead.has(w.staff_id) || seenWs.has(k)) return false
+    seenWs.add(k); return true
+  })
   const wsH: Record<string, number> = {}
-  ;(ws || []).forEach((w: any) => { wsH[w.staff_id] = (wsH[w.staff_id] || 0) + workshopHours(w.time_from, w.time_to) })
+  ws.forEach((w: any) => { wsH[w.staff_id] = (wsH[w.staff_id] || 0) + workshopHours(w.time_from, w.time_to) })
   Object.entries(wsH).forEach(([id, h]) => { if (h > 0) row(id).hours.workshop = Math.round(h * 100) / 100 })
 
   const ids = Object.keys(rows)

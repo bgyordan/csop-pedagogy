@@ -212,9 +212,18 @@ export async function generateSubstitutionOrder(d: SubstOrderData) {
       normal(' включително, съгласно седмичното разписание на отсъстващия титуляр.', 22),
     ] }))
   } else {
+  // общо = часовете, които някой реално поема (при няколко заместника — само техните дни/часове;
+  // ден „без заместник“ не влиза)
+  const sbDaysOf = (sb: NonNullable<typeof d.substitutes>[number]) => d.days.filter(day => {
+    const iso = day.date.split('.').reverse().join('-')
+    return iso >= sb.from && iso <= sb.to
+  }).map(day => sb.periods ? { ...day, items: day.items.filter(it => sb.periods!.includes(it.period)) } : day)
+  const totalH = multi
+    ? d.substitutes!.reduce((a, sb) => a + sbDaysOf(sb).reduce((b, x) => b + x.items.length, 0), 0)
+    : d.days.reduce((a, x) => a + x.items.length, 0)
   children.push(new Paragraph({ alignment: AlignmentType.JUSTIFIED, spacing: { after: 80 }, children: [
     normal('2. Заместването да се извърши ', 22), ...whenRuns(),
-    normal(' включително, общо ', 22), bold(`${d.days.reduce((a, x) => a + x.items.length, 0)} учебни часа`, 22),
+    normal(' включително, общо ', 22), bold(`${totalH} учебни часа`, 22),
     normal(', съгласно утвърденото седмично разписание на отсъстващия титуляр:', 22),
   ] }))
   }

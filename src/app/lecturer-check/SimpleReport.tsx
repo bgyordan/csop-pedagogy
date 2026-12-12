@@ -225,6 +225,11 @@ export default function SimpleReport() {
                           className="text-left group">
                           <div className={`group-hover:text-[#0f2240] group-hover:underline underline-offset-4 decoration-slate-300 ${openKs.length ? 'text-[#0f2240] font-medium' : 'text-slate-800'}`}>{r.name}</div>
                           <div className="text-[11px] text-slate-400">{r.position}</div>
+                          {r.clashes > 0 && (
+                            <div className="text-[11px] text-amber-700 inline-flex items-center gap-1" title="Един и същ час е платен два пъти — напр. заместване в часа на собствения лекторски или две замествания по едно и също време. Отворете името за подробности.">
+                              <AlertTriangle size={11} /> {num(r.clashes)} ч. платени два пъти
+                            </div>
+                          )}
                         </button>
                       </td>
                       {shownCols.map(c => {

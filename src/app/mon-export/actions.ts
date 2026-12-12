@@ -89,12 +89,18 @@ export async function getNpCheckStatus(first: string, last: string, staffIds: st
   if ('error' in m || !staffIds.length) return {}
   const { data } = await m.supabase.from('lecturer_checks').select('staff_id, status, paid_at, received_at, period_from, period_to')
     .eq('kind', 'sub_np').in('staff_id', staffIds).lte('period_from', last).gte('period_to', first)
+  // по МЕСЕЦ: декларацията за декември не важи за януари → ключ „служител|ГГГГ-ММ“
   const out: Record<string, 'ok' | 'issue' | 'none'> = {}
   ;(data || []).forEach((c: any) => {
     // „Отчитане“ вече има само „получена“ → получената декларация се брои за готова
     const s = c.status === 'issue' ? 'issue' : (c.status === 'ok' || c.paid_at || c.received_at) ? 'ok' : 'none'
-    const prev = out[c.staff_id]
-    out[c.staff_id] = prev === 'issue' || s === 'issue' ? 'issue' : prev === 'none' || s === 'none' ? 'none' : 'ok'
+    for (let m = String(c.period_from).slice(0, 7); m <= String(c.period_to).slice(0, 7);) {
+      const k = `${c.staff_id}|${m}`
+      const prev = out[k]
+      out[k] = prev === 'issue' || s === 'issue' ? 'issue' : prev === 'none' || s === 'none' ? 'none' : 'ok'
+      const [y, mm] = m.split('-').map(Number)
+      m = mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`
+    }
   })
   return out
 }
