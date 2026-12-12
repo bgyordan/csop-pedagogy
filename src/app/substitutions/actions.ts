@@ -11,6 +11,7 @@ import { coudPeriod, periodsOverlap, PERIOD_LABEL, PERIOD_TIMES } from '@/lib/pe
 import { NP_KT, ktOn, type KtPart } from '@/lib/kt'
 import { nextOrderSeq, orderNumberText, insertNumberedOrder } from '@/lib/delo-seq'
 import { isOpenEnd } from '@/lib/open-end'
+import { firstLaborDays } from '@/lib/bg-holidays'
 
 // Днешна дата по българско време (сървърът е в UTC — след полунощ даваше вчерашна дата)
 function sofiaToday() {
@@ -78,17 +79,24 @@ async function workdays(supabase: any, from: string, to: string): Promise<{ iso:
 // напр. чл. 155 + чл. 160 → дните по чл. 160 (неплатен) се плащат от бюджета.
 async function npDays(supabase: any, sub: { date_from: string; date_to: string; kt_article?: string | null; bsch_eligible?: boolean | null }, parts?: KtPart[]): Promise<Set<string> | null> {
   if (sub.bsch_eligible !== true) return new Set()
+  // болничен (чл. 162): работодателят плаща първите 2 РАБОТНИ дни (пн–пт без празниците; ваканцията е работна),
+  // от 3-тия — НОИ. По НП може само в тези 2 дни — ако в тях няма часове (напр. ваканция), по НП няма нищо.
   if (!parts || parts.length === 0) {
     if (sub.kt_article !== '162') return null
-    const all = await workdays(supabase, sub.date_from, sub.date_to)
-    return new Set(all.slice(0, 2).map(w => w.iso))
+    return new Set(firstLaborDays(sub.date_from, 2))
   }
   const all = await workdays(supabase, sub.date_from, sub.date_to)
   const out = new Set<string>()
-  let sick = 0
+  // начало на всяка част с чл. 162 → първите ѝ 2 работни дни
+  const sickStarts = parts.filter(p => p.kt === '162').map(p => p.from)
+  if (sub.kt_article === '162') {
+    // основният член е болничен: от началото на записа до първата част с друг член
+    sickStarts.push(sub.date_from)
+  }
+  const sickEmployer = new Set(sickStarts.flatMap(f => firstLaborDays(f, 2)))
   for (const w of all) {
     const kt = ktOn(parts, sub.kt_article, w.iso)
-    if (kt === '162') { if (sick < 2) out.add(w.iso); sick++ }
+    if (kt === '162') { if (sickEmployer.has(w.iso)) out.add(w.iso) }
     else if (NP_KT.has(kt)) out.add(w.iso)
   }
   return out
@@ -555,9 +563,15 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
   const bySlot: Slot[] = (usedTerms.length ? usedTerms : [1]).flatMap(t => byTerm.on(wds.find(w => w.term === t)?.iso || sub.date_from, t))
   // НП при болничен (чл. 162): НП само за първите 2 работни дни, останалите — бюджет
   const kparts = (await ktPartsBySub(supabase, [substitutionId]))[substitutionId] || []
-  const npSplit = (!group && kparts.length === 0 && sub.bsch_eligible === true && (sub as any).kt_article === '162' && wds.length > 2)
-    ? { npFrom: wds[0].iso, npTo: wds[1].iso, budgetFrom: wds[2].iso, budgetTo: sub.date_to }
-    : null
+  // учебните дни от двата работни дни на работодателя → НП; останалите → бюджет
+  let npSplit: { npFrom: string; npTo: string; budgetFrom: string; budgetTo: string } | null = null
+  let noNpDays = false
+  if (!group && kparts.length === 0 && sub.bsch_eligible === true && (sub as any).kt_article === '162') {
+    const emp = new Set(firstLaborDays(sub.date_from, 2))
+    const npW = wds.filter(w => emp.has(w.iso)), restW = wds.filter(w => !emp.has(w.iso))
+    if (npW.length === 0) noNpDays = true                          // двата дни са без часове (ваканция) → всичко от бюджета
+    else if (restW.length) npSplit = { npFrom: npW[0].iso, npTo: npW[npW.length - 1].iso, budgetFrom: restW[0].iso, budgetTo: sub.date_to }
+  }
   // няколко члена → кои дни са по НП и кои от бюджета, като непрекъснати периоди
   let funding: { np: { from: string; to: string }[]; budget: { from: string; to: string }[] } | null = null
   if (kparts.length > 0 && sub.bsch_eligible === true) {
@@ -668,7 +682,7 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
       zdudName: zdud ? `${zdud.first_name} ${zdud.last_name}` : '',
             yearName: cy?.name || '',
       rate: effectiveRates(await loadLecturerRates(supabase)).sub,   // € за учебен час на заместника (и по НП)
-      isBsch: sub.bsch_eligible === true,
+      isBsch: sub.bsch_eligible === true && !noNpDays,
       npSplit, funding,
       noHours, weekHours, targetHours, placedHours,
       days: noHours ? [] : days,
