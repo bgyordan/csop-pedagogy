@@ -7,6 +7,7 @@ export type DashWidget = { key: string; label: string; hint?: string; roles?: st
 export const DASH_WIDGETS: DashWidget[] = [
   { key: 'nonschool', label: 'Неучебен ден', hint: 'известие за спонтанен неучебен ден', wide: true },
   { key: 'ifoToday', label: 'Деца в ИФО — днес', hint: 'какво имат и при кого', notRoles: ['secretary'], wide: true },
+  { key: 'lecturer', label: 'Лекторски — срок', hint: 'декларациите за изминалия месец (до 10-то)', notRoles: ['admin', 'zdud', 'director', 'secretary', 'support'] },
   { key: 'visit', label: 'Посещения на час', hint: 'избор на ден при отворена проверка' },
   { key: 'control', label: 'Контролна дейност', hint: 'протоколи за запознаване' },
   { key: 'duty', label: 'Дежурства', hint: 'дежурните тази седмица' },

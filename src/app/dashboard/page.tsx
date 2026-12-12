@@ -34,6 +34,7 @@ import { heroCookie, heroTheme } from './hero-themes'
 import DashboardCustomize from './DashboardCustomize'
 import { dashCookie, hiddenWidgets, orderCookie, widgetOrder, widgetsFor, sizeCookie, widgetSizes, DASH_WIDGETS } from '@/lib/dashboard-prefs'
 import DashGrid from './DashGrid'
+import LecturerDeadlineStrip from './components/LecturerDeadlineStrip'
 export const dynamic = 'force-dynamic'
 
 const ROLE_LABELS: Record<string, string> = {
@@ -197,6 +198,7 @@ export default async function DashboardPage() {
             : ['admin', 'zdud', 'director'].includes(profile.role)
               ? <IfoTodayCard currentYearId={currentYear.id} />
               : <IfoTodayCard currentYearId={currentYear.id} staffId={profile.id} /> },
+          !viewing && show('lecturer') && { key: 'lecturer', node: <LecturerDeadlineStrip profile={profile} /> },
           !viewing && show('visit') && { key: 'visit', node: <VisitStrip profile={profile} /> },
           !viewing && show('control') && { key: 'control', node: <ControlStrip profile={profile} /> },
           !viewing && !dutyTop && show('duty') && { key: 'duty', node: <DutyStrip staffId={profile.id} role={profile.role} /> },
