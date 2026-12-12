@@ -101,7 +101,7 @@ export default function ProPortfolioClient(p: Props) {
           <button type="button" onClick={exportWord} disabled={exporting} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-[#0f2240] text-sm font-medium hover:bg-slate-100 disabled:opacity-60">
             {exporting ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />} Word
           </button>
-          {p.canEdit && <button type="button" onClick={() => setEditor({ item: null })} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-medium hover:bg-emerald-600"><Plus size={15} /> Нов запис</button>}
+          {p.canEdit && <button type="button" onClick={() => setEditor({ item: null })} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-medium hover:bg-emerald-600"><Plus size={15} /> Добави</button>}
         </div>
       </header>
 
@@ -474,10 +474,19 @@ function MiniItem({ i }: { i: PPItem }) {
 function Sections(p: Props & { items: PPItem[]; onEdit: (i: PPItem) => void; onAdd: (s: SectionKey) => void }) {
   const [sec, setSec] = useState<SectionKey | 'all'>('all')
   const [q, setQ] = useState('')
+  // „По месеци“ — като дневник: какво е добавено през годината; „По раздели“ — както е в документа
+  const [view, setView] = useState<'months' | 'sections'>('months')
+  useEffect(() => { try { if (localStorage.getItem('pp-view') === 'sections') setView('sections') } catch {} }, [])
+  const setV = (v: 'months' | 'sections') => { setView(v); try { localStorage.setItem('pp-view', v) } catch {} }
   const needle = q.trim().toLowerCase()
   const shown = p.items.filter(i => (sec === 'all' || i.section === sec)
     && (!needle || [i.title, i.body, i.reflection, i.provider].join(' ').toLowerCase().includes(needle)))
   const groups = SECTIONS.filter(s => sec === 'all' || s.key === sec).map(s => ({ ...s, list: shown.filter(i => i.section === s.key) })).filter(g => g.list.length || sec === g.key)
+  const monthOf = (i: PPItem) => (i.date_from || i.created_at).slice(0, 7)
+  const months = Array.from(new Set(shown.map(monthOf))).sort().reverse().map(k => ({
+    key: k, label: new Date(`${k}-15T12:00:00`).toLocaleDateString('bg-BG', { month: 'long', year: 'numeric' }),
+    list: shown.filter(i => monthOf(i) === k),
+  }))
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-center">
@@ -486,9 +495,35 @@ function Sections(p: Props & { items: PPItem[]; onEdit: (i: PPItem) => void; onA
           {SECTIONS.map(s => <option key={s.key} value={s.key}>{s.label} ({p.items.filter(i => i.section === s.key).length})</option>)}
         </select>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Търси…" className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-[13px] flex-1 min-w-[160px] max-w-xs" />
+        <div className="inline-flex rounded-xl border border-slate-300 bg-white p-0.5 text-[13px] ml-auto">
+          {([['months', 'По месеци'], ['sections', 'По раздели']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setV(k)} className={`px-3 py-1.5 rounded-lg ${view === k ? 'bg-[#0f2240] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{l}</button>
+          ))}
+        </div>
       </div>
-      {!groups.length && <p className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-400 text-center">Няма записи за избрания период.{p.canEdit ? ' Натиснете „Нов запис“.' : ''}</p>}
-      {groups.map(g => (
+      {!shown.length && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+          <p className="text-sm text-slate-500">{p.items.length || needle || sec !== 'all' ? 'Няма записи за избраното.' : p.canEdit ? 'Портфолиото още е празно.' : 'Още няма записи.'}</p>
+          {p.canEdit && !needle && <>
+            <p className="text-[13px] text-slate-400 mt-1 max-w-md mx-auto">Добавяйте по малко, когато нещо се случи — обучение, открит урок, грамота, проект. Заглавие, дата и снимка стигат.</p>
+            <button type="button" onClick={() => p.onAdd(sec === 'all' ? (undefined as any) : sec)} className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-medium hover:bg-emerald-600"><Plus size={15} /> Добави първия запис</button>
+          </>}
+        </div>
+      )}
+      {view === 'months' && months.map(m => (
+        <section key={m.key} className="bg-white rounded-2xl border border-slate-200">
+          <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2">
+            <h2 className="text-[14.5px] font-semibold text-slate-800 flex-1 first-letter:uppercase">{m.label} <span className="text-slate-400 font-normal">· {m.list.length}</span></h2>
+          </div>
+          <div className="divide-y divide-slate-100">{m.list.map(i => (
+            <div key={i.id}>
+              <div className="px-5 pt-3 -mb-2"><span className={`text-[11px] px-2 py-0.5 rounded-full border ${sectionMeta(i.section).tone}`}>{sectionMeta(i.section).label}</span></div>
+              <ItemRow i={i} canEdit={p.canEdit} onEdit={() => p.onEdit(i)} />
+            </div>
+          ))}</div>
+        </section>
+      ))}
+      {view === 'sections' && groups.map(g => (
         <section key={g.key} className="bg-white rounded-2xl border border-slate-200">
           <div className="flex items-center gap-2 px-5 py-3 border-b border-slate-100">
             <h2 className="text-[14.5px] font-semibold text-slate-800 flex-1">{g.label} <span className="text-slate-400 font-normal">· {g.list.length}</span></h2>
