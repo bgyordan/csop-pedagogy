@@ -59,7 +59,7 @@ export default async function OnlineRoomStrip({ profile, currentYearId }: { prof
   // нови въпроси от родителите (непрочетени) — по ОРЕС период
   const unread: Record<string, number> = {}
   const { data: um } = await supabase.from('online_room_messages').select('ores_id')
-    .in('ores_id', list.map((o: any) => o.id)).eq('from_parent', true).is('read_at', null).neq('kind', 'ok')
+    .in('ores_id', list.map((o: any) => o.id)).eq('from_parent', true).is('read_at', null).in('kind', ['unclear', 'resend', 'text'])
   ;(um || []).forEach((m: any) => { unread[m.ores_id] = (unread[m.ores_id] || 0) + 1 })
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0)
   const fmt = (d: string) => d.split('-').reverse().join('.')

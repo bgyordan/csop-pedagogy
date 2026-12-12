@@ -9,10 +9,13 @@ import { BackButton } from '@/components/ui/BackButton'
 import { isClassRoomActive, isManagerRole, myClassIds } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import ClassRoomClient from './ClassRoomClient'
+import { getStudentLinks } from '@/lib/ores-links'
+import { classProgram, kidsWithForm, schoolDaysFrom, type Lesson } from '@/lib/ores-day'
 export const dynamic = 'force-dynamic'
 
-export default async function ClassRoomPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ClassRoomPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ l?: string }> }) {
   const { id } = await params
+  const sp = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
@@ -39,8 +42,11 @@ export default async function ClassRoomPage({ params }: { params: Promise<{ id: 
     : { data: [] as any[] }
   const gBy: Record<string, any[]> = {}
   ;(guardians || []).forEach((g: any) => { (gBy[g.student_id] = gBy[g.student_id] || []).push({ name: g.full_name, relation: g.relation, phone: g.phone }) })
+  // единственият линк на всяко дете (null = SQL-ът за ОРЕС v2 още не е пуснат → старите линкове по стая)
+  const links = await getStudentLinks(supabase, studentIds)
   const members = (mem || []).map((m: any) => ({
     id: m.id as string, studentId: m.student_id as string, token: m.token as string, revokedAt: m.revoked_at as string | null,
+    link: links?.[m.student_id]?.token || null, linkRevoked: !!links?.[m.student_id]?.revoked,
     firstName: m.student?.first_name || '', name: `${m.student?.first_name || ''} ${m.student?.last_name || ''}`.trim(),
     active: m.student?.status === 'active', guardians: gBy[m.student_id] || [],
   })).sort((a, b) => a.name.localeCompare(b.name, 'bg'))
@@ -63,6 +69,17 @@ export default async function ClassRoomPage({ params }: { params: Promise<{ id: 
     ;(sl || []).forEach((r: any) => { if (r.subject?.name) subjects.add(r.subject.name) })
   }
 
+  // дневната програма по разписанието: днес (или от първия ден, ако стаята предстои) и следващите учебни дни
+  const today = todaySofia()
+  const live = isClassRoomActive(room as any, today)
+  const upcoming = !room.closed_at && room.from_date > today
+  let days: { date: string; lessons: Lesson[] }[] = []
+  if ((live || upcoming) && yearId) {
+    const kids = await kidsWithForm(supabase, yearId, members.filter(m => m.active && !m.revokedAt).map(m => m.studentId))
+    const dates = await schoolDaysFrom(supabase, upcoming ? room.from_date : today, room.to_date, 4)
+    days = await Promise.all(dates.map(async date => ({ date, lessons: await classProgram(supabase, { classId: room.class_id, yearId, date, kids }) })))
+  }
+
   return (
     <div className="p-4 md:p-8 max-w-5xl">
       <BackButton />
@@ -71,8 +88,9 @@ export default async function ClassRoomPage({ params }: { params: Promise<{ id: 
           id: room.id, className: (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
           reason: room.reason, closedAt: room.closed_at, toBeforeClose: (room as any).to_date_before_close || null,
         }}
-        live={isClassRoomActive(room as any, todaySofia())}
-        upcoming={!room.closed_at && room.from_date > todaySofia()}
+        live={live}
+        upcoming={upcoming}
+        today={today} days={days} initialLesson={sp.l || ''}
         meId={profile.id} isManager={isManager} canManage={canManage}
         members={members} missing={missing}
         subjects={Array.from(subjects).sort((a, b) => a.localeCompare(b, 'bg'))}

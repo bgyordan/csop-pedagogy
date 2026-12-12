@@ -4,6 +4,7 @@ import { Users, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
+import { oresLessonsToday } from '@/lib/ores-today'
 
 // Стаи на паралелките на таблото (грипна ваканция):
 //  • колегата — отворените стаи на неговите паралелки и новите въпроси от родители към НЕГОВИТЕ публикации;
@@ -28,7 +29,7 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   const ids = list.map(r => r.id)
   const [{ data: posts }, { data: msgs }] = await Promise.all([
     supabase.from('class_room_posts').select('room_id').in('room_id', ids).is('hidden_at', null).gte('created_at', sofiaDayStartISO(today)),
-    supabase.from('class_room_messages').select('room_id, post_id').in('room_id', ids).eq('from_parent', true).is('read_at', null).neq('kind', 'ok'),
+    supabase.from('class_room_messages').select('room_id, post_id').in('room_id', ids).eq('from_parent', true).is('read_at', null).in('kind', ['unclear', 'resend', 'text']),
   ])
   const todayPosts: Record<string, number> = {}
   ;(posts || []).forEach((p: any) => { todayPosts[p.room_id] = (todayPosts[p.room_id] || 0) + 1 })
@@ -44,6 +45,14 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0)
   const dow = new Date(`${today}T12:00:00Z`).getUTCDay()
   const weekday = dow >= 1 && dow <= 5
+  // моите часове днес по разписанието в тези стаи — колко са публикувани (първият непубликуван — линк направо към него)
+  let my: { n: number; done: number; next: string | null } | null = null
+  if (weekday) {
+    const act = (await actingFor(profile.id)).ids
+    const day = await oresLessonsToday(supabase, { yearId: currentYearId, today, classFilter: new Set(list.map(r => r.class_id)), studentFilter: new Set() })
+    const mineL = day.lessons.filter(l => l.staffId && act.includes(l.staffId))
+    if (mineL.length) my = { n: mineL.length, done: mineL.filter(l => l.posted).length, next: mineL.find(l => !l.posted)?.href || null }
+  }
 
   return (
     <div className={`px-5 py-3 rounded-2xl border shadow-sm ${totalUnread ? 'border-amber-300 bg-amber-50/60' : 'border-sky-200 bg-sky-50/60'}`}>
@@ -52,6 +61,12 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
         {totalUnread > 0 && <span className="text-[12px] px-2 py-0.5 rounded-full bg-amber-500 text-white">{totalUnread} {totalUnread === 1 ? 'нов въпрос' : 'нови въпроса'} от родители</span>}
         <Link href="/rooms" className="ml-auto text-[12px] text-sky-800 hover:underline">всички стаи</Link>
       </div>
+      {my && (
+        <div className="mt-1.5 text-[13px] text-slate-700">
+          Вашите часове днес: публикувани <b className="font-medium tabular-nums">{my.done} от {my.n}</b>
+          {my.next && <Link href={my.next} className="ml-2 text-sky-800 hover:underline">публикувай следващия</Link>}
+        </div>
+      )}
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
         {list.map(r => {
           const quiet = weekday && !todayPosts[r.id]

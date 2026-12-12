@@ -7,10 +7,11 @@ import Link from 'next/link'
 import { actingFor } from '@/lib/acting'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText } from 'lucide-react'
+import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText, Video, Clock } from 'lucide-react'
 import { isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import OpenRoomsPanel from './OpenRoomsPanel'
+import { oresLessonsToday, type RoomCoverage } from '@/lib/ores-today'
 export const dynamic = 'force-dynamic'
 
 const fmt = (d: string) => d.split('-').reverse().join('.')
@@ -46,11 +47,19 @@ export default async function RoomsPage() {
     const { data: old } = await supabase.from('classes').select('id, name').in('id', missing)
     ;(old || []).forEach((c: any) => { className[c.id] = c.name })
   }
+  const act = (await actingFor(profile.id)).ids
+  let mine: Set<string> | null = null
   if (!isManager) {
-    const mine = await myClassIds(supabase, profile.id, year?.id || '', (await actingFor(profile.id)).ids)
-    rooms = rooms.filter(r => mine.has(r.class_id))
+    mine = await myClassIds(supabase, profile.id, year?.id || '', act)
+    rooms = rooms.filter(r => mine!.has(r.class_id))
   }
   const today = todaySofia()
+  // часовете днес по разписанието във всички отворени стаи (за колегата — само в неговите паралелки + личните ОРЕС стаи)
+  const day = await oresLessonsToday(supabase, { yearId: year?.id || '', today, classFilter: mine })
+  const myLessons = day.lessons.filter(l => l.staffId && act.includes(l.staffId))
+  const cover: Record<string, RoomCoverage> = {}
+  day.coverage.forEach(c => { cover[c.room.id] = c })
+  const oresCover = day.coverage.filter(c => c.room.kind === 'ores')
   const active = rooms.filter(r => isClassRoomActive(r, today)).sort((a, b) => (className[a.class_id] || '').localeCompare(className[b.class_id] || '', 'bg', { numeric: true }))
   const upcoming = rooms.filter(r => !r.closed_at && r.from_date > today)
   const past = rooms.filter(r => !active.includes(r) && !upcoming.includes(r))
@@ -64,7 +73,7 @@ export default async function RoomsPage() {
     const [{ data: mem }, { data: postsToday }, { data: msgs }, totals] = await Promise.all([
       supabase.from('class_room_members').select('room_id, first_visit_at, last_visit_at').in('room_id', ids).is('revoked_at', null),
       supabase.from('class_room_posts').select('room_id').in('room_id', ids).is('hidden_at', null).gte('created_at', dayStart),
-      supabase.from('class_room_messages').select('room_id').in('room_id', ids).eq('from_parent', true).is('read_at', null).neq('kind', 'ok'),
+      supabase.from('class_room_messages').select('room_id').in('room_id', ids).eq('from_parent', true).is('read_at', null).in('kind', ['unclear', 'resend', 'text']),
       // общият брой публикации — по стая (броене, без да се теглят редовете)
       Promise.all(ids.map(id => supabase.from('class_room_posts').select('id', { count: 'exact', head: true }).eq('room_id', id).is('hidden_at', null))),
     ])
@@ -80,7 +89,7 @@ export default async function RoomsPage() {
   }
   const dow = new Date(`${today}T12:00:00Z`).getUTCDay()
   const weekday = dow >= 1 && dow <= 5
-  const quiet = active.filter(r => weekday && stats[r.id].postsToday === 0)
+  const quiet = active.filter(r => weekday && stats[r.id].postsToday === 0 && !cover[r.id]?.covered)
 
   const activeClassIds = rooms.filter(r => !r.closed_at && r.to_date >= today).map(r => r.class_id)
 
@@ -89,11 +98,40 @@ export default async function RoomsPage() {
       <div className="mb-6">
         <h1 className="text-xl md:text-2xl font-light text-[#0f2240] flex items-center gap-2"><MonitorSmartphone size={22} className="text-sky-600" /> Онлайн стаи на паралелките</h1>
         <p className="text-sm text-slate-500 mt-1 max-w-3xl font-light">
-          Една стая за паралелката — учителите пускат материалите веднъж. Всяко дете има личен линк за родителя: виждаме кой е отворил стаята и кой пита, а отговорите вижда само този родител. Без видеовръзка — само материали и указания.
+          Една стая за паралелката — часовете идват от седмичното разписание; всеки час може да е с материал или на живо (линк за среща). Всяко дете има един личен линк за родителя — същият за всички стаи: виждаме кой е отворил, кой е направил задачата и кой пита.
         </p>
       </div>
 
       {isManager && <OpenRoomsPanel classes={(classes || []) as any} busyClassIds={activeClassIds} />}
+
+      {myLessons.length > 0 && (
+        <section className="mt-6" aria-labelledby="my-today">
+          <div className="flex items-baseline gap-3 mb-3">
+            <h2 id="my-today" className="text-[15px] text-slate-800">Моите часове днес</h2>
+            <span className="text-[12.5px] text-slate-500">публикувани {myLessons.filter(l => l.posted).length} от {myLessons.length}</span>
+          </div>
+          <ul className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden shadow-sm">
+            {myLessons.map(l => (
+              <li key={`${l.room.id}-${l.period}-${l.studentId || ''}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+                <div className="w-24 shrink-0">
+                  <div className="text-[13.5px] text-slate-800 tabular-nums">{l.time.split('–')[0]}</div>
+                  <div className="text-[11.5px] text-slate-400">{l.label}</div>
+                </div>
+                <div className="min-w-[180px] flex-1">
+                  <div className="text-[14px] text-slate-800">{l.subject}</div>
+                  <div className="text-[12.5px] text-slate-500">{l.room.kind === 'class' ? `Паралелка ${l.room.name}` : `Лична стая · ${l.room.name}`}{l.room.kind === 'class' && l.childName ? ` · ${l.childName}` : ''}</div>
+                </div>
+                {l.posted
+                  ? <span className={`inline-flex items-center gap-1 text-[12.5px] px-2 py-0.5 rounded-full ${l.live ? 'bg-emerald-50 text-emerald-800' : 'bg-sky-50 text-sky-800'}`}>{l.live ? <><Video size={12} /> на живо</> : <><FileText size={12} /> публикувано</>}</span>
+                  : <span className="inline-flex items-center gap-1 text-[12.5px] text-amber-700"><Clock size={12} /> чака публикация</span>}
+                <Link href={l.href} className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12.5px] ${l.posted ? 'text-slate-500 hover:bg-slate-100' : 'text-white hover:opacity-90'}`} style={l.posted ? undefined : { backgroundColor: '#0f2240' }}>
+                  {l.posted ? 'Отвори' : 'Публикувай'} <ArrowRight size={12} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {active.length > 0 && (
         <section className="mt-6">
@@ -108,7 +146,7 @@ export default async function RoomsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {active.map(r => {
               const s = stats[r.id]
-              const noPost = weekday && s.postsToday === 0
+              const noPost = weekday && s.postsToday === 0 && !cover[r.id]?.covered
               return (
                 <Link key={r.id} href={`/rooms/${r.id}`}
                   className={`group block bg-white rounded-2xl border px-5 py-4 shadow-[0_1px_4px_rgba(15,34,64,0.06)] hover:shadow-md hover:-translate-y-0.5 transition-all ${s.unread ? 'border-amber-300' : 'border-slate-200'}`}>
@@ -122,9 +160,32 @@ export default async function RoomsPage() {
                     <span className="inline-flex items-center gap-1 text-slate-600" title="родители, отворили линка днес / някога"><Eye size={13} /> днес {s.seenToday} от {s.kids} · някога {s.seenEver}</span>
                     {s.unread > 0 && <span className="inline-flex items-center gap-1 text-amber-700"><MessageCircle size={13} /> {s.unread} {s.unread === 1 ? 'нов въпрос' : 'нови въпроса'}</span>}
                   </div>
+                  {cover[r.id] && cover[r.id].planned > 0 && (
+                    <div className="mt-2.5">
+                      <div className="flex items-center gap-2 text-[12px] text-slate-500">
+                        <span>часове днес: покрити {cover[r.id].covered} от {cover[r.id].planned}{cover[r.id].live ? ` · на живо ${cover[r.id].live}` : ''}</span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full bg-sky-500" style={{ width: `${Math.round(cover[r.id].covered / cover[r.id].planned * 100)}%` }} />
+                      </div>
+                    </div>
+                  )}
                 </Link>
               )
             })}
+          </div>
+        </section>
+      )}
+
+      {isManager && oresCover.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-[11px] font-semibold uppercase tracking-widest text-slate-500 mb-3">Лични стаи (индивидуален ОРЕС) — днес</h2>
+          <div className="flex flex-wrap gap-2">
+            {oresCover.map(c => c.room.kind === 'ores' && (
+              <Link key={c.room.id} href={`/students/${c.room.studentId}?tab=room`} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-[13px] text-slate-700 hover:border-[#0f2240]">
+                {c.room.name} <span className="text-slate-400">· покрити {c.covered} от {c.planned}{c.live ? ` · на живо ${c.live}` : ''}</span>
+              </Link>
+            ))}
           </div>
         </section>
       )}

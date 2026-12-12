@@ -1,0 +1,122 @@
+// ОРЕС — дневната програма по разписанието: кои часове има в даден ден за паралелка или за едно дете.
+//  • дневна форма: разписанието на паралелката (сглобено от учителите) за срока на датата;
+//  • ИФО: ИФО часовете на детето;
+//  • терапии: графикът на терапевтите за децата (сесия само за конкретното дете).
+// Ползва се и от сървъра със service-role (страницата за родителя), и с клиента на колегата (RLS позволява четене).
+// Без сървърни импорти — клиентът на Supabase се подава отвън.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { PERIOD_BY_N, byStartTime } from './periods'
+
+export type Lesson = {
+  date: string; period: number; time: string; start: number; label: string
+  subject: string; staffId: string | null; staffName: string
+  studentId: string | null          // null = за цялата паралелка
+  kind: 'class' | 'ifo' | 'therapy'
+}
+export type LessonPostRef = { lesson_date: string | null; period: number | null; student_id?: string | null }
+
+const nm = (p: any) => (p ? `${p.first_name} ${p.last_name}` : '')
+const NONE = '00000000-0000-0000-0000-000000000000'
+export const lessonKey = (l: { date: string; period: number; studentId: string | null }) => `${l.date}|${l.period}|${l.studentId || ''}`
+export const parseLessonKey = (k: string) => { const [date, p, s] = (k || '').split('|'); return date && p ? { date, period: Number(p), studentId: s || null } : null }
+
+const dowOf = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay()
+const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+
+// Учебен ли е денят и кой срок е: календарът на годината; без запис — делник е учебен, срокът по месеца
+export async function dayInfo(db: SupabaseClient, date: string): Promise<{ schoolDay: boolean; term: number }> {
+  const { data } = await db.from('academic_calendar_days').select('term, is_school_day').eq('date', date).maybeSingle()
+  const dow = dowOf(date)
+  const mo = Number(date.slice(5, 7))
+  const weekday = dow >= 1 && dow <= 5
+  return { schoolDay: weekday && (data ? !!data.is_school_day : true), term: data?.term ?? (mo >= 2 && mo <= 8 ? 2 : 1) }
+}
+
+// Следващите учебни дни от датата (вкл.), до „до“ — за подготовка на материали напред
+export async function schoolDaysFrom(db: SupabaseClient, from: string, to: string, max = 3): Promise<string[]> {
+  const out: string[] = []
+  const { data } = await db.from('academic_calendar_days').select('date, is_school_day').gte('date', from).lte('date', addDays(from, 21))
+  const cal: Record<string, boolean> = {}
+  ;(data || []).forEach((r: any) => { cal[r.date] = !!r.is_school_day })
+  for (let d = from, i = 0; d <= to && out.length < max && i < 22; d = addDays(d, 1), i++) {
+    const dow = dowOf(d)
+    if (dow >= 1 && dow <= 5 && (cal[d] ?? true)) out.push(d)
+  }
+  return out
+}
+
+function mk(date: string, period: number, subject: string, staffId: string | null, staffName: string, studentId: string | null, kind: Lesson['kind']): Lesson {
+  const p = PERIOD_BY_N[period]
+  return { date, period, time: p?.time || '', start: p?.start ?? period * 60, label: p ? (p.afternoon ? p.label : `${p.label} час`) : `${period}`, subject, staffId, staffName, studentId, kind }
+}
+
+type Kid = { studentId: string; ifo: boolean }
+
+// Часовете на паралелката за деня: общите (дневна форма) + ИФО и терапиите на изброените деца
+export async function classProgram(db: SupabaseClient, p: { classId: string; yearId: string; date: string; kids: Kid[] }): Promise<Lesson[]> {
+  const { schoolDay, term } = await dayInfo(db, p.date)
+  if (!schoolDay) return []
+  const dow = dowOf(p.date)
+  const dayKids = p.kids.filter(k => !k.ifo)
+  const ifoKids = p.kids.filter(k => k.ifo).map(k => k.studentId)
+  const allKids = p.kids.map(k => k.studentId)
+
+  const [{ data: scheds }, { data: ifo }, { data: ther }] = await Promise.all([
+    dayKids.length || !p.kids.length
+      ? db.from('class_schedules').select('id').eq('class_id', p.classId).eq('academic_year_id', p.yearId).eq('term', term)
+      : Promise.resolve({ data: [] as any[] }),
+    ifoKids.length
+      ? db.from('teacher_ifo_slots').select('student_id, period, teacher_id, subject:subjects(name), teacher:staff_profiles(first_name, last_name)')
+          .eq('academic_year_id', p.yearId).eq('term', term).eq('day', dow).in('student_id', ifoKids)
+      : Promise.resolve({ data: [] as any[] }),
+    allKids.length
+      ? db.from('therapist_slots')
+          .select('student_id, period, schedule:therapist_schedules!inner(staff_id, term, academic_year_id, staff:staff_profiles(first_name, last_name))')
+          .eq('day', dow).eq('schedule.term', term).eq('schedule.academic_year_id', p.yearId).in('student_id', allKids)
+      : Promise.resolve({ data: [] as any[] }),
+  ])
+  const out: Lesson[] = []
+  const sids = (scheds || []).map((s: any) => s.id)
+  if (sids.length) {
+    const { data: slots } = await db.from('schedule_slots')
+      .select('period, staff_id, subject:subjects(name), staff:staff_profiles(first_name, last_name)').in('schedule_id', sids).eq('day', dow)
+    // един час може да е разделен между двама (групи) — всеки учител има свой ред
+    const seen = new Set<string>()
+    ;(slots || []).forEach((s: any) => {
+      const k = `${s.period}|${s.staff_id}`
+      if (seen.has(k)) return
+      seen.add(k)
+      out.push(mk(p.date, s.period, s.subject?.name || 'Час', s.staff_id, nm(s.staff), null, 'class'))
+    })
+  }
+  ;(ifo || []).forEach((s: any) => out.push(mk(p.date, s.period, s.subject?.name || 'ИФО', s.teacher_id, nm(s.teacher), s.student_id, 'ifo')))
+  ;(ther || []).forEach((s: any) => out.push(mk(p.date, s.period, 'Терапия', s.schedule?.staff_id || null, nm(s.schedule?.staff), s.student_id, 'therapy')))
+  return out.sort((a, b) => byStartTime(a.period, b.period) || a.subject.localeCompare(b.subject, 'bg'))
+}
+
+// Децата на паралелката с формата им (ИФО или дневна) — за изброените ученици
+export async function kidsWithForm(db: SupabaseClient, yearId: string, studentIds: string[]): Promise<Kid[]> {
+  if (!studentIds.length) return []
+  const { data } = await db.from('student_enrollments').select('student_id, education_form').eq('academic_year_id', yearId).in('student_id', studentIds)
+  const ifo = new Set((data || []).filter((e: any) => e.education_form === 'ifo').map((e: any) => e.student_id))
+  return studentIds.map(id => ({ studentId: id, ifo: ifo.has(id) }))
+}
+
+// Часовете на едно дете (лична ОРЕС стая или страницата за родителя): общите часове на паралелката му
+// (ако е в дневна форма) + неговите ИФО часове и терапии
+export async function childProgram(db: SupabaseClient, p: { studentId: string; yearId: string; date: string }): Promise<Lesson[]> {
+  const { data: e } = await db.from('student_enrollments').select('class_id, education_form').eq('academic_year_id', p.yearId).eq('student_id', p.studentId).maybeSingle()
+  if (!e?.class_id) return []
+  const list = await classProgram(db, { classId: e.class_id, yearId: p.yearId, date: p.date, kids: [{ studentId: p.studentId, ifo: e.education_form === 'ifo' }] })
+  return list.filter(l => !l.studentId || l.studentId === p.studentId)
+}
+
+// Публикацията към този час ли е (за цялата паралелка — само общ час; за дете — неговия час)
+export function postMatchesLesson(post: LessonPostRef, l: Lesson, roomKind: 'class' | 'ores' = 'class') {
+  if (post.lesson_date !== l.date || post.period !== l.period) return false
+  if (roomKind === 'ores') return true
+  return l.studentId ? post.student_id === l.studentId : !post.student_id
+}
+
+export const lessonText = (l: Pick<Lesson, 'label' | 'time' | 'subject'>) => `${l.label}${l.time ? ` (${l.time})` : ''} · ${l.subject}`
+export const NO_ID = NONE

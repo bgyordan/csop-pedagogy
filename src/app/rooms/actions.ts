@@ -5,7 +5,8 @@
 //  • closeClassRoom / reopenClassRoom: затваря днес (линковете спират веднага) / връща предишната крайна дата.
 //  • deleteEmptyRoom: стая, отворена по грешка — само ако още няма публикации.
 //  • syncMembers: добавя деца, записани в паралелката след отварянето.
-//  • stopLink / newLink: спира линка на едно дете / дава нов (старият спира да работи).
+//  • setStudentLink: ЕДИНСТВЕНИЯТ линк на детето — спри / пусни отново / нов (старият спира да работи).
+//  • stopLink / newLink: старите линкове по стая (за стаи отпреди единния линк).
 // Правата пази базата (RLS) — тук само проверките, които правят съобщенията разбираеми.
 
 import { createClient } from '@/lib/supabase/server'
@@ -53,7 +54,9 @@ export async function openClassRooms(classIds: string[], from: string, to: strin
     const kids = await classKids(supabase, classId, year?.id || null)
     if (kids.length) {
       const { error: e2 } = await supabase.from('class_room_members').insert(kids.map(student_id => ({ room_id: room.id, student_id })))
-      if (e2) return { error: 'Стаята е отворена, но линковете не се създадоха: ' + e2.message, opened }
+      if (e2) return { error: 'Стаята е отворена, но децата не се добавиха: ' + e2.message, opened }
+      // единственият линк на всяко дете (ако го няма — създава се; ако родителят вече го има — същият)
+      await supabase.rpc('ensure_student_links', { p_students: kids })
     }
     opened++
   }
@@ -126,6 +129,7 @@ export async function syncMembers(roomId: string) {
   if (!add.length) return { ok: true, added: 0 }
   const { error } = await supabase.from('class_room_members').insert(add.map(student_id => ({ room_id: roomId, student_id })))
   if (error) return { error: error.message.includes('row-level') ? 'Децата добавя класният или ръководството' : error.message }
+  await supabase.rpc('ensure_student_links', { p_students: add })
   revalidatePath(`/rooms/${roomId}`)
   return { ok: true, added: add.length }
 }
@@ -144,5 +148,15 @@ export async function newLink(memberId: string, roomId: string) {
     .update({ token: crypto.randomUUID(), revoked_at: null }).eq('id', memberId).select('id')
   if (error || !data?.length) return { error: 'Нов линк дава класният или ръководството' }
   revalidatePath(`/rooms/${roomId}`)
+  return { ok: true }
+}
+
+// Единственият линк на детето: 'stop' — спира; 'resume' — пуска отново същия; 'renew' — нов линк (старият и линковете
+// от стаите отпреди спират). Важи за всички стаи на детето наведнъж.
+export async function setStudentLink(studentId: string, action: 'stop' | 'resume' | 'renew', path?: string) {
+  const { supabase } = await me()
+  const { error } = await supabase.rpc('student_link_set', { p_student: studentId, p_action: action })
+  if (error) return { error: error.message.includes('Само') ? 'Линка управлява класният ръководител или ръководството' : error.message }
+  if (path) revalidatePath(path)
   return { ok: true }
 }
