@@ -52,7 +52,7 @@ export default async function StudentsPage({
   const myLinks: Record<string, ('eplr' | 'therapy')[]> = {}
   // „по образец“: назначеният вижда и децата/паралелките на титуляря
   const me = profileData ? (await actingFor(profileData.id)).ids : []
-   if (isClassTeacher) {
+   if (isClassTeacher && !isCoordinator) {
     const { data: assignments } = await supabase
       .from('class_teacher_assignments').select('class_id')
       .in('staff_id', me).eq('academic_year_id', currentYear?.id)

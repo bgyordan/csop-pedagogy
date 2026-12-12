@@ -14,6 +14,7 @@ import ClassScheduleWord from './ClassScheduleWord'
 import CurriculumPlan from '@/components/curriculum/CurriculumPlan'
 import { loadCurriculum } from '@/lib/curriculum'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
+import { canOpenClass } from '@/lib/child-access'
 export default async function ClassDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const supabase = await createClient()
@@ -30,6 +31,7 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
     supabase.from('staff_profiles').select('id, role, is_coordinator').eq('user_id', user.id).single(),
     supabase.from('staff_profiles').select('id, first_name, middle_name, last_name').eq('is_active', true).order('first_name'),
   ])
+  if (!(await canOpenClass(supabase, myProfile as any, id, currentYear?.id))) redirect('/classes')
   const students = (enrollments?.map(e => e.student).filter((s: any) => s && s.status === 'active') || [])
     .sort((a: any, b: any) => getFullName(a).localeCompare(getFullName(b), 'bg'))
   const formByStudent = new Map<string, string>((enrollments || []).map((e: any) => [e.student_id, e.education_form || 'daily']))
