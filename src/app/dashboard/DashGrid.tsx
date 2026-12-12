@@ -191,6 +191,7 @@ export default function DashGrid({ items, order: initialOrder, sizes: initialSiz
 
   const tool = 'p-1 rounded-md text-slate-400 hover:text-[#0f2240] hover:bg-slate-100'
   return (
+    <>
     <div className={`grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-4 dash-grid ${intro ? 'anim-list' : ''}`}>
       {visible.map(k => {
         const it = byKey[k]
@@ -223,26 +224,28 @@ export default function DashGrid({ items, order: initialOrder, sizes: initialSiz
         )
       })}
 
-      {/* празното място: „+ Добави карта“ — скритите се връщат оттук */}
-      {!readOnly && addable.filter(a => hidden.includes(a.key)).length > 0 && (
-        <div className="relative" style={{ order: 9999 }}>
-          <button type="button" onClick={() => setAddOpen(o => !o)}
-            className="w-full h-full min-h-[4rem] rounded-2xl border-2 border-dashed border-slate-200 text-slate-400 hover:text-[#0f2240] hover:border-slate-300 hover:bg-white/60 transition-colors flex items-center justify-center gap-2 text-sm">
-            <Plus size={18} /> Добави карта
-          </button>
-          {addOpen && (
-            <div className="absolute left-0 top-full mt-2 z-40 w-80 max-w-[90vw] rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(15,34,64,0.16)] p-1.5 animate-[popIn_.14s_ease-out]">
-              {addable.filter(a => hidden.includes(a.key)).map(a => (
-                <button key={a.key} type="button" onClick={() => unhide(a.key)}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-50">
-                  <div className="text-[13px] text-slate-800">{a.label}</div>
-                  {a.hint && <div className="text-[11.5px] text-slate-400">{a.hint}</div>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </div>
+
+    {/* „+ Добави карта“ — малък бутон под картите (не заема място в решетката); скритите се връщат оттук */}
+    {!readOnly && addable.filter(a => hidden.includes(a.key)).length > 0 && (
+      <div className="relative flex justify-end mt-2">
+        <button type="button" onClick={() => setAddOpen(o => !o)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12.5px] text-slate-400 hover:text-[#0f2240] hover:bg-white/70 transition-colors">
+          <Plus size={14} /> Добави карта
+        </button>
+        {addOpen && (
+          <div className="absolute right-0 bottom-full mb-2 z-40 w-80 max-w-[90vw] rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(15,34,64,0.16)] p-1.5 animate-[popIn_.14s_ease-out]">
+            {addable.filter(a => hidden.includes(a.key)).map(a => (
+              <button key={a.key} type="button" onClick={() => unhide(a.key)}
+                className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-50">
+                <div className="text-[13px] text-slate-800">{a.label}</div>
+                {a.hint && <div className="text-[11.5px] text-slate-400">{a.hint}</div>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    )}
+    </>
   )
 }
