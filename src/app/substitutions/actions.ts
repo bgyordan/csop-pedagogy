@@ -738,13 +738,19 @@ export async function getCoverDuties(staffId: string, from: string, to: string):
     .select('id, absent_staff_id, substitute_staff_id, date_from, date_to, substitution_order_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name)')
     .lte('date_from', to).gte('date_to', from).neq('absent_staff_id', staffId)
   if (!subs?.length) return []
-  const assignMap = await assignmentsBySub(supabase, subs.map((x: any) => x.id))
+  // „по образец“ не е задължение „по заповед“: часовете на титуляря вече СА часовете на назначения —
+  // заместникът му ги получава от самото отсъствие (иначе същата група се дава на двама)
+  const ctr = await supabase.from('substitutions').select('id').in('id', subs.map((x: any) => x.id)).eq('cover_type', 'contract')
+  const ctrIds = new Set((ctr.error ? [] : ctr.data || []).map((x: any) => x.id))
+  const subsX = (subs as any[]).filter(x => !ctrIds.has(x.id))
+  if (!subsX.length) return []
+  const assignMap = await assignmentsBySub(supabase, subsX.map((x: any) => x.id))
   const nc = await supabase.from('substitution_no_cover').select('substitution_id, date_from, date_to').eq('staff_id', staffId).lte('date_from', to).gte('date_to', from)
   const noCover: Record<string, Range[]> = {}
   ;(nc.error ? [] : nc.data || []).forEach((n: any) => { (noCover[n.substitution_id] ||= []).push({ from: n.date_from, to: n.date_to }) })
 
   const out: CoverDuty[] = []
-  for (const sub of subs as any[]) {
+  for (const sub of subsX) {
     const ranges = coverageOf(sub, assignMap[sub.id])[staffId]
     if (!ranges) continue
     const lo = sub.date_from > from ? sub.date_from : from
@@ -1310,7 +1316,9 @@ export async function getMonExport(first: string, last: string) {
     // учебни дни в пресечението
     const lo = sub.date_from > first ? sub.date_from : first
     const hi = sub.date_to < last ? sub.date_to : last
-    const wds = await workdays(supabase, lo, hi)
+    // само минали и днешни дни — бъдещите още не са взети (в МОН се подава вече положен труд)
+    const today = sofiaToday()
+    const wds = (await workdays(supabase, lo, hi)).filter(w => w.iso <= today)
     const parts = ktMap[sub.id]
     const npSet = await npDays(supabase, sub, parts)   // при чл. 162 — само първите 2 работни дни; при няколко члена — по члена на деня
     // по един ред за всеки заместник (и член от КТ) — само неговите дни
@@ -1346,7 +1354,7 @@ export async function getMonExport(first: string, last: string) {
       rows.push({
         key: `${sub.id}|${staffId}|${kt}|${oNum}`, subId: sub.id, staffId,
         days: days.map(d => ({ ...d, ...perDay(d.hours) })),
-        corrected: removed > 0, already,
+        corrected: removed > 0, already, noOrder: !String(oNum || '').trim(),
         name: person.name,
         // в портала номерът и датата са отделни полета → само номера („014“), без „/23.09.2026г.“
         docType: 'Заповед', docNumber: String(oNum).split('/')[0].trim(), docDate: oDate,
@@ -1439,7 +1447,7 @@ export async function checkSubstituteOverlap(absentId: string, parts: { staffId:
       const hit = a.flatMap(x => b.filter(y => periodsOverlap(x.period, y.period)).map(y => ({ x, y })))[0]
       if (!hit) continue
       total++
-      if (out.length < 8) out.push(`${nameOf[part.staffId] || ''}, ${DOW[w.dow]} ${w.iso.split('-').reverse().slice(0, 2).join('.')}: неговият ${PERIOD_LABEL[hit.y.period]}${hit.y.period <= 7 ? '. час' : ''} (${PERIOD_TIMES[hit.y.period]}) ↔ ${PERIOD_LABEL[hit.x.period]}${hit.x.period <= 7 ? '. час' : ''} на отсъстващия (${PERIOD_TIMES[hit.x.period]})`)
+      if (out.length < 8) out.push(`${nameOf[part.staffId] || ''}, ${DOW[w.dow]} ${w.iso.split('-').reverse().slice(0, 2).join('.')}: свой ${PERIOD_LABEL[hit.y.period]}${hit.y.period <= 7 ? '. час' : ''} (${PERIOD_TIMES[hit.y.period]}) ↔ ${PERIOD_LABEL[hit.x.period]}${hit.x.period <= 7 ? '. час' : ''} на отсъстващия (${PERIOD_TIMES[hit.x.period]})`)
     }
     // и спрямо ДРУГИТЕ му замествания в тези дни (двама отсъстващи в едно и също време → един час, платен два пъти)
     const { data: myAs } = await supabase.from('substitution_assignments').select('substitution_id')
@@ -1488,6 +1496,11 @@ export async function deleteSubstitution(substitutionId: string) {
     .select('id, date_from, date_to, substitution_order_id, absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name)')
     .eq('id', substitutionId).maybeSingle()
   if (!sub) return { error: 'Заместването не е намерено (може вече да е изтрито)' }
+  // часове от него вече са подадени в МОН → не се трие тихо (подаденото остава в лимита без запис зад него)
+  {
+    const { data: sentMon, error: smErr } = await supabase.from('mon_np_submitted').select('id').eq('substitution_id', substitutionId).limit(1)
+    if (!smErr && sentMon?.length) return { error: 'Часове от това заместване вече са подадени в МОН. Първо отменете подаването в „Отчет НП (МОН)“, после изтрийте.' }
+  }
 
   const { error: aErr } = await supabase.from('substitution_assignments').delete().eq('substitution_id', substitutionId)
   if (aErr) return { error: 'Разпределението по дни не се изтри: ' + aErr.message }

@@ -81,6 +81,7 @@ export async function saveLecturerSlots(
   slots: { day: number; period: number; subjectId: string | null; holderType: string; holderLabel: string }[],
   term: number = 1
 ) {
+  if (!dateFrom || !dateTo || dateTo < dateFrom) return { error: '„До“ е преди „от“ — проверете периода' }
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Не сте влезли' }
@@ -153,6 +154,15 @@ export async function removeLecturerSlot(staffId: string, day: number, period: n
   const denied = await denyUnlessRole(supabase, MGMT_ROLES)
   if (denied) return { error: denied }
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
+  // вече деклариран час не се трие — иначе подадената декларация „губи“ дати; затваря се със смяна на периода
+  const { data: ids } = await supabase.from('lecturer_slots').select('id')
+    .eq('staff_id', staffId).eq('academic_year_id', cy?.id).eq('day', day).eq('period', period).eq('term', term)
+  const slotIds = new Set((ids || []).map((x: any) => x.id))
+  if (slotIds.size) {
+    const { data: decls } = await supabase.from('lecturer_declarations').select('entries').eq('staff_id', staffId)
+    const used = (decls || []).some((d: any) => ((d.entries as any[]) || []).some(e => slotIds.has(e.slotId) && (e.dates || []).length))
+    if (used) return { error: 'Този час вече е деклариран от учителя — не се трие. Сменете периода му (до коя дата важи), за да спре от тук нататък.' }
+  }
   await supabase.from('lecturer_slots').delete()
     .eq('staff_id', staffId).eq('academic_year_id', cy?.id).eq('day', day).eq('period', period).eq('term', term)
   revalidatePath('/lecturer')

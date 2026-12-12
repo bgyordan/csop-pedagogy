@@ -419,7 +419,9 @@ export default function LecturerClient({ teachers, marked: initialMarked, school
                                         <button onClick={async e => {
                                           e.stopPropagation()
                                           if (moving?.id === saved.id) setMoving(null)
-                                          await removeLecturerSlot(teacherId, d.n, period, term)
+                                          if (!await confirmDialog(`Премахни този лекторски час (${sl.subject}, ${sl.holderLabel})?`)) return
+                                          const rr: any = await removeLecturerSlot(teacherId, d.n, period, term)
+                                          if (rr?.error) { toast(rr.error, 'error'); return }
                                           setMarked(prev => prev.filter(m => !(m.staffId === teacherId && m.day === d.n && m.period === period && m.term === term)))
                                         }} className="absolute top-1.5 right-1.5 opacity-50 hover:opacity-100 hover:text-rose-600" title="Премахни"><X size={13} /></button>
                                       </div>

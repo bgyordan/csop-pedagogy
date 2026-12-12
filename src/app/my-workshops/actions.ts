@@ -49,6 +49,12 @@ export async function saveWorkshop(w: WorkshopInput) {
 
   if (await monthLocked(supabase, id, w.date)) return { error: 'Декларацията за този месец вече е проверена — промени само през деловодството' }
   const row = { staff_id: id, academic_year_id: yearId, date: w.date, time_from: w.timeFrom.trim(), time_to: w.timeTo.trim(), topic: w.topic.trim(), parents, updated_at: new Date().toISOString() }
+  // същия ден в застъпващо се време вече има работилница → двойно записване (часът ще се плати два пъти)
+  {
+    const { data: same } = await supabase.from('parent_workshops').select('id, time_from, time_to').eq('staff_id', id).eq('date', w.date)
+    const clash = (same || []).find((x: any) => x.id !== w.id && x.time_from < row.time_to && row.time_from < x.time_to)
+    if (clash) return { error: `На тази дата вече има записана работилница (${clash.time_from}–${clash.time_to}). Редактирайте нея вместо нова.` }
+  }
 
   if (w.id) {
     const { data: cur } = await supabase.from('parent_workshops').select('staff_id, date').eq('id', w.id).maybeSingle()

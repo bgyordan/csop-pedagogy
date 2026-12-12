@@ -98,7 +98,11 @@ export async function getLecturerOverview(first: string, last: string) {
   ;(decls || []).forEach((d: any) => {
     let n = 0, ifo = 0
     ;((d.entries as any[]) || []).forEach(e => {
-      const ds = (e.dates || []).filter((x: string) => x >= first && x <= last)
+      // броят се само дати, които заповедта позволява: часът е на този учител, учебен ден, денят от седмицата на часа,
+      // в периода на часа и не в отпуск/болничен (декларацията не може да добави часове извън заповедта)
+      const s = slotById[e.slotId]
+      const ok = new Set(s && s.staff_id === d.staff_id ? plannedDates[e.slotId] || [] : [])
+      const ds = Array.from(new Set((e.dates || []).filter((x: string) => x >= first && x <= last && ok.has(x)))) as string[]
       n += ds.length
       if (slotById[e.slotId]?.holder_type === 'ifo') ifo += ds.length
       ;((declaredDates[d.staff_id] ||= {})[e.slotId] ||= []).push(...ds)

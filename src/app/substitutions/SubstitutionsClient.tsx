@@ -449,9 +449,18 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
       <div className="font-medium">Заместникът има свои часове или друго заместване по същото време ({overlap.total} {overlap.total === 1 ? 'ден' : 'дни'}):</div>
       {overlap.conflicts.map((c, i) => <div key={i}>· {c}</div>)}
       {overlap.total > overlap.conflicts.length && <div>· … и още {overlap.total - overlap.conflicts.length}</div>}
-      <div className="text-amber-700/80 pt-0.5">Може да е нормално (замества до обяд, после си води часовете) — провери и реши.</div>
+      {overlap.conflicts.some(c => c.includes('вече замества'))
+        ? <div className="text-amber-900 font-medium pt-0.5">Две замествания в един и същ час не може да се платят и двете — сменете заместника или часовете.</div>
+        : <div className="text-amber-700/80 pt-0.5">Може да е нормално (замества до обяд, после си води часовете) — провери и реши.</div>}
     </div>
   )
+
+  // заместникът вече замества друг колега в същия час → един час, платен два пъти; само след изрично потвърждение
+  async function confirmDoublePay() {
+    const n = overlap?.conflicts.filter(c => c.includes('вече замества')).length || 0
+    if (!n) return true
+    return confirmDialog('Заместникът вече замества друг колега в същия час (вижте жълтото поле).\nЕдин час не може да се плати два пъти.\n\nЗапиши все пак?')
+  }
 
   async function genOrder(id: string) {
     setGenId(id)
@@ -696,6 +705,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   async function saveNewInner() {
     if (!absentId || !from || !to) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (nExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
+    if (!isOpenEnd(to) && to < from || nExtra.some(p => p.to < p.from)) { toast('„До“ е преди „от“ — проверете датите', 'error'); return }
     for (const p of nExtra) { const d2 = await overlapMsg(absentId, p.from, p.to); if (d2) { toast(d2, 'error'); return } }
     const subbable = newSubstitutable
     if (isOpenEnd(to) && (multiOpen || nExtra.length)) { toast('При „не се знае до кога“ изберете един заместник и един период — разпределение по дни се прави, когато има крайна дата', 'error'); return }
@@ -703,6 +713,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     if (kErr) { toast(kErr, 'error'); return }
     const dup = await overlapMsg(absentId, from, to)
     if (dup) { toast(dup, 'error'); return }
+    if (!await confirmDoublePay()) return
     const gapRuns = subbable && multiOpen ? await confirmGaps() : []
     if (gapRuns === false) return
     setSaving(true)
@@ -826,9 +837,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   async function saveEditInner() {
     if (!editId || !eAbsent || !eFrom || !eTo) { toast('Отсъстващ и срок са задължителни', 'error'); return }
     if (eExtra.some(p => !p.from || !p.to)) { toast('Попълнете от – до на всеки период', 'error'); return }
+    if (!isOpenEnd(eTo) && eTo < eFrom || eExtra.some(p => p.to < p.from) || eTo.slice(0, 4) < '2000') { toast('„До“ е преди „от“ — проверете датите', 'error'); return }
     if (isOpenEnd(eTo) && (multiOpen || eExtra.length)) { toast('При „не се знае до кога“ изберете един заместник и един период — разпределение по дни се прави, когато има крайна дата', 'error'); return }
     const kErr = ktPartsError(eKtParts, eFrom, eTo)
     if (kErr) { toast(kErr, 'error'); return }
+    if (!editIssued && !await confirmDoublePay()) return
     // Издадена заповед → отсъстващ, период, заместник, НП и вид заместване са заключени (издадена заповед не се пипа);
     // записват се само членът от КТ (+ частите), кой изпълнява функциите на директор и данните за заповедта
     if (editIssued) {
