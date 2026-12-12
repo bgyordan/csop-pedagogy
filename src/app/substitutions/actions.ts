@@ -1125,14 +1125,14 @@ export async function getMonthlyDeclaration(first: string, last: string) {
   const { data: me } = await supabase.from('staff_profiles').select('id, first_name, middle_name, last_name, position').eq('user_id', user.id).single()
   if (!me) return { error: 'Профил не е намерен' }
 
-  // колегата генерира една седмица: 5-то – 11-то число след периода (сеп.–окт. заедно, после по месеци)
+  // колегата генерира от 5-то число след периода до срока (deadlineOf) (сеп.–окт. заедно, после по месеци)
   const pc = checkDeclarablePeriod(first, last, 'sub')
   if (!pc.ok) return { error: pc.error }
   // без замествания — празни данни (не грешка), за да се изтеглят декларациите над норматив / ИФО
   return buildMonthlyDeclaration(supabase, me, first, last, true)
 }
 
-// Преглед „Какво ще влезе“ — същите редове, но без седмицата 5–11 (само четене на моите замествания).
+// Преглед „Какво ще влезе“ — същите редове, но без ограничението за срока (само четене на моите замествания).
 // Изтеглянето пак минава през getMonthlyDeclaration, което пази срока.
 export async function getMyMonthlyPreview(first: string, last: string) {
   const supabase = await createClient()

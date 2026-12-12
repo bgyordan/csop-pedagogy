@@ -85,7 +85,7 @@ export async function submitLecturerDeclaration(
   if (!user) return { error: 'Не сте влезли' }
   const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single()
   if (!me) return { error: 'Няма профил' }
-  // седмицата за генериране: 5-то – 11-то число след периода (сеп.–окт. заедно, после по месеци)
+  // генериране: от 5-то число след периода до срока (deadlineOf) (сеп.–окт. заедно, после по месеци)
   const pc = checkDeclarablePeriod(periodFrom, periodTo, 'over')
   if (!pc.ok) return { error: pc.error }
   const { data: cy } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
