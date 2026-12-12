@@ -53,7 +53,7 @@ function LoginForm() {
           <img src="/csop-varna-logo.jpg" alt="ЦСОП Варна"
                className="inline-block w-16 h-16 rounded-2xl mb-4 object-cover" />
           <h1 className="text-2xl font-semibold text-slate-800">ЦСОП Варна</h1>
-          <p className="text-slate-500 text-sm mt-1">Информационна система</p>
+          <p className="text-slate-500 text-sm mt-1">Система JORDAN</p>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8">

@@ -216,7 +216,7 @@ export default function ObrazecPanel({ rows, allStaff, activeStaff, onEdit }: {
             <label className="block">
               <span className="block text-xs text-slate-500 mb-1">Назначен на негово място *</span>
               <PersonCombo people={activeStaff} value={repl} onChange={setRepl} placeholder="Кой е назначен…" excludeId={titular} />
-              <span className="block mt-1 text-[11px] text-slate-400">Новоназначен, който още не е в ЕИС, първо се добавя в „Служители“.</span>
+              <span className="block mt-1 text-[11px] text-slate-400">Новоназначен, който още не е в JORDAN, първо се добавя в „Служители“.</span>
             </label>
             <label className="block">
               <span className="block text-xs text-slate-500 mb-1">От *</span>

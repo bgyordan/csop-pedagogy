@@ -62,7 +62,7 @@ export default function SimpleReport() {
       if (r.error) { setError(r.error); setRows([]); return }
       setRows((r.rows || []).sort((a, b) => a.name.localeCompare(b.name, 'bg')))
     } catch {
-      setError('Не се зареди — вероятно ЕИС е обновена. Презаредете страницата (F5).'); setRows([])
+      setError('Не се зареди — вероятно JORDAN е обновен. Презаредете страницата (F5).'); setRows([])
     }
   }, [month.from, month.to])
   useEffect(() => { load() }, [load])

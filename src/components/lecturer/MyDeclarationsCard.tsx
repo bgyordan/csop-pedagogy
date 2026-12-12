@@ -227,7 +227,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
         {edit && (
           <div className="flex flex-wrap items-center gap-2 text-[12.5px] px-3 py-2 rounded-xl bg-sky-50/60 border border-sky-100 text-slate-600">
             <Pencil size={13} className="text-sky-600 shrink-0" />
-            <span className="flex-1 min-w-0">Декларацията е за взети часове — можете само да махнете час, който не сте взели: щракнете датата; при заместване — „−“. Задрасканите от ЕИС дни (отпуск/болничен) не се връщат.</span>
+            <span className="flex-1 min-w-0">Декларацията е за взети часове — можете само да махнете час, който не сте взели: щракнете датата; при заместване — „−“. Задрасканите от JORDAN дни (отпуск/болничен) не се връщат.</span>
             {changed && <button onClick={revertAll} className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800"><RotateCcw size={12} /> Върни като в системата</button>}
           </div>
         )}

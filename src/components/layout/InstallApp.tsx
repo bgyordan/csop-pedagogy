@@ -54,7 +54,7 @@ export default function InstallApp({ className, style, onDone }: { className?: s
       await ev.prompt()
       const { outcome } = await ev.userChoice
       saved = null; setCan(false)
-      if (outcome === 'accepted') toast('Приложението е инсталирано — търсете иконата „ЕИС ЦСОП“')
+      if (outcome === 'accepted') toast('Приложението е инсталирано — търсете иконата „JORDAN ЦСОП“')
       return
     }
     toast('На iPhone/iPad: отворете системата в Safari, натиснете „Сподели“ и изберете „Добави към началния екран“.')

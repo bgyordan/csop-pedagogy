@@ -82,7 +82,7 @@ export default function SeedLoader({ materials, sources, meId }: { materials: Ma
     <div className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200">
       <PackagePlus size={20} className="text-emerald-700 shrink-0" />
       <div className="flex-1 min-w-[220px] text-sm text-emerald-900">
-        <b className="font-semibold">Начален комплект на ЕИС</b> — {missing.length === items.length ? `${items.length} готови материала` : `още ${missing.length} от ${items.length} материала`} за печат: работни листове, табла за общуване, карти, социални истории, поредици за самообслужване. Свободни за ползване, включително за родители.
+        <b className="font-semibold">Начален комплект на JORDAN</b> — {missing.length === items.length ? `${items.length} готови материала` : `още ${missing.length} от ${items.length} материала`} за печат: работни листове, табла за общуване, карти, социални истории, поредици за самообслужване. Свободни за ползване, включително за родители.
         <span className="block text-[12px] text-emerald-700/80 mt-0.5">Вижда го само ръководството.</span>
       </div>
       <button type="button" onClick={() => run(false)} className="px-4 py-2 rounded-xl text-white text-sm bg-emerald-700 hover:bg-emerald-800">Зареди в библиотеката</button>

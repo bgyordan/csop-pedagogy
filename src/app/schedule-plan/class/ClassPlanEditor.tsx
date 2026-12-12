@@ -118,7 +118,7 @@ export default function ClassPlanEditor({ classId, term, classes, cards: initial
       const sameSubj = linkable.filter(c => c.subjectId === x.subjectId)
       const sameTeacher = linkable.filter(c => c.staffId === x.staffId)
       const why = sameSubj.length ? `в плана предметът е на ${Array.from(new Set(sameSubj.map(c => c.teacher))).join(', ')}`
-        : sameTeacher.length ? 'учителят е в плана, но с друг предмет (в EIS предметът е различен)'
+        : sameTeacher.length ? 'учителят е в плана, но с друг предмет (в JORDAN предметът е различен)'
         : !x.staffId ? 'часът няма учител' : 'нито предметът, нито учителят са в плана на паралелката'
       // подсказка: ред от плана със същия учител (ако е само един) или със същия предмет
       const guess = sameTeacher.length === 1 ? sameTeacher[0].key : sameSubj.length === 1 ? sameSubj[0].key : ''
@@ -208,7 +208,7 @@ export default function ClassPlanEditor({ classId, term, classes, cards: initial
                 {cls && !c.staffId && <div className="text-[11px] text-amber-700 mt-0.5">Учителят не е свързан — свържете го в „Учебни планове“</div>}
                 {cls && !c.subjectId && (
                   <div className="mt-1.5 space-y-1" onClick={e => e.stopPropagation()}>
-                    <div className="text-[11px] text-amber-700">Предметът не е свързан с предмет в EIS:</div>
+                    <div className="text-[11px] text-amber-700">Предметът не е свързан с предмет в JORDAN:</div>
                     <select defaultValue="" disabled={linking === c.key} onChange={e => linkSubject(c, e.target.value)}
                       className="w-full px-2 py-1 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none">
                       <option value="">— Избери предмет —</option>
@@ -239,7 +239,7 @@ export default function ClassPlanEditor({ classId, term, classes, cards: initial
       {offGroups.length > 0 && (
         <div className="bg-white rounded-2xl border border-amber-200 p-4 shadow-sm">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Часове извън плана</div>
-          <p className="text-xs text-slate-500 mb-3">Час е „по план“, когато и учителят, и предметът в EIS съвпадат с ред от учебния план. Тези са въведени с друг предмет или учител — избери на кой ред от плана отговарят.</p>
+          <p className="text-xs text-slate-500 mb-3">Час е „по план“, когато и учителят, и предметът в JORDAN съвпадат с ред от учебния план. Тези са въведени с друг предмет или учител — избери на кой ред от плана отговарят.</p>
           <div className="space-y-2">
             {offGroups.map(gr => {
               const sel = relinkTo[gr.key] ?? gr.guess

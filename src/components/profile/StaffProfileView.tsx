@@ -279,7 +279,7 @@ export default async function StaffProfileView({ supabase, me, tab: askedTab, se
           <dl>
             <Row l="Име" v={getFullName(me)} />
             <Row l="Длъжност" v={me.position || n?.position || roleLabel} />
-            <Row l="Роля в ЕИС" v={[roleLabel, therapyRole && therapyRole !== role ? ROLE_LABELS[therapyRole as UserRole] : null].filter(Boolean).join(' + ')} />
+            <Row l="Роля в JORDAN" v={[roleLabel, therapyRole && therapyRole !== role ? ROLE_LABELS[therapyRole as UserRole] : null].filter(Boolean).join(' + ')} />
             <Row l="Служебен имейл" v={me.email} />
             <Row l="Телефон" v={(me as any).phone} />
             <Row l="Номер в НЕИСПУО" v={(me as any).neispuo_id} />

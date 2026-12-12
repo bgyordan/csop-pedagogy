@@ -161,7 +161,7 @@ export default function CurriculumClient({ ready, lines, classes, couds, staff, 
             </label>
           ) : (<>
             <Stat label="преподаватели" v={new Set(L.map(l => l.teacher)).size} />
-            <Stat label="свързани с EIS" v={`${okStaff} от ${L.length}`} />
+            <Stat label="свързани с JORDAN" v={`${okStaff} от ${L.length}`} />
           </>)}
           <div className="ml-auto flex gap-2">
             <button onClick={() => setPreview(null)} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm text-slate-600 border border-slate-200 hover:bg-slate-50"><X size={14} /> Отказ</button>
@@ -173,14 +173,14 @@ export default function CurriculumClient({ ready, lines, classes, couds, staff, 
         </div>
 
         {unmatchedTeachers.length > 0 && (
-          <FixBox title="Преподаватели, които не разпознах" hint="Изберете кой е в EIS — запомня се за следващ внос. Ако го няма, оставете празно (редът се пази с името от НЕИСПУО).">
+          <FixBox title="Преподаватели, които не разпознах" hint="Изберете кой е в JORDAN — запомня се за следващ внос. Ако го няма, оставете празно (редът се пази с името от НЕИСПУО).">
             {unmatchedTeachers.map(t => (
               <FixRow key={t} label={t} value={fixStaff[t] || ''} onChange={v => setFixStaff(p => ({ ...p, [t]: v }))} options={staff} />
             ))}
           </FixBox>
         )}
         {unmatchedHolders.length > 0 && (
-          <FixBox title="Паралелки / групи, които не разпознах" hint="Изберете коя е в EIS — запомня се за следващ внос.">
+          <FixBox title="Паралелки / групи, които не разпознах" hint="Изберете коя е в JORDAN — запомня се за следващ внос.">
             {unmatchedHolders.map(h => (
               <FixRow key={h} label={h} value={fixHolder[h] || ''} onChange={v => setFixHolder(p => ({ ...p, [h]: v }))} options={/цоуд/i.test(h) ? couds : classes} />
             ))}
@@ -224,7 +224,7 @@ export default function CurriculumClient({ ready, lines, classes, couds, staff, 
           <div className="text-xs text-slate-500">внесено</div>
           <div className="text-sm text-slate-800">{new Date(lines[0].imported_at).toLocaleString('bg-BG', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
         </div>
-        {notLinked > 0 && <span className="inline-flex items-center gap-1 text-xs text-amber-700"><AlertTriangle size={13} /> {notLinked} преподавател(и) без връзка с EIS</span>}
+        {notLinked > 0 && <span className="inline-flex items-center gap-1 text-xs text-amber-700"><AlertTriangle size={13} /> {notLinked} преподавател(и) без връзка с JORDAN</span>}
         <div className="ml-auto flex flex-wrap gap-2">{uploadBtn}</div>
       </div>
 
@@ -255,7 +255,7 @@ export default function CurriculumClient({ ready, lines, classes, couds, staff, 
                   <span className="flex items-center gap-2 min-w-0">
                     {isOpen ? <ChevronDown size={14} className="text-slate-400 shrink-0" /> : <ChevronRight size={14} className="text-slate-400 shrink-0" />}
                     <span className="truncate text-slate-800">{g.title}</span>
-                    {!g.linked && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 shrink-0">няма връзка с EIS</span>}
+                    {!g.linked && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 shrink-0">няма връзка с JORDAN</span>}
                   </span>
                   <span className="text-center tabular-nums">{fmt(sum(g.lines, 'hours_t1'))}</span>
                   <span className="text-center tabular-nums">{fmt(sum(g.lines, 'hours_t2'))}</span>

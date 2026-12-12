@@ -9,7 +9,7 @@ export default async function QrLoginPage({ searchParams }: { searchParams: Prom
       <div className="w-full max-w-sm bg-white rounded-3xl shadow-[0_8px_32px_rgba(15,34,64,0.12)] overflow-hidden text-center">
         <div className="bg-gradient-to-r from-teal-600 to-cyan-600 text-white px-7 py-5">
           <div className="text-[11px] uppercase tracking-widest text-white/80">ЦСОП Варна</div>
-          <h1 className="text-xl mt-0.5">Вход в EIS</h1>
+          <h1 className="text-xl mt-0.5">Вход в JORDAN</h1>
         </div>
         <div className="p-7">
         {t ? (

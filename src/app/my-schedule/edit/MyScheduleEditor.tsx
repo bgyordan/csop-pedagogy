@@ -121,7 +121,7 @@ export default function MyScheduleEditor({ academicYearId, term, classes, studen
   function placeFromCard(day: number, period: number, group = false) {
     const c = activeCard
     if (!c) return
-    if (!c.subjectId) { toast('Първо свържете предмета „' + c.subject + '“ с предмет в EIS', 'error'); return }
+    if (!c.subjectId) { toast('Първо свържете предмета „' + c.subject + '“ с предмет в JORDAN', 'error'); return }
     let holder = ''
     if (c.place === 'class' && c.classId) {
       holder = `class:${c.classId}`
@@ -373,7 +373,7 @@ export default function MyScheduleEditor({ academicYearId, term, classes, studen
                   {c.note && <div className="text-[11px] text-slate-400 mt-0.5">{c.note}</div>}
                   {!info && !c.subjectId && (
                     <div className="mt-1.5 space-y-1" onClick={e => e.stopPropagation()}>
-                      <div className="text-[11px] text-amber-700">Предметът не е свързан с предмет в EIS:</div>
+                      <div className="text-[11px] text-amber-700">Предметът не е свързан с предмет в JORDAN:</div>
                       <select defaultValue="" disabled={linking === c.key} onChange={e => linkSubject(c, e.target.value)}
                         className="w-full px-2 py-1 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none">
                         <option value="">— Избери предмет —</option>

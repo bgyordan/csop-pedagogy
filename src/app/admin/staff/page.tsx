@@ -293,7 +293,7 @@ export default function AdminStaffPage() {
           <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full overflow-hidden text-center" onClick={e => e.stopPropagation()}>
             {/* лента в цвета на системата (като хедъра на таблото) */}
             <div className="bg-gradient-to-r from-teal-600 to-cyan-600 text-white px-6 py-4 print:bg-none print:text-[#0f2240] print:border-b print:border-slate-200">
-              <div className="text-[11px] uppercase tracking-widest text-white/80 print:text-slate-500">ЦСОП Варна · Вход в EIS</div>
+              <div className="text-[11px] uppercase tracking-widest text-white/80 print:text-slate-500">ЦСОП Варна · Вход в JORDAN</div>
               <h3 className="text-lg mt-0.5">{qr.name}</h3>
             </div>
             <div className="px-6 pb-6">

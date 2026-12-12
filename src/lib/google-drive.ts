@@ -391,7 +391,7 @@ async function staffNames() {
 function whoModified(f: any, names?: { byEmail: Record<string, string>; byLocal: Record<string, string> }) {
   const u = f.lastModifyingUser
   const email = String(u?.emailAddress || '').toLowerCase()
-  if (email && /^eis@/.test(email)) return f.appProperties?.uploadedBy || 'EIS'
+  if (email && /^eis@/.test(email)) return f.appProperties?.uploadedBy || 'JORDAN'
   if (email && names) {
     const n = names.byEmail[email] || names.byLocal[email.split('@')[0]]
     if (n) return n

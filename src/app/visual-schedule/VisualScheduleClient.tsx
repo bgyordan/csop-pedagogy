@@ -296,7 +296,7 @@ export default function VisualScheduleClient({ classes, classId, className, term
             </div>
           ))}
         </div>
-        <div className="text-[8px] text-slate-400 mt-2 text-right">ЦСОП Варна · ЕИС · Пиктограми: Twemoji, CC-BY 4.0</div>
+        <div className="text-[8px] text-slate-400 mt-2 text-right">ЦСОП Варна · JORDAN · Пиктограми: Twemoji, CC-BY 4.0</div>
       </div>
 
       {changes && <ChangesList rows={changes} />}
@@ -336,7 +336,7 @@ function PrintDay({ title, className, items, colorOf }: { title: string; classNa
           )
         })}
       </div>
-      <div className="text-[8px] text-slate-400 mt-2 text-right">ЦСОП Варна · ЕИС · Пиктограми: Twemoji, CC-BY 4.0</div>
+      <div className="text-[8px] text-slate-400 mt-2 text-right">ЦСОП Варна · JORDAN · Пиктограми: Twemoji, CC-BY 4.0</div>
     </div>
   )
 }

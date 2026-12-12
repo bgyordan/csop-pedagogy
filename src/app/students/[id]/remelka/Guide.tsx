@@ -34,7 +34,7 @@ export default function Guide({ onClose }: { onClose: () => void }) {
           </section>
 
           <section>
-            <h3 className="text-[13px] font-semibold uppercase tracking-wide text-slate-500 mb-2">Нивата в ЕИС</h3>
+            <h3 className="text-[13px] font-semibold uppercase tracking-wide text-slate-500 mb-2">Нивата в JORDAN</h3>
             <div className="grid sm:grid-cols-2 gap-2.5">
               {(['math', 'social'] as const).map(p => (
                 <div key={p} className="rounded-2xl border border-slate-200 px-4 py-3">
@@ -48,7 +48,7 @@ export default function Guide({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <p className="text-[12px] text-slate-500 mt-2">Трудно ли е на дадено ниво — върнете се едно ниво назад, вместо да повтаряте същото.
-              Умението е „овладяно“, когато детето е <b>само</b> на целевото ниво три занимания подред — ЕИС подсказва кога.</p>
+              Умението е „овладяно“, когато детето е <b>само</b> на целевото ниво три занимания подред — JORDAN подсказва кога.</p>
           </section>
 
           <section>
@@ -65,7 +65,7 @@ export default function Guide({ onClose }: { onClose: () => void }) {
           </section>
 
           <p className="text-[11.5px] text-slate-400 border-t border-slate-100 pt-3">
-            Текстовете в ЕИС са наши, по принципите на методиката. Авторските тестове и материали на РЕМЕЛКА се ползват от наръчниците —
+            Текстовете в JORDAN са наши, по принципите на методиката. Авторските тестове и материали на РЕМЕЛКА се ползват от наръчниците —
             каталогът с уменията се приспособява към тях от координаторите („РЕМЕЛКА“ → „Каталог“).
           </p>
         </div>

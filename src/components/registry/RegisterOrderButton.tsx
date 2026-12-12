@@ -29,7 +29,7 @@ export default function RegisterOrderButton({ dateIso, title, nomenclature = nul
       ? await supabase.from('staff_profiles').select('id').eq('user_id', user.id).maybeSingle()
       : { data: null }
     const res = await insertNumberedOrder(supabase, dateIso, {
-      title, nomenclature_item: nomenclature, description: `Създадена от ЕИС — ${source}`, created_by: me?.id || null,
+      title, nomenclature_item: nomenclature, description: `Създадена от JORDAN — ${source}`, created_by: me?.id || null,
     })
     setBusy(false)
     if ('error' in res) { notify('Не се вписа: ' + res.error); return }

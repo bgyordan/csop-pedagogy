@@ -49,7 +49,7 @@ export default function ProPortfolioClient(p: Props) {
     { k: 'sections', l: 'Материали', i: LayoutList, show: true },
     { k: 'qual', l: 'Квалификация', i: GraduationCap, show: true },
     { k: 'goals', l: 'Цели за развитие', i: Target, show: p.isOwn || p.isManager },
-    { k: 'eis', l: 'От ЕИС', i: Database, show: p.isOwn || p.isManager },
+    { k: 'eis', l: 'От JORDAN', i: Database, show: p.isOwn || p.isManager },
     { k: 'staff', l: 'Служители', i: Users, show: p.isManager },
     { k: 'trainings', l: 'Вътрешни обучения', i: GraduationCap, show: p.isManager },
   ]
@@ -428,7 +428,7 @@ function WorkYears({ rows }: { rows: WorkYear[] }) {
   return (
     <section className="bg-white rounded-2xl border border-slate-200 p-5">
       <h2 className="text-[15px] font-semibold text-slate-800 mb-1 flex items-center gap-1.5"><School size={15} className="text-slate-400" /> Работа в ЦСОП по години</h2>
-      <p className="text-[12px] text-slate-500 mb-3">От ЕИС — паралелки като класен ръководител, групи ЦОУД и деца в ЕПЛР екипите.</p>
+      <p className="text-[12px] text-slate-500 mb-3">От JORDAN — паралелки като класен ръководител, групи ЦОУД и деца в ЕПЛР екипите.</p>
       <table className="w-full text-[13px]">
         <thead className="text-[12px] text-slate-500"><tr><th className="text-left font-normal py-1">Учебна година</th><th className="text-left font-normal py-1">Паралелки / групи</th><th className="text-right font-normal py-1">Деца в ЕПЛР</th></tr></thead>
         <tbody>
@@ -737,11 +737,11 @@ function Eis({ staffId, range }: { staffId: string; range: { from: string | null
     createClient().rpc('pp_evidence', { p_staff: staffId, p_from: range.from || '2000-01-01', p_to: range.to || todayIso() })
       .then(({ data, error }) => { if (error) setErr(error.message); else setEv(fixEvidence(data as PPEvidence)) })
   }, [staffId, range.from, range.to])
-  if (err) return <p className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-2xl px-4 py-3">Данните от ЕИС не могат да се заредят: {err}</p>
+  if (err) return <p className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-2xl px-4 py-3">Данните от JORDAN не могат да се заредят: {err}</p>
   if (!ev) return <p className="text-sm text-slate-400"><Loader2 size={14} className="inline animate-spin mr-1" />Зареждане…</p>
   return (
     <div className="space-y-5 text-[13px]">
-      <p className="text-slate-500">Събрано автоматично от ЕИС за „{range.label.toLowerCase()}“ — не е нужно да се въвежда отново. Влиза в документа и е видимо за атестационната комисия.</p>
+      <p className="text-slate-500">Събрано автоматично от JORDAN за „{range.label.toLowerCase()}“ — не е нужно да се въвежда отново. Влиза в документа и е видимо за атестационната комисия.</p>
       <section className="bg-white rounded-2xl border border-slate-200 p-5">
         <h2 className="text-[14.5px] font-semibold text-slate-800 mb-2">Дейност</h2>
         <div className="flex flex-wrap gap-2">
