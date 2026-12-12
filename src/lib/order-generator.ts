@@ -387,7 +387,7 @@ export const TEMPLATES: OrderTemplate[] = [
   {
     key: 'eplr', group: 'students', icon: 'heart', tint: 4,
     title: 'Екип за подкрепа (ЕПЛР)',
-    blurb: 'Определяне на ЕПЛР за дете — попълва се от екипите в ЕИС',
+    blurb: 'Определяне на ЕПЛР за дете — попълва се от екипите в JORDAN',
     indexHint: /ученици|деца|подкреп/i, control: 'zdud',
     fields: [
       { key: 'student', label: 'Дете / ученик', kind: 'student', required: true, hint: 'екипът се попълва от „ЕПЛР екипи“' },

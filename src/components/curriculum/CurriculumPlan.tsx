@@ -85,7 +85,7 @@ export default function CurriculumPlan({ mode, lines, importedAt, norm, schedule
   const therapy = (l: CurLine) => l.norm !== 21 && <span title="Норма 30 — един час се брои 0,7 към норматива" className="ml-1.5 text-[10px] px-1.5 py-px rounded bg-violet-50 text-violet-700 border border-violet-200">0,7</span>
   const who = (l: CurLine) => l.staffId
     ? <span className="inline-flex items-center gap-1.5"><UserRound size={12} className="text-slate-400" />{l.teacher}</span>
-    : <span className="text-slate-500" title="Не е свързан със служител в EIS">{l.teacher || '—'}</span>
+    : <span className="text-slate-500" title="Не е свързан със служител в JORDAN">{l.teacher || '—'}</span>
 
   return (
     <section className={`bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden ${compact ? '' : 'mb-6'}`}>
@@ -104,7 +104,7 @@ export default function CurriculumPlan({ mode, lines, importedAt, norm, schedule
         <>
           {diffs.length > 0 && (
             <div className="mx-5 mt-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-[13px] text-amber-900">
-              <div className="flex items-center gap-1.5 font-medium mb-1"><AlertTriangle size={14} /> Разписанието в EIS не съвпада с учебния план</div>
+              <div className="flex items-center gap-1.5 font-medium mb-1"><AlertTriangle size={14} /> Разписанието в JORDAN не съвпада с учебния план</div>
               <ul className="space-y-0.5">
                 {diffs.map(d => (
                   <li key={d.holder + d.term}>Паралелка <b>{d.holder}</b>{d.term === 2 ? ' (II срок)' : ''}: по плана {f(d.plan)} ч., в разписанието {d.sched} ч.</li>

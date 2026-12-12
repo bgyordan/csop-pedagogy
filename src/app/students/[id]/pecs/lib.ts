@@ -57,7 +57,7 @@ export const PHASES: PhaseGuide[] = [
     ],
     avoid: ['Партньорът да се приближава сам към детето', 'Само един човек и едно място'],
     ready: 'Сам отива и подава от разстояние, на различни места и на различни хора.',
-    tip: 'Сменяйте партньорите — ЕИС показва с кого и къде вече е упражнявано.',
+    tip: 'Сменяйте партньорите — JORDAN показва с кого и къде вече е упражнявано.',
   },
   {
     name: 'Избор между картинки',
@@ -184,7 +184,7 @@ export function insights(p: Profile, items: Item[], sessions: Session[], trials:
   if (last) {
     const days = Math.round((Date.parse(today) - Date.parse(last.held_on)) / 864e5)
     if (days >= 7) out.push({ tone: 'warn', title: `${days} дни без занимание`, text: 'PECS работи с всекидневни кратки упражнения — дори 5 опита на ден са достатъчни.', action: { label: 'Занимание сега', kind: 'session' } })
-  } else if (active.length) out.push({ tone: 'info', title: 'Първото занимание', text: 'Натиснете „Занимание“ — ЕИС ще ви води стъпка по стъпка и ще брои опитите.', action: { label: 'Занимание', kind: 'session' } })
+  } else if (active.length) out.push({ tone: 'info', title: 'Първото занимание', text: 'Натиснете „Занимание“ — JORDAN ще ви води стъпка по стъпка и ще брои опитите.', action: { label: 'Занимание', kind: 'session' } })
 
   // генерализация: хора и места
   const recent = sorted.slice(-8)

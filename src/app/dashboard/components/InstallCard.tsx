@@ -25,7 +25,7 @@ export default function InstallCard() {
     <div className="rounded-2xl border border-teal-200 bg-gradient-to-r from-teal-50 to-cyan-50 px-4 py-3 flex items-center gap-3 empty:hidden">
       <Smartphone size={22} className="text-teal-600 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] text-[#0f2240]">Сложи EIS на телефона</div>
+        <div className="text-[14px] text-[#0f2240]">Сложи JORDAN на телефона</div>
         <div className="text-xs text-slate-500">Иконка на началния екран — отваряш с едно докосване, без нов вход.</div>
       </div>
       <div className="flex flex-col items-end gap-1 shrink-0">

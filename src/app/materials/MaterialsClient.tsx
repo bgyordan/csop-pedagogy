@@ -111,7 +111,7 @@ export default function MaterialsClient({ initialArea = '', materials, sources, 
                     {m.areas.map(a => <span key={a} className="text-[11px] px-2 py-0.5 rounded-full border" style={{ color: areaMeta(a).color, borderColor: areaMeta(a).color + '40' }}>{areaMeta(a).short}</span>)}
                     {isManager && expired && <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">изтекъл източник — скрит за колегите</span>}
                   </div>
-                  <div className="text-[11.5px] text-slate-400 mt-auto pt-2">{m.seed_key ? 'Начален комплект на ЕИС' : <>{(m.uploaded_by && names[m.uploaded_by]) || '—'} · {new Date(m.created_at).toLocaleDateString('bg-BG')}</>}</div>
+                  <div className="text-[11.5px] text-slate-400 mt-auto pt-2">{m.seed_key ? 'Начален комплект на JORDAN' : <>{(m.uploaded_by && names[m.uploaded_by]) || '—'} · {new Date(m.created_at).toLocaleDateString('bg-BG')}</>}</div>
                   <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100">
                     <button type="button" onClick={() => open(m, false)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240]"><Printer size={13} /> Отвори / печат</button>
                     <button type="button" onClick={() => open(m, true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240]"><Download size={13} /> Изтегли</button>

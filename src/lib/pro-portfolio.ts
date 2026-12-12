@@ -103,7 +103,7 @@ export const PART_ROLES = ['Участник', 'Автор', 'Съавтор', '
 export const VIS: Record<Visibility, { label: string; hint: string }> = {
   private: { label: 'Само аз', hint: 'вижда го само авторът (и комисията, ако го посочите като доказателство)' },
   managers: { label: 'Ръководството', hint: 'директорът, ЗДУД и атестационната комисия' },
-  colleagues: { label: 'Колегите', hint: 'всички служители в ЕИС' },
+  colleagues: { label: 'Колегите', hint: 'всички служители в JORDAN' },
 }
 
 export const GOAL_STATUS: Record<GoalStatus, { label: string; cls: string }> = {

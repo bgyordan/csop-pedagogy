@@ -36,7 +36,7 @@ export default function ProfileSecurity({ loginEmail, workEmail }: { loginEmail:
           </div>
           {workEmail && workEmail.toLowerCase() !== loginEmail.toLowerCase() && (
             <div>
-              <dt className="text-[12px] text-slate-400">Служебен имейл в ЕИС</dt>
+              <dt className="text-[12px] text-slate-400">Служебен имейл в JORDAN</dt>
               <dd className="font-mono text-[13px] text-slate-800 break-all">{workEmail}</dd>
             </div>
           )}

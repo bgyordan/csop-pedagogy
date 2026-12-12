@@ -621,12 +621,12 @@ function EvidencePanel(p: Props & { x: Participant }) {
             ) : <p className="text-slate-400">Няма прикачени файлове.</p>}
             {canUpload && <label className={`${btnLine} cursor-pointer mt-2`}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Прикачи<input type="file" multiple className="hidden" onChange={e => e.target.files?.length && upload(e.target.files)} /></label>}
           </div>
-          {err && <p className="text-amber-700">Данните от ЕИС не могат да се заредят: {err}</p>}
-          {!ev && !err && <p className="text-slate-400"><Loader2 size={13} className="inline animate-spin mr-1" />Зареждане на данните от ЕИС…</p>}
+          {err && <p className="text-amber-700">Данните от JORDAN не могат да се заредят: {err}</p>}
+          {!ev && !err && <p className="text-slate-400"><Loader2 size={13} className="inline animate-spin mr-1" />Зареждане на данните от JORDAN…</p>}
           {ev && (
             <>
               <div>
-                <div className="text-[12px] uppercase tracking-wide text-slate-400 mb-1.5">Дейност в ЕИС · {dmy(ev.from)} – {dmy(ev.to)}</div>
+                <div className="text-[12px] uppercase tracking-wide text-slate-400 mb-1.5">Дейност в JORDAN · {dmy(ev.from)} – {dmy(ev.to)}</div>
                 <div className="flex flex-wrap gap-2">
                   {ev.counts.filter(k => k.n).map(k => <span key={k.k} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700"><b className="tabular-nums">{k.n}</b> {k.l.toLowerCase()}</span>)}
                   {!ev.counts.some(k => k.n) && <span className="text-slate-400">Няма записи за периода.</span>}
@@ -1003,7 +1003,7 @@ function AddDue({ campaign, people, info, onClose, onAdd }: {
   return (
     <Modal open onClose={onClose} title={`Кой подлежи — ${attestWindowLabel(year)}`} size="lg">
       <div className="space-y-3 text-[13.5px]">
-        <p className="text-[12.5px] text-slate-500">Годината е по периода на кампанията. Датите на предишните атестирания са от регистъра (ЕИС и въведените ръчно) — ако някой липсва, впишете го в „Атестиране → Регистър → Атестиране преди ЕИС“.</p>
+        <p className="text-[12.5px] text-slate-500">Годината е по периода на кампанията. Датите на предишните атестирания са от регистъра (JORDAN и въведените ръчно) — ако някой липсва, впишете го в „Атестиране → Регистър → Атестиране преди JORDAN“.</p>
         {groups.filter(g => g.rows.length).map(g => (
           <details key={g.t} open={g.open} className="rounded-xl border border-slate-200">
             <summary className="cursor-pointer px-3 py-2 bg-slate-50 rounded-t-xl text-slate-700">{g.t} <span className="text-slate-400">({g.rows.length})</span></summary>

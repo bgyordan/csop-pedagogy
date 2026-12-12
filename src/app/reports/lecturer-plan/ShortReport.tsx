@@ -87,7 +87,7 @@ export default function ShortReport({ rows, yearName, unlinked = [] }: { rows: R
       </table></div>
       {unlinked.length > 0 && (
         <div className="mx-5 my-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-[13px] text-amber-900">
-          <b>Не са в списъка — преподавателят от НЕИСПУО не е свързан със служител в EIS:</b>
+          <b>Не са в списъка — преподавателят от НЕИСПУО не е свързан със служител в JORDAN:</b>
           <div className="mt-1">{unlinked.map(u => `${u.name} (${String(u.h).replace('.', ',')} ч./седм.)`).join(' · ')}</div>
           <div className="text-[12px] text-amber-800 mt-1">Свързват се в Администрация → Учебни планове при следващия внос (името от НЕИСПУО → служителя).</div>
         </div>

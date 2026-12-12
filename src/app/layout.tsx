@@ -18,10 +18,10 @@ import UpdateBanner from '@/components/UpdateBanner'
 import { THEME_BOOT_SCRIPT } from '@/lib/theme'
 
 export const metadata: Metadata = {
-  title: 'Единна информационна система — ЦСОП Варна',
-  description: 'Единна информационна система за управление на ЕПЛР и деловодство в ЦСОП Варна',
-  applicationName: 'ЕИС ЦСОП',
-  appleWebApp: { capable: true, title: 'ЕИС ЦСОП', statusBarStyle: 'default' },
+  title: 'JORDAN — ЦСОП Варна',
+  description: 'JORDAN — системата за управление на ЕПЛР и деловодство в ЦСОП Варна',
+  applicationName: 'JORDAN ЦСОП',
+  appleWebApp: { capable: true, title: 'JORDAN ЦСОП', statusBarStyle: 'default' },
 }
 export const viewport: Viewport = { themeColor: '#ffffff' }
 

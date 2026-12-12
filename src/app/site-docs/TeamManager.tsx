@@ -105,7 +105,7 @@ export default function TeamManager({ staff, initial, ready }: { staff: StaffRow
           </div>
           <p className="mt-3 flex gap-2 text-[12.5px] text-slate-500 bg-slate-50 rounded-xl px-3 py-2.5">
             <Info size={15} className="shrink-0 mt-px text-slate-400" />
-            <span>Хората идват автоматично от ЕИС → Служители: нов колега се появява сам, напусналият (неактивен) изчезва сам. Тук се избира само дали някой да се вижда на сайта и какъв надпис да стои под името.</span>
+            <span>Хората идват автоматично от JORDAN → Служители: нов колега се появява сам, напусналият (неактивен) изчезва сам. Тук се избира само дали някой да се вижда на сайта и какъв надпис да стои под името.</span>
           </p>
           <div className="flex gap-2.5 items-center flex-wrap mt-3.5">
             <div className="relative flex-1 min-w-[180px]">

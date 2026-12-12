@@ -169,7 +169,7 @@ export async function generatePortfolio(o: {
   // ── Данни от ЕИС ──
   const ev = o.evidence
   if (ev && (ev.counts.some(k => k.n) || ev.checks.length || ev.evals.length)) {
-    body.push(sec('Данни от ЕИС за периода'))
+    body.push(sec('Данни от JORDAN за периода'))
     const c = ev.counts.filter(k => k.n)
     if (c.length) body.push(P([t(c.map(k => `${k.l}: ${k.n}`).join('; ') + '.', { size: 21 })]))
     if (ev.checks.length) {

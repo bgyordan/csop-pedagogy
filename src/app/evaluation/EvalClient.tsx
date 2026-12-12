@@ -175,7 +175,7 @@ function MyAttest(p: Props) {
           <h2 className="text-[15px] font-semibold text-slate-800 mb-3">Моето атестиране</h2>
           <dl className="space-y-2.5 text-[13.5px]">
             <div><dt className="text-[12px] text-slate-500">Последно атестиране</dt>
-              <dd className="text-slate-800">{last ? <>{dmy(last.date)}{last.grade ? <span className="text-slate-500"> · {last.grade}</span> : ''}</> : <span className="text-slate-400">няма данни в ЕИС</span>}</dd></div>
+              <dd className="text-slate-800">{last ? <>{dmy(last.date)}{last.grade ? <span className="text-slate-500"> · {last.grade}</span> : ''}</> : <span className="text-slate-400">няма данни в JORDAN</span>}</dd></div>
             <div><dt className="text-[12px] text-slate-500">Следващо</dt>
               <dd className={`text-[17px] font-semibold ${soon ? 'text-amber-700' : 'text-slate-800'}`}>
                 {nextYear ? attestWindowLabel(nextYear) : c.state === 'new' ? `${attestWindowLabel(year)} (без предишно атестиране)` : c.state === 'young' ? 'след 2 години в ЦСОП' : '—'}
@@ -821,7 +821,7 @@ function Registry(p: Props) {
   const rows: (RegistryRow & { id: string; state: AttestState; why: string; open: boolean })[] = useMemo(() => {
     const lastRec = (id: string) => [
       ...p.results.filter(r => r.staff_id === id && r.campaign?.kind === 'attest' && r.grade)
-        .map(r => ({ date: attDate(r), grade: finalGrade(r), result: r.result, source: r.campaign?.name || 'ЕИС', pid: r.id })),
+        .map(r => ({ date: attDate(r), grade: finalGrade(r), result: r.result, source: r.campaign?.name || 'JORDAN', pid: r.id })),
       ...p.history.filter(r => r.staff_id === id).map(r => ({ date: r.attested_on, grade: r.grade, result: r.result, source: r.note || 'въведено ръчно', pid: '' })),
     ].sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]
     const supOf = (id: string) => { const l = lastRec(id); return l?.pid ? p.supports.find(s => s.participant_id === l.pid) : undefined }
@@ -909,7 +909,7 @@ function Registry(p: Props) {
           <span>{rows.length} педагогически специалисти · <b className="text-rose-700">{count('due')}</b> подлежат през {attestWindowLabel(year)} · <b className="text-amber-700">{count('new')}</b> без атестиране · <b>{count('unknown')}</b> без данни · <b>{count('deferred')}</b> отложени</span>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyDue} onChange={e => setOnlyDue(e.target.checked)} /> само подлежащите</label>
           <button type="button" onClick={() => exportRegistryExcel(list)} className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50"><FileSpreadsheet size={14} /> Excel</button>
-          <button type="button" onClick={() => setAdding(a => !a)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50"><Plus size={14} /> Атестиране преди ЕИС</button>
+          <button type="button" onClick={() => setAdding(a => !a)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50"><Plus size={14} /> Атестиране преди JORDAN</button>
         </div>
         {adding && (
           <div className="bg-white rounded-2xl border border-slate-200 p-4 grid gap-2 md:grid-cols-5 items-end">

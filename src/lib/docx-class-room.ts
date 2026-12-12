@@ -38,7 +38,7 @@ export async function generateClassRoomChronology(d: ClassRoomChronologyData) {
   const children: any[] = [
     ...header(),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 120, after: 60 }, children: [t('ХРОНОЛОГИЯ НА ОБУЧЕНИЕТО ОТ РАЗСТОЯНИЕ', { bold: true, size: 26 })] }),
-    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [t('онлайн стая на паралелката в ЕИС — материали и указания за родителите', { italics: true })] }),
+    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [t('онлайн стая на паралелката в JORDAN — материали и указания за родителите', { italics: true })] }),
     P([t('Паралелка: ', { bold: true, size: 22 }), t(d.className, { size: 22 })]),
     P([t('Период: ', { bold: true, size: 22 }), t(`от ${fmtD(d.from)} до ${fmtD(d.to)}`, { size: 22 })]),
     ...(d.reason ? [P([t('Повод: ', { bold: true, size: 22 }), t(d.reason, { size: 22 })])] : []),
@@ -90,7 +90,7 @@ export async function generateClassRoomChronology(d: ClassRoomChronologyData) {
     td([P([t(p.last ? fmtT(p.last) : '—', { size: 19 })])]),
   ] })))
   children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: [500, 3800, 1300, 1900, 1900], rows: prow }))
-  children.push(new Paragraph({ spacing: { before: 240 }, children: [t(`Справката е генерирана от ЕИС на ${fmtT(new Date().toISOString())}.`, { italics: true, size: 18, color: '7A7A7A' })] }))
+  children.push(new Paragraph({ spacing: { before: 240 }, children: [t(`Справката е генерирана от JORDAN на ${fmtT(new Date().toISOString())}.`, { italics: true, size: 18, color: '7A7A7A' })] }))
 
   const doc = new Document({ sections: [{ properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } }, children }] })
   const blob = await Packer.toBlob(doc)

@@ -286,7 +286,7 @@ function UploadModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
               <button type="button" onClick={() => setShowName(false)} className={`relative z-10 w-32 py-1.5 rounded-full transition-colors ${!showName ? 'text-[#0f2240]' : 'text-slate-500'}`}>Анонимно</button>
               <button type="button" onClick={() => setShowName(true)} className={`relative z-10 w-32 py-1.5 rounded-full transition-colors ${showName ? 'text-[#0f2240]' : 'text-slate-500'}`}>С моето име</button>
             </div>
-            <span className="text-[12px] text-slate-400">{showName ? 'колегите ще виждат името ви' : 'в ЕИС никой не вижда кой е споделил, дори ръководството'}</span>
+            <span className="text-[12px] text-slate-400">{showName ? 'колегите ще виждат името ви' : 'в JORDAN никой не вижда кой е споделил, дори ръководството'}</span>
           </div>
         </div>
         <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100">

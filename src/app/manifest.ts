@@ -3,9 +3,9 @@ import type { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'ЕИС — ЦСОП Варна',
-    short_name: 'ЕИС ЦСОП',
-    description: 'Единна информационна система на ЦСОП Варна',
+    name: 'JORDAN — ЦСОП Варна',
+    short_name: 'JORDAN ЦСОП',
+    description: 'JORDAN — системата на ЦСОП Варна',
     lang: 'bg',
     id: '/',
     start_url: '/dashboard',

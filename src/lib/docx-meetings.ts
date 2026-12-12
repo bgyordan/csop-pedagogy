@@ -142,7 +142,7 @@ export async function generateInvitation(d: ProtocolData) {
     const rap = it.rapporteur_id ? fullName(people[it.rapporteur_id]) : it.rapporteur_text
     ch.push(P([t(`${i + 1}. ${it.title}`), ...(rap ? [t(`  Докладва: ${rap}`, { italics: true, size: 22 })] : [])], { indent: { left: 567 } }))
   })
-  if (m.council_set_id) ch.push(P([t('Материалите по дневния ред са на разположение в ЕИС → „За съгласуване“.', { italics: true })], { spacing: { before: 240 } }))
+  if (m.council_set_id) ch.push(P([t('Материалите по дневния ред са на разположение в JORDAN → „За съгласуване“.', { italics: true })], { spacing: { before: 240 } }))
   const chair = m.chair_id ? fullName(people[m.chair_id]) : ''
   ch.push(P([t('Председател: ................................'), t(`  /${chair || '..............................'}/`)], { spacing: { before: 600 } }))
   const doc = new Document({ sections: [{ properties: PORTRAIT, children: ch }] })

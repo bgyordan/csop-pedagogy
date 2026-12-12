@@ -105,10 +105,10 @@ function page(P: Painter, b: Board, o: 'p' | 'l', subtitle?: string) {
   const W = P.W
   P.rect(M, M, W - 2 * M, 16, { fill: tint(b.color, 0.88), r: 4 })
   P.rect(M, M, 2.6, 16, { fill: b.color, r: 1.3 })
-  P.text('ЦСОП ВАРНА · ЕИС', M + 7, M + 5.6, { size: 6.5, w: 'bold', color: b.color })
+  P.text('ЦСОП ВАРНА · JORDAN', M + 7, M + 5.6, { size: 6.5, w: 'bold', color: b.color })
   fitText(P, subtitle || b.title || TYPES[b.type].label, M + 7, M + 12.6, W - 2 * M - 70, 14, { w: 'black', color: INK, align: 'left' })
   if (b.who) P.text('За: ' + b.who, W - M - 5, M + 10, { size: 10, w: 'bold', color: MUTED, align: 'right' })
-  P.text('ЦСОП Варна · Материали в ЕИС', M, P.H - 6, { size: 6, color: '#9aa7b8' })
+  P.text('ЦСОП Варна · Материали в JORDAN', M, P.H - 6, { size: 6, color: '#9aa7b8' })
   P.text('Пиктограми: Twemoji, CC-BY 4.0', W - M, P.H - 6, { size: 6, color: '#9aa7b8', align: 'right' })
   return M + 21
 }

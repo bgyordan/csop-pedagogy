@@ -100,7 +100,7 @@ export default async function SchedulePlanPage({ searchParams }: { searchParams:
         <div className="mb-5 flex items-start gap-2 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
           <AlertTriangle size={16} className="shrink-0 mt-0.5" />
           <div className="space-y-1">
-            {unlinked.size > 0 && <div>Предмети от НЕИСПУО, още несвързани с предмет в EIS (свързват се от картата в редактора): <span className="font-medium">{Array.from(unlinked).join(', ')}</span></div>}
+            {unlinked.size > 0 && <div>Предмети от НЕИСПУО, още несвързани с предмет в JORDAN (свързват се от картата в редактора): <span className="font-medium">{Array.from(unlinked).join(', ')}</span></div>}
             {noTeacher.length > 0 && <div>{noTeacher.length} {noTeacher.length === 1 ? 'ред' : 'реда'} от плана без свързан учител — свържете го в „Учебни планове“.</div>}
           </div>
         </div>
