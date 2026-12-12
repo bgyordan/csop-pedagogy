@@ -2,7 +2,7 @@
 // Запис в професионалното портфолио: раздел, заглавие, дати, описание, рефлексия, данни според раздела
 // (квалификация — вид, часове, кредити, удостоверение; изяви — ниво и роля), файлове, линк и видимост.
 import { useState } from 'react'
-import { Loader2, Paperclip, Trash2, Upload, X, Star } from 'lucide-react'
+import { Loader2, Paperclip, Trash2, Upload, X, Star, ChevronDown, ChevronLeft } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import DateInput from '@/components/ui/DateInput'
@@ -16,6 +16,25 @@ const POST_SECTION: Record<string, SectionKey> = { cabinet: 'practice', project:
 
 type Draft = Partial<PPItem> & { section: SectionKey; title: string; visibility: Visibility }
 
+// „Какво се случи?“ — колегата избира ситуацията с думи от ежедневието, а разделът по Наредба № 15 се попълва сам
+const PICKS: { l: string; e: string; section: SectionKey; part_role?: string; ph: string }[] = [
+  { e: '🎓', l: 'Минах обучение или курс', section: 'qualification', ph: 'напр. „Работа с деца с РАС — ABA подход“' },
+  { e: '👩‍🏫', l: 'Изнесох открит урок / занимание', section: 'practice', part_role: 'Автор', ph: 'напр. „Открито занимание „Сезоните“ — 3 гр.“' },
+  { e: '🧩', l: 'Участвах в проект или програма', section: 'practice', ph: 'напр. „Проект „Сензорна стая““' },
+  { e: '📈', l: 'Децата имат напредък', section: 'results', ph: 'напр. „Напредък в комуникацията — обобщено за групата“' },
+  { e: '🏆', l: 'Награда, грамота, класиране', section: 'achievements', ph: 'напр. „Грамота от конкурс за рисунка“' },
+  { e: '🎤', l: 'Конференция, семинар, конкурс', section: 'events', ph: 'напр. „Доклад на регионална конференция“' },
+  { e: '✍️', l: 'Авторски материал или публикация', section: 'creative', part_role: 'Автор', ph: 'напр. „Комплект визуални карти за рутини“' },
+  { e: '🧰', l: 'Нова методика, помагало, тест', section: 'aids', ph: 'напр. „Въведох PECS в работата си“' },
+  { e: '👪', l: 'Работа с родители / институции', section: 'interaction', ph: 'напр. „Среща-работилница с родители“' },
+  { e: '🗂️', l: 'Комисия, екип, наставничество', section: 'policy', part_role: 'Член на екип', ph: 'напр. „Член на комисията по …“' },
+  { e: '🛠️', l: 'Подобрих кабинета / базата', section: 'mtb', ph: 'напр. „Обзаведох кът за релаксация“' },
+  { e: '💬', l: 'Благодарност или отзив', section: 'feedback', ph: 'напр. „Благодарствено писмо от родител“' },
+  { e: '📎', l: 'Друго', section: 'other', ph: 'кратко заглавие' },
+]
+// Подсказки за рефлексията — цъкане добавя началото на изречението
+const PROMPTS = ['Какво постигнах: ', 'Какво научих: ', 'Какво се получи добре: ', 'Следващия път ще: ']
+
 export default function ItemEditor({ staffId, item, section, posts, onClose, onSaved }: {
   staffId: string; item: PPItem | null; section?: SectionKey; posts: WallPost[]
   onClose: () => void; onSaved: () => void
@@ -25,7 +44,19 @@ export default function ItemEditor({ staffId, item, section, posts, onClose, onS
   const [files, setFiles] = useState<PPFile[]>(item?.files || [])
   const [pending, setPending] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState<'pick' | 'form'>(item || section ? 'form' : 'pick')
+  const [ph, setPh] = useState('')
+  const [more, setMore] = useState(() => !!item && !!(item.body || item.reflection || item.url || item.level || item.part_role || (item.provider && item.section !== 'qualification') || item.visibility !== 'managers' || item.featured))
+  const [secOpen, setSecOpen] = useState(false)
   const set = (patch: Partial<Draft>) => setD(x => ({ ...x, ...patch }))
+  function pick(x: typeof PICKS[number]) {
+    set({ section: x.section, part_role: d.part_role || x.part_role || null, date_from: d.date_from || new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' }) })
+    setPh(x.ph); setStep('form')
+  }
+  function addPrompt(s: string) {
+    const r = (d.reflection || '').trimEnd()
+    set({ reflection: r ? `${r}\n${s}` : s })
+  }
   const isQ = d.section === 'qualification'
   const hasLevel = ['events', 'creative', 'policy', 'achievements', 'practice', 'interaction'].includes(d.section)
   const numOr = (v: string) => (v === '' ? null : Number(v.replace(',', '.')))
@@ -86,32 +117,44 @@ export default function ItemEditor({ staffId, item, section, posts, onClose, onS
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative bg-white w-full md:max-w-2xl md:rounded-2xl shadow-xl max-h-[100vh] md:max-h-[92vh] overflow-y-auto">
         <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-slate-100 px-5 py-3.5 flex items-center gap-2 z-10">
-          <h2 className="text-base font-semibold text-slate-800 flex-1">{item ? 'Редакция на записа' : 'Нов запис в портфолиото'}</h2>
+          {step === 'form' && !item && !section && <button type="button" aria-label="Назад" onClick={() => setStep('pick')} className="p-1 -ml-1 rounded-lg hover:bg-slate-100"><ChevronLeft size={17} className="text-slate-500" /></button>}
+          <h2 className="text-base font-semibold text-slate-800 flex-1">{item ? 'Редакция на записа' : step === 'pick' ? 'Какво се случи?' : 'Нов запис в портфолиото'}</h2>
           <button type="button" aria-label="Затвори" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100"><X size={16} className="text-slate-500" /></button>
         </div>
+        {step === 'pick' ? (
+          <div className="p-5">
+            <p className="text-[13px] text-slate-500 mb-3">Изберете най-близкото — разделът на портфолиото се попълва сам и после може да се смени.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {PICKS.map(x => (
+                <button key={x.l} type="button" onClick={() => pick(x)}
+                  className="flex items-center gap-3 text-left px-3.5 py-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 transition-colors">
+                  <span className="text-xl leading-none" aria-hidden>{x.e}</span>
+                  <span className="text-[13.5px] text-slate-800">{x.l}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="p-5 space-y-4 text-[13px]">
-          <label className="block"><span className="label">Раздел</span>
-            <select value={d.section} onChange={e => set({ section: e.target.value as SectionKey })} className="input">
-              {SECTIONS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-            {meta && <span className="block mt-1 text-[12px] text-slate-500">{meta.hint}</span>}
-          </label>
-
-          {false && posts.length > 0 && !isQ && (
-            <label className="block"><span className="label">От стената „Портфолио“ (по желание)</span>
-              <select value={d.post_id || ''} onChange={e => fromPost(e.target.value)} className="input">
-                <option value="">— без връзка —</option>
-                {posts.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`text-[12px] px-2.5 py-1 rounded-full border ${meta?.tone || ''}`}>{meta?.label}</span>
+              <button type="button" onClick={() => setSecOpen(v => !v)} className="text-[12px] text-indigo-700 hover:underline">{secOpen ? 'готово' : 'смени раздела'}</button>
+            </div>
+            {secOpen && (
+              <select value={d.section} onChange={e => set({ section: e.target.value as SectionKey })} className="input mt-2">
+                {SECTIONS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
               </select>
-            </label>
-          )}
+            )}
+            {secOpen && meta && <span className="block mt-1 text-[12px] text-slate-500">{meta.hint}</span>}
+          </div>
 
           <label className="block"><span className="label">Заглавие</span>
-            <input value={d.title} onChange={e => set({ title: e.target.value })} className="input" placeholder={isQ ? 'напр. „Работа с деца с РАС — ABA подход“' : 'напр. „Проект „Сензорна стая““'} /></label>
+            <input autoFocus={!item} value={d.title} onChange={e => set({ title: e.target.value })} className="input" placeholder={ph || (isQ ? 'напр. „Работа с деца с РАС — ABA подход“' : 'напр. „Проект „Сензорна стая““')} /></label>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block"><span className="label">{isQ ? 'Начало' : 'Дата / от'}</span><DateInput value={d.date_from || ''} onChange={v => set({ date_from: v || null })} /></label>
-            <label className="block"><span className="label">{isQ ? 'Край / дата на удостоверението' : 'до (по желание)'}</span><DateInput value={d.date_to || ''} onChange={v => set({ date_to: v || null })} /></label>
+            <label className="block"><span className="label">{isQ ? 'Начало' : 'Кога'}</span><DateInput value={d.date_from || ''} onChange={v => set({ date_from: v || null })} /></label>
+            <label className="block"><span className="label">{isQ ? 'Край / дата на удостоверението' : 'до (ако е за период)'}</span><DateInput value={d.date_to || ''} onChange={v => set({ date_to: v || null })} /></label>
           </div>
 
           {isQ && (
@@ -131,25 +174,8 @@ export default function ItemEditor({ staffId, item, section, posts, onClose, onS
             </div>
           )}
 
-          {hasLevel && (
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block"><span className="label">Ниво</span>
-                <select value={d.level || ''} onChange={e => set({ level: e.target.value || null })} className="input"><option value="">—</option>{LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}</select></label>
-              <label className="block"><span className="label">Моята роля</span>
-                <input list="pp-roles" value={d.part_role || ''} onChange={e => set({ part_role: e.target.value })} className="input" />
-                <datalist id="pp-roles">{PART_ROLES.map(r => <option key={r} value={r} />)}</datalist></label>
-              {d.section !== 'practice' && <label className="block col-span-2"><span className="label">Организатор / издание / партньор</span><input value={d.provider || ''} onChange={e => set({ provider: e.target.value })} className="input" /></label>}
-            </div>
-          )}
-
-          <label className="block"><span className="label">Описание</span>
-            <textarea rows={4} value={d.body || ''} onChange={e => set({ body: e.target.value })} className="input" placeholder="Какво е, с кого, какви дейности…" /></label>
-          <label className="block"><span className="label">Рефлексия — какво постигнах, какво научих, какво ще променя</span>
-            <textarea rows={3} value={d.reflection || ''} onChange={e => set({ reflection: e.target.value })} className="input" /></label>
-          <label className="block"><span className="label">Линк (по желание)</span><input value={d.url || ''} onChange={e => set({ url: e.target.value })} className="input" placeholder="https://…" /></label>
-
           <div>
-            <span className="label">Файлове (сертификат, снимки, разработка, грамота…)</span>
+            <span className="label">{isQ ? 'Удостоверение (снимка или PDF)' : 'Снимка или файл (грамота, разработка, сертификат…)'}</span>
             <div className="space-y-1">
               {files.map(f => (
                 <div key={f.id} className="flex items-center gap-2"><Paperclip size={13} className="text-slate-400" /><span className="truncate flex-1">{f.name}</span>
@@ -161,22 +187,53 @@ export default function ItemEditor({ staffId, item, section, posts, onClose, onS
               ))}
             </div>
             <label className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"><Upload size={14} /> Добави файлове
-              <input type="file" multiple className="hidden" onChange={e => { const l = e.target.files; if (l?.length) setPending(x => [...x, ...Array.from(l)]); e.target.value = '' }} /></label>
+              <input type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx" className="hidden" onChange={e => { const l = e.target.files; if (l?.length) setPending(x => [...x, ...Array.from(l)]); e.target.value = '' }} /></label>
             <p className="mt-1 text-[12px] text-slate-500">Без лични данни на децата — снимки и резултати само със съгласие на родителите или обобщено.</p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-3">
-            <label className="block"><span className="label">Кой го вижда</span>
-              <select value={d.visibility} onChange={e => set({ visibility: e.target.value as Visibility })} className="input">
-                {(Object.keys(VIS) as Visibility[]).map(v => <option key={v} value={v}>{VIS[v].label}</option>)}
-              </select><span className="block mt-1 text-[12px] text-slate-500">{VIS[d.visibility].hint}</span></label>
-            <label className="flex items-center gap-2 mt-6"><input type="checkbox" checked={!!d.featured} onChange={e => set({ featured: e.target.checked })} /><Star size={14} className="text-amber-500" /> Избрано — показва се в началото и в документа</label>
-          </div>
+          <button type="button" onClick={() => setMore(v => !v)} className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700">
+            <ChevronDown size={15} className={`transition-transform ${more ? 'rotate-180' : ''}`} />
+            <span className="flex-1 text-left">Още — описание, рефлексия, роля, кой го вижда</span>
+            <span className="text-[11.5px] text-slate-400">по желание</span>
+          </button>
+
+          {more && (
+            <div className="space-y-4">
+              {hasLevel && (
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block"><span className="label">Ниво</span>
+                    <select value={d.level || ''} onChange={e => set({ level: e.target.value || null })} className="input"><option value="">—</option>{LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}</select></label>
+                  <label className="block"><span className="label">Моята роля</span>
+                    <input list="pp-roles" value={d.part_role || ''} onChange={e => set({ part_role: e.target.value })} className="input" />
+                    <datalist id="pp-roles">{PART_ROLES.map(r => <option key={r} value={r} />)}</datalist></label>
+                  {d.section !== 'practice' && <label className="block col-span-2"><span className="label">Организатор / издание / партньор</span><input value={d.provider || ''} onChange={e => set({ provider: e.target.value })} className="input" /></label>}
+                </div>
+              )}
+              <label className="block"><span className="label">Описание</span>
+                <textarea rows={3} value={d.body || ''} onChange={e => set({ body: e.target.value })} className="input" placeholder="Какво е, с кого, какви дейности…" /></label>
+              <div>
+                <span className="label">Рефлексия — 2–3 изречения стигат</span>
+                <div className="flex flex-wrap gap-1.5 mb-1.5">
+                  {PROMPTS.map(x => <button key={x} type="button" onClick={() => addPrompt(x)} className="text-[12px] px-2.5 py-1 rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50">+ {x.replace(': ', '')}</button>)}
+                </div>
+                <textarea rows={3} value={d.reflection || ''} onChange={e => set({ reflection: e.target.value })} className="input" />
+              </div>
+              <label className="block"><span className="label">Линк</span><input value={d.url || ''} onChange={e => set({ url: e.target.value })} className="input" placeholder="https://…" /></label>
+              <div className="grid md:grid-cols-2 gap-3">
+                <label className="block"><span className="label">Кой го вижда</span>
+                  <select value={d.visibility} onChange={e => set({ visibility: e.target.value as Visibility })} className="input">
+                    {(Object.keys(VIS) as Visibility[]).map(v => <option key={v} value={v}>{VIS[v].label}</option>)}
+                  </select><span className="block mt-1 text-[12px] text-slate-500">{VIS[d.visibility].hint}</span></label>
+                <label className="flex items-center gap-2 mt-6"><input type="checkbox" checked={!!d.featured} onChange={e => set({ featured: e.target.checked })} /><Star size={14} className="text-amber-500" /> Избрано — показва се в началото и в документа</label>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="sticky bottom-0 bg-white border-t border-slate-100 px-5 py-3 flex gap-2 justify-end">
+        )}
+        {step === 'form' && <div className="sticky bottom-0 bg-white border-t border-slate-100 px-5 py-3 flex gap-2 justify-end">
           <button type="button" onClick={onClose} className="btn-secondary">Отказ</button>
           <button type="button" disabled={busy} onClick={save} className="btn-primary inline-flex items-center gap-1.5">{busy && <Loader2 size={14} className="animate-spin" />} Запази</button>
-        </div>
+        </div>}
       </div>
     </div>
   )

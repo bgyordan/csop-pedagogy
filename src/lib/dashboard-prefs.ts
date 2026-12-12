@@ -13,6 +13,7 @@ export const DASH_WIDGETS: DashWidget[] = [
   { key: 'duty', label: 'Дежурства', hint: 'дежурните тази седмица' },
   { key: 'council', label: 'За съгласуване', hint: 'материали за предстоящ съвет' },
   { key: 'facilities', label: 'Материална база', hint: 'нови сигнали и отговори' },
+  { key: 'portfolio', label: 'Портфолио — напомняне', hint: 'от 20-то, ако този месец нищо не е добавено', notRoles: ['admin', 'secretary', 'support'] },
   { key: 'ores', label: 'Онлайн стаи (ОРЕС)', notRoles: ['secretary', 'support'] },
   { key: 'classroom', label: 'Онлайн стаи на паралелките', notRoles: ['secretary', 'support'] },
   { key: 'absent', label: 'Отсъстващи деца', notRoles: ['secretary', 'support'] },

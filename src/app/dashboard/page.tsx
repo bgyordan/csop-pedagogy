@@ -26,6 +26,7 @@ import CalendarWidget from './components/CalendarWidget'
 import { loadSchoolFileGroups } from './components/SchoolFilesCard'
 import SchoolFilesCardClient from './components/SchoolFilesCardClient'
 import FacilitiesStrip from './components/FacilitiesStrip'
+import PortfolioNudgeStrip from './components/PortfolioNudgeStrip'
 import OnlineRoomStrip from './components/OnlineRoomStrip'
 import ClassRoomStrip from './components/ClassRoomStrip'
 import IfoTodayCard from './components/IfoTodayCard'
@@ -204,6 +205,7 @@ export default async function DashboardPage() {
           !viewing && !dutyTop && show('duty') && { key: 'duty', node: <DutyStrip staffId={profile.id} role={profile.role} /> },
           !viewing && show('council') && { key: 'council', node: <CouncilStrip staffId={profile.id} /> },
           !viewing && show('facilities') && { key: 'facilities', node: <FacilitiesStrip profile={profile} /> },
+          !viewing && show('portfolio') && { key: 'portfolio', node: <PortfolioNudgeStrip profile={profile} /> },
           show('ores') && { key: 'ores', node: <OnlineRoomStrip profile={profile} currentYearId={currentYear.id} /> },
           show('classroom') && { key: 'classroom', node: <ClassRoomStrip profile={profile} currentYearId={currentYear.id} /> },
           !isSecretary && profile.role !== 'support' && show('absent') && { key: 'absent', node: <StudentAbsentStrip profile={profile} currentYearId={currentYear.id} /> },
