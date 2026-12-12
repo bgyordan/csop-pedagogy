@@ -25,9 +25,9 @@ export function header(): any[] {
           new Paragraph({ children: [new ImageRun({ data: Uint8Array.from(atob(CSOP_LOGO_B64), c => c.charCodeAt(0)), transformation: { width: 60, height: 60 }, type: 'jpg' })] }),
         ] }),
         new TableCell({ borders: noB, verticalAlign: 'center', children: [
-          new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'Център за специална образователна подкрепа – гр. Варна', bold: true, size: 24 })] }),
-          new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'ул. „Петко Стайнов" №7, гр. Варна', size: 20, italics: true })] }),
-          new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'e-mail: info-400052@edu.mon.bg · тел. 052 619 456, 0878 521 823', size: 20, italics: true })] }),
+          new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'Център за специална образователна подкрепа – гр. Варна', bold: true, size: 24, font: 'Times New Roman' })] }),
+          // контактите на ЕДИН ред (адрес, имейл, телефони); телефоните — с неразделими интервали, за да не се пренасят
+          new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'ул. „Петко Стайнов“ №7, Варна · info-400052@edu.mon.bg · тел. 052\u00A0619\u00A0456, 0878\u00A0521\u00A0823', size: 19, italics: true, font: 'Times New Roman' })] }),
         ] }),
       ] }) ],
     }),

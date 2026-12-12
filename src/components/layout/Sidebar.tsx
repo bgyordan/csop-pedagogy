@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Users, FileText, BookOpen, ScrollText,
   Calendar, Shield, UserCircle, LogOut,
   Building2, Menu, X, GitBranch, BarChart3,
-  Inbox, ClipboardList, ListChecks, FileSignature, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Lightbulb, Cake, HeartHandshake } from 'lucide-react'
+  Inbox, ClipboardList, ListChecks, FileSignature, FilePen, Package, Star, Globe, CalendarClock, ChevronDown, Images, Sprout, HeartPulse, Settings, GraduationCap, CalendarDays, School, FolderOpen, UserX, ClipboardCheck, ArrowLeftRight, Dumbbell, Wrench, Activity, IdCard, Library, MessagesSquare, Calculator, ShieldAlert, MonitorSmartphone, Bell, CalendarCheck, Award, BookMarked, BookUser, Landmark, Search, Lightbulb, Cake, HeartHandshake } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { UserRole, ROLE_LABELS } from '@/types'
 import WhatsNewModal from './WhatsNewModal'
@@ -45,6 +45,8 @@ const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard size={16} /> },
   // Моят профил — всичко лично на едно място: данни, класове, оценяване, контролна дейност, проф. портфолио, документи
   { href: '/profile', label: 'Моят профил', icon: <IdCard size={16} />, also: ['/my-files'] },
+  // Генератор на заповеди — на видно място за ръководството (иначе е само вътре в „Заповеди“)
+  { href: '/orders/generator', label: 'Генератор на заповеди', icon: <FilePen size={16} />, roles: ['admin', 'director', 'zdud'] },
   // ── УПРАВАТА: основните регистри в една група, отворена по подразбиране ──
   // (инструментите за децата — PECS, РЕМЕЛКА, материали, банка с уроци… — са в „За часа“, както при колегите)
   {
@@ -170,8 +172,6 @@ const navItems: NavItem[] = [
       // Констативните протоколи, Оценяването (ДТВ, атестиране) и Професионалното портфолио на колегите са в „Моят профил“
       // кабинети, проекти, събития и материали със снимки (бившето „Портфолио“; професионалното е в „Атестиране и развитие“)
       { href: '/portfolio', label: 'Кабинети и дейности', icon: <Images size={14} />, roles: ['coordinator', 'psychologist', 'speech_therapist', 'rehabilitator', 'class_teacher', 'teacher', 'educator', 'admin', 'zdud', 'director'] },
-      // Старият генератор — временно (колегите го търсят). Новото: досие → „Документи“ → „Нов документ“. Да се махне, щом всички минат на бланките.
-      { href: '/generator', label: 'Генератор (стар)', icon: <FileText size={14} />, roles: ['class_teacher', 'teacher', 'educator', 'psychologist', 'speech_therapist', 'rehabilitator'] },
     ],
   },
   // Сграда — физкултурен салон и сигнали за помещенията (управата има салона в „Учебен процес“, базата — отделен ред)
@@ -240,6 +240,7 @@ const navItems: NavItem[] = [
   { href: '/admin', label: 'Администрация', icon: <Settings size={16} />, roles: ['admin', 'zdud'] },
   { href: '/correspondence', label: 'Регистър', icon: <Inbox size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
   { href: '/orders', label: 'Заповеди', icon: <ClipboardList size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
+  { href: '/orders/generator', label: 'Генератор на заповеди', icon: <FilePen size={16} />, roles: ['secretary'], section: 'delo' },
   { href: '/contracts', label: 'Договори', icon: <FileSignature size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
   // „Обществени поръчки“ — скрито: поръчките се водят в АОП (страницата /procurements и данните остават)
   // { href: '/procurements', label: 'Обществени поръчки', icon: <Package size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
@@ -278,6 +279,9 @@ interface SidebarProps {
 }
 export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, userPosition = '', hasClass: hasClassProp, therapyRole: therapyRoleProp }: SidebarProps) {
   const pathname = usePathname()
+  // страницата принадлежи на по-точен ред от менюто (напр. /orders/generator, не /orders) → по-общият не свети
+  const allHrefs = navItems.flatMap(i => [i.href, ...(i.children || []).map(k => k.href)]).filter(h => h.startsWith('/'))
+  const moreSpecific = (h: string) => allHrefs.some(x => x.length > h.length && x.startsWith(h + '/') && (pathname === x || pathname.startsWith(x + '/')))
   const router = useRouter()
   const supabase = createClient()
    const [mobileOpen, setMobileOpen] = useState(false)
@@ -497,7 +501,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   // се монтираше наново при всяко рендериране — тогава разгъването не може да е плавно. Без hooks вътре!
   function NavGroup({ item }: { item: NavItem }) {
     const kids = item.children || []
-    const kidActive = (k: NavItem) => [k.href, ...(k.also || [])].some(h => pathname === h || pathname.startsWith(h + '/'))
+    const kidActive = (k: NavItem) => [k.href, ...(k.also || [])].some(h => pathname === h || (pathname.startsWith(h + '/') && !moreSpecific(h)))
     const hasActiveChild = kids.some(kidActive)
     const open = openKey === item.href && !isMini
     return (
@@ -547,7 +551,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
     : null
   const settingsItems = visibleItems.filter(item => item.section === 'settings')
   const settingsActive = settingsItems.some(i => pathname === i.href || pathname.startsWith(i.href + '/'))
-  const isActive = (h: string) => pathname === h || pathname.startsWith(h + '/')
+  const isActive = (h: string) => pathname === h || (pathname.startsWith(h + '/') && !moreSpecific(h))
   // Менюто горе: същите групи; логото води към Начало, „Моят профил“ е в профила вдясно
   const toTop = (i: NavItem): TopEntry => ({
     key: i.href, label: i.label, icon: i.icon,
@@ -571,7 +575,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   }, [pathname])
   function NavLink({ item }: { item: NavItem }) {
     const also = item.also || []
-    const active = [item.href, ...also].some(h => pathname === h || pathname.startsWith(h + '/'))
+    const active = [item.href, ...also].some(h => pathname === h || (pathname.startsWith(h + '/') && !moreSpecific(h)))
     return (
       <div className="relative group/row">
         <Link href={item.href} onClick={() => setMobileOpen(false)} title={isMini ? item.label : undefined} className={cn(itemCls(active), !isMini && item.href !== '/dashboard' && 'pr-9')}>
