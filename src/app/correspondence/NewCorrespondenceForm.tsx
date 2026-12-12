@@ -418,7 +418,7 @@ export default function NewCorrespondenceForm({
               orderNumber, absentName: fromWhom || '', absentPosition: '',
                             ktArticle, ktParts: partsUsed, dateFrom: leaveFirst || docDate, dateTo: leaveLast || docDate, workDays: 0,
               periods: separateDays && leavePeriods.length > 1 ? leavePeriods : undefined,
-              leaveRef: `Заявление вх. № ${docNumber}`, zdudName: inst().zdud,
+              leaveRef: `заявление вх. № ${docNumber}`, zdudName: inst().zdud,
             })
           } catch (_) {}
         }

@@ -8,6 +8,7 @@ import { Search, CornerDownLeft, Star, Clock, Users, UserCircle, FileText, X, Pl
 import { createClient } from '@/lib/supabase/client'
 import { cn, getFullName } from '@/lib/utils'
 import { useFavorites, useRecent, rememberVisit, type NavEntry } from './nav-memory'
+import { likeSafe } from '@/lib/search'
 
 type Result = { key: string; kind: 'page' | 'recent' | 'student' | 'staff' | 'action'; label: string; hint?: string; href: string }
 
@@ -54,7 +55,7 @@ export default function CommandPalette({ pages, canSearchStaff, open, onClose }:
     let off = false
     const t = setTimeout(async () => {
       const parts = term.split(/\s+/).slice(0, 3)
-      const like = (col: string) => parts.map(p => `${col}.ilike.%${p.replace(/[%,()]/g, '')}%`)
+      const like = (col: string) => parts.map(p => `${col}.ilike.%${likeSafe(p)}%`)
       const studentsQ = supabase.from('students').select('id, first_name, middle_name, last_name, status')
         .or([...like('first_name'), ...like('last_name')].join(',')).limit(30)
       const staffQ = canSearchStaff

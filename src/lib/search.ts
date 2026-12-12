@@ -51,8 +51,13 @@ export function smartMatch(text: string | null | undefined, q: string | null | u
   return variants.some(v => hay.includes(v))
 }
 
+/** Текст за ilike: махат се знаците, които чупят .or(...) филтъра или са шаблон (%), а „_“ се търси буквално */
+export function likeSafe(s: string): string {
+  return s.replace(/[,()%*\\]/g, ' ').trim().replace(/_/g, '\\_')
+}
+
 /** За заявки към базата (.or(...ilike...)) — вариантите без знаци, които чупят филтъра */
 export function ilikeVariants(q: string): string[] {
-  const out = searchVariants(q).map(v => v.replace(/[,()%*\\]/g, ' ').trim()).filter(Boolean)
+  const out = searchVariants(q).map(likeSafe).filter(Boolean)
   return out.length ? out : ['']
 }
