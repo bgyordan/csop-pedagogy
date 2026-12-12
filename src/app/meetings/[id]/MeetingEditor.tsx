@@ -401,7 +401,7 @@ export default function MeetingEditor(props: {
                 </Field>
               </div>
             </Card>
-            <Card title="Материали" icon={<FolderOpen size={16} />} sub="Колегите ги четат предварително и натискат „Запознах се“.">
+            <Card title="Материали" icon={<FolderOpen size={16} />} sub="Колегите ги четат предварително в „За съгласуване“">
               {m.council_set_id ? (
                 <div className="flex items-center gap-2">
                   <Link href="/council" className="flex-1 text-sm text-blue-700 hover:underline truncate">{sets.find(s => s.id === m.council_set_id)?.title || 'Комплект материали'} →</Link>

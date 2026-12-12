@@ -3,9 +3,9 @@ import { ClipboardCheck, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { sofiaToday } from '@/lib/today-absences'
 
-// „За съгласуване“ на таблото на всички: активните комплекти (педагогически съвет и др.),
-// с които служителят още НЕ се е запознал (или има нови файлове след това). Ако няма — нищо.
-export default async function CouncilStrip({ staffId }: { staffId: string }) {
+// „За съгласуване“ на таблото на всички: предстоящите заседания с качени материали — до датата на заседанието.
+// Без „Запознах се“: колегите преглеждат документите тук, а се подписват в списъка на заседанието.
+export default async function CouncilStrip({ staffId: _staffId }: { staffId: string }) {
   const supabase = await createClient()
   const today = sofiaToday()
   const load = (cols: string) => supabase.from('council_sets')
@@ -17,20 +17,10 @@ export default async function CouncilStrip({ staffId }: { staffId: string }) {
   const sets: any[] = res.data || []
   if (sets.length === 0) return null
   const ids = sets.map((s: any) => s.id)
-  const [{ data: files }, acksRes] = await Promise.all([
-    supabase.from('council_files').select('set_id, created_at').in('set_id', ids),
-    supabase.from('council_acks').select('set_id, acked_at').eq('staff_id', staffId).in('set_id', ids),
-  ])
-  const count: Record<string, number> = {}, last: Record<string, number> = {}
-  ;(files || []).forEach((f: any) => {
-    count[f.set_id] = (count[f.set_id] || 0) + 1
-    last[f.set_id] = Math.max(last[f.set_id] || 0, Date.parse(f.created_at) || 0)
-  })
-  const acked: Record<string, number> = {}
-  ;(acksRes.data || []).forEach((a: any) => { acked[a.set_id] = Date.parse(a.acked_at) || 0 })
-  const ackOn = !acksRes.error
-
-  const todo = sets.filter((s: any) => count[s.id] > 0 && (!ackOn || !(acked[s.id] >= last[s.id])))
+  const { data: files } = await supabase.from('council_files').select('set_id').in('set_id', ids)
+  const count: Record<string, number> = {}
+  ;(files || []).forEach((f: any) => { count[f.set_id] = (count[f.set_id] || 0) + 1 })
+  const todo = sets.filter((s: any) => count[s.id] > 0)
   if (todo.length === 0) return null
 
   const fmt = (d: string) => d.split('-').reverse().slice(0, 2).join('.')
@@ -48,9 +38,8 @@ export default async function CouncilStrip({ staffId }: { staffId: string }) {
           <div className="text-[13px] text-slate-500 mt-0.5 space-y-0.5">
             {todo.map((s: any) => (
               <div key={s.id} className="truncate">
-                {s.title}{s.event_date ? ` · ${fmt(s.event_date)}` : ''}{s.event_time ? ` · ${String(s.event_time).slice(0, 5)} ч.` : ''} · {count[s.id]} {count[s.id] === 1 ? 'файл' : 'файла'}
+                {s.title}{s.event_date ? ` · ${fmt(s.event_date)}` : ''}{s.event_time ? ` · ${String(s.event_time).slice(0, 5)} ч.` : ''} · {count[s.id]} {count[s.id] === 1 ? 'документ' : 'документа'}
                 {s.event_date && <span className="text-amber-700"> · {when(s.event_date)}</span>}
-                {ackOn && acked[s.id] ? <span className="text-amber-700"> · нови файлове</span> : null}
               </div>
             ))}
           </div>
