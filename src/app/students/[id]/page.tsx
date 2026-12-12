@@ -32,6 +32,7 @@ import FillEplrButton from './FillEplrButton'
 import { Card, Tile } from '@/app/profile/parts'
 import { MERGED_ATTACHMENT_TYPES } from '@/lib/student-doc-scans'
 import { isOresActive, todaySofia, ORES_ACTIVE_COLS } from '@/lib/ores'
+import { canOpenChild } from '@/lib/child-access'
 
 const ATTACHMENT_TYPE_LABELS: Record<string, string> = {
   enrollment_application: 'Заявление за прием',
@@ -90,6 +91,8 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   ])
 
   if (!student) notFound()
+  // по линк — само ако работиш с детето (или го виждаш по длъжност); иначе обратно към списъка
+  if (!(await canOpenChild(supabase, profile as any, id))) redirect('/students')
 
   const canManage = ['admin', 'zdud'].includes(profile?.role || '')
   // „по образец“: назначеният на мястото на титуляр има и неговите деца/паралелки
