@@ -59,6 +59,7 @@ export default function EditOrderModal({ item, nomenclature = [], onClose }: Pro
       const filePath = `orders/${Date.now()}.${ext}`
       const { error: uploadError } = await supabase.storage.from('documents').upload(filePath, newFile, { upsert: true })
       if (!uploadError) { fileUrl = filePath; fileName = newFile.name }
+      else notify('Файлът НЕ се качи — записът е без файл. Опитайте пак от „качи файл“ на реда.', 'error')
     }
 
         const { error } = await supabase.from('orders').update({

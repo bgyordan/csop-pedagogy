@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { todayIso } from '@/lib/contracts'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { insertNumberedOrder } from '@/lib/delo-seq'
@@ -86,7 +87,7 @@ export default function NewOrderForm({ currentUserId, students, staff, nomenclat
   const [itemSearch, setItemSearch] = useState('')
   const [title, setTitle] = useState('')
   const [staffId, setStaffId] = useState('')
-  const [orderDate, setOrderDate] = useState(reserved?.date || new Date().toISOString().split('T')[0])
+  const [orderDate, setOrderDate] = useState(reserved?.date || todayIso())
   const [description, setDescription] = useState<string>(reserved?.description || '')
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [nextNumVal, setNextNumVal] = useState<number | null>(null)
@@ -152,10 +153,10 @@ export default function NewOrderForm({ currentUserId, students, staff, nomenclat
     setItemSearch('')
     setTitle('')
     setStaffId('')
-    setOrderDate(new Date().toISOString().split('T')[0])
+    setOrderDate(todayIso())
     setDescription('')
     setUploadedFile(null)
-    refreshNext(new Date().toISOString().split('T')[0])
+    refreshNext(todayIso())
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -172,6 +173,7 @@ export default function NewOrderForm({ currentUserId, students, staff, nomenclat
       const filePath = `orders/${Date.now()}.${ext}`
       const { error: uploadError } = await supabase.storage.from('documents').upload(filePath, uploadedFile, { upsert: true })
       if (!uploadError) { fileUrl = filePath; fileName = uploadedFile.name }
+      else notify('Файлът НЕ се качи — записът е без файл. Опитайте пак от „качи файл“ на реда.', 'error')
     }
 
     const row = {

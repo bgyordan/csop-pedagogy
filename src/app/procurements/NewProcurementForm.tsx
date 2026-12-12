@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { todayIso } from '@/lib/contracts'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { X, Loader2 } from 'lucide-react'
@@ -35,7 +36,7 @@ export default function NewProcurementForm({ currentUserId, onClose, onSaved }: 
   const [procedureType, setProcedureType] = useState('direct')
   const [estimatedValue, setEstimatedValue] = useState('')
   const [cpvCode, setCpvCode] = useState('')
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0])
+  const [date, setDate] = useState(todayIso())
   const [description, setDescription] = useState('')
 
   async function handleSubmit(e: React.FormEvent) {

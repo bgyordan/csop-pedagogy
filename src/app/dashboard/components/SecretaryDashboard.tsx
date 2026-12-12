@@ -4,14 +4,14 @@ import { AlertTriangle, ArrowDownLeft, ArrowUpRight, ClipboardList, FileSignatur
 import ReserveNumberCard from './ReserveNumberCard'
 import SharedFiles from './SharedFiles'
 import SubsActionsCard from './SubsActionsCard'
+import { contractStatus, effectiveEndOf, todayIso } from '@/lib/contracts'
 
 // Таблото на деловодството (Ванина): бързи бутони · регистрите с „без файл“ · споделено от колеги · срокове
 export default async function SecretaryDashboard({ profile, showShared = true }: any) {
   const supabase = await createClient()
   const now = new Date()
   const currentYear = now.getFullYear()
-  const today = now.toISOString().split('T')[0]
-  const in30days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+  const today = todayIso()   // днешната дата в София (не UTC — след полунощ иначе е „вчера“)
   // Деловодна година (15.09–14.09)
   const _m = now.getMonth() + 1, _d = now.getDate()
   const deloStartYear = (_m > 9 || (_m === 9 && _d >= 15)) ? currentYear : currentYear - 1
@@ -34,7 +34,7 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
     { data: lastContract },
     { count: contractCount },
     { count: contractNoFile },
-    { data: expiringContracts },
+    { data: contractsAll },
     { data: enrollments },
     { data: couds },
   ] = await Promise.all([
@@ -50,10 +50,18 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
     supabase.from('contracts').select('number, date, subject, counterparty').order('created_at', { ascending: false }).limit(1),
     supabase.from('contracts').select('*', { count: 'exact', head: true }),
     supabase.from('contracts').select('*', { count: 'exact', head: true }).is('file_url', null),
-    supabase.from('contracts').select('number, subject, counterparty, end_date').gte('end_date', today).lte('end_date', in30days).order('end_date'),
+    // изтичащите — по същите правила като „Договори“ и камбанката (анекси, „просто изтича“, предизвестие, прекратени)
+    supabase.from('contracts').select('*'),
     supabase.from('student_attachments').select('student_id').eq('doc_type', 'enrollment_application'),
     supabase.from('student_attachments').select('student_id').eq('doc_type', 'coud_application'),
   ])
+
+  // основните договори със статус „Изтича“ (действащият край — с анексите им)
+  const allC = (contractsAll || []) as any[]
+  const expiringContracts = allC.filter(c => !c.parent_id).map(c => {
+    const st = contractStatus(c, effectiveEndOf(c, allC.filter(a => a.parent_id === c.id)), today)
+    return { ...c, st }
+  }).filter(c => c.st.status === 'expiring').sort((a, b) => (a.st.daysLeft ?? 0) - (b.st.daysLeft ?? 0))
 
   const registers = [
     { label: 'Входящи', icon: ArrowDownLeft, count: incomingCount, year: deloLabel, last: lastIncoming?.[0]?.number, sub: lastIncoming?.[0]?.subject,
@@ -146,7 +154,7 @@ export default async function SecretaryDashboard({ profile, showShared = true }:
               </div>
               <div className="p-2 dash-scroll">
                 {expiringContracts.map((c, idx) => {
-                  const days = Math.ceil((new Date(c.end_date).getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+                  const days = c.st.daysLeft ?? 0
                   return (
                     <div key={idx} className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl hover:bg-slate-50">
                       <div className="min-w-0">

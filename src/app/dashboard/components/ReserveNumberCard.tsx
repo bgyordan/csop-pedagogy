@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { todayIso } from '@/lib/contracts'
 import { createClient } from '@/lib/supabase/client'
 import { insertNumberedOrder, insertNumberedCorrespondence } from '@/lib/delo-seq'
 import { Bookmark, Loader2, Check, ArrowDownLeft, ArrowUpRight, ClipboardList } from 'lucide-react'
@@ -21,7 +22,7 @@ export default function ReserveNumberCard({ profileId }: { profileId: string }) 
 
   async function reserve() {
     setBusy(true); setResult(null)
-    const dateISO = new Date().toISOString().split('T')[0]
+    const dateISO = todayIso()
     // номерът се дава при самия запис — пази от двоен номер при едновременно вписване
     const res = kind === 'order'
       ? await insertNumberedOrder(supabase, dateISO, { title: 'Резервиран номер', description: note.trim() || null, is_reserved: true, created_by: profileId })

@@ -308,7 +308,7 @@ export default function ContractForm({ item, contracts, staff, currentUserId, on
                     <div className="text-sm text-slate-600">Последен ден за предизвестие: <b className="tabular-nums text-slate-800">{noticeBy.split('-').reverse().join('.')}</b>
                       {autoRenew && <span className="text-slate-400"> — иначе договорът се подновява</span>}</div>
                   )}
-                  {daysLeft !== null && daysLeft < 30 && !terminatedOn && (
+                  {daysLeft !== null && !terminatedOn && (daysLeft < 0 || (remindDays !== '0' && daysLeft <= (parseInt(remindDays) || 30))) && (
                     <div className={`text-sm px-4 py-2.5 rounded-xl border ${daysLeft < 0 ? 'bg-slate-50 text-slate-600 border-slate-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
                       {daysLeft < 0 ? `Приключил преди ${Math.abs(daysLeft)} дни` : `Изтича след ${daysLeft} дни`}
                     </div>
