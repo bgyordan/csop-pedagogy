@@ -179,8 +179,12 @@ export default function MyScheduleEditor({ academicYearId, term, classes, studen
   }
 
   async function save() {
+    // защита: ако един и същ час е записан в две паралелки, редакторът показва само едната — записът би изтрил другата
+    const seenCell = new Set<string>(); let dupCells = 0
+    initialSlots.filter(s => s.holderType === 'class').forEach(s => { const k = `${s.day}-${s.period}`; if (seenCell.has(k)) dupCells++; else seenCell.add(k) })
+    if (dupCells > 0) { toast(`В разписанието има ${dupCells} ${dupCells === 1 ? 'час, записан' : 'часа, записани'} в две паралелки едновременно. За да не се изтрие нищо, записът е спрян — обърнете се към ЗДУД.`, 'error'); return }
     const n = Object.keys(allCollisions).length
-    if (n > 0 && !await confirmDialog(`Има ${n} колизии (виж червеното каре). Да запазя ли все пак?`)) return
+    if (n > 0 && !await confirmDialog(`Има засичане с друг учител в ${n} ${n === 1 ? 'час' : 'часа'} (виж червеното каре). Да опитам ли все пак?`)) return
     setSaving(true)
     const cells: MyCell[] = Object.entries(grid).map(([key, v]) => {
       const [day, period] = key.split('-').map(Number)

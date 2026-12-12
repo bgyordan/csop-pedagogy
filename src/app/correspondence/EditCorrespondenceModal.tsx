@@ -108,6 +108,7 @@ export default function EditCorrespondenceModal({ item, onClose, staff = [] }: P
       const filePath = `correspondence/${currentYear}/${Date.now()}.${ext}`
       const { error: uploadError } = await supabase.storage.from('documents').upload(filePath, newFile, { upsert: true })
       if (!uploadError) { fileUrl = filePath; fileName = newFile.name }
+      else notify('Файлът НЕ се качи — записът е без файл. Опитайте пак от „качи файл“ на реда.', 'error')
     }
 
         const { error } = await supabase.from('correspondence').update({

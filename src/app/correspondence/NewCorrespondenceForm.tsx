@@ -1,5 +1,6 @@
 'use client'
 import React, { useState, useRef, useEffect, useMemo } from 'react'
+import { todayIso } from '@/lib/contracts'
 import { smartMatch } from '@/lib/search'
 import { canSubstitute, canBeSubstituted } from '@/lib/pedagogues'
 import { useRouter } from 'next/navigation'
@@ -131,7 +132,7 @@ export default function NewCorrespondenceForm({
   useFormKeys(rootRef, onClose)
   const [scenario, setScenario] = useState<string | null>(null)
   const [folderIndex, setFolderIndex] = useState('')
-  const [docDate, setDocDate] = useState(reserved?.date || new Date().toISOString().split('T')[0])
+  const [docDate, setDocDate] = useState(reserved?.date || todayIso())
   // подсказки за „От кого“ / „До кого“: колегите (по име) + институциите
   const personSuggestions = useMemo<string[]>(() => [
     ...staff.map(x => `${x.first_name} ${x.last_name}`).sort((a, b) => a.localeCompare(b, 'bg')),
@@ -361,6 +362,7 @@ export default function NewCorrespondenceForm({
       const filePath = `correspondence/${currentYear}/${direction}/${Date.now()}.${ext}`
       const { error: uploadError } = await supabase.storage.from('documents').upload(filePath, uploadedFile, { upsert: true })
       if (!uploadError) { fileUrl = filePath; fileName = uploadedFile.name }
+      else notify('Файлът НЕ се качи — записът е без файл. Опитайте пак от „качи файл“ на реда.', 'error')
     }
     const row = {
       number: docNumber,
@@ -374,7 +376,9 @@ export default function NewCorrespondenceForm({
         ? `Заместник: ${(staff.find(x => x.id === substituteId)?.first_name || '')} ${(staff.find(x => x.id === substituteId)?.last_name || '')}, ${leaveLabel}${description ? ' · ' + description : ''}`.trim()
         : (isVacation && separateDays && leaveLabel)
           ? `Отпуск в периоди: ${leaveLabel}${description ? ' · ' + description : ''}`
-          : (description || null),
+          : (isVacation && leaveLabel)
+            ? `Отпуск: ${leaveLabel}${description ? ' · ' + description : ''}`   // периодът се пази и в самия документ
+            : (description || null),
       file_url: fileUrl || null,
       file_name: fileName || null,
       student_id: studentId || null,
@@ -435,7 +439,26 @@ export default function NewCorrespondenceForm({
           ? await supabase.from('substitutions').select('date_from, date_to').eq('absent_staff_id', staffId)
               .lte('date_from', all.reduce((a, p) => p.to > a ? p.to : a, all[0].to)).gte('date_to', all.reduce((a, p) => p.from < a ? p.from : a, all[0].from))
           : { data: [] as any[] }
-        const periods = all.filter(p => !(existing || []).some((e: any) => p.from <= e.date_to && p.to >= e.date_from))
+        // застъпените дни се изрязват (не се въвеждат втори път), останалите се записват
+        const addD = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+        const periods: { from: string; to: string }[] = []
+        for (const p of all) {
+          let segs = [{ from: p.from, to: p.to }]
+          for (const e of (existing || []) as any[]) {
+            segs = segs.flatMap(s => {
+              if (s.to < e.date_from || s.from > e.date_to) return [s]
+              const out: { from: string; to: string }[] = []
+              if (s.from < e.date_from) out.push({ from: s.from, to: addD(e.date_from, -1) })
+              if (s.to > e.date_to) out.push({ from: addD(e.date_to, 1), to: s.to })
+              return out
+            })
+          }
+          periods.push(...segs)
+        }
+        const cutDays = periods.length !== all.length || periods.some((p, i) => all[i] && (p.from !== all[i].from || p.to !== all[i].to))
+        if (cutDays) notify(periods.length
+          ? `Част от периода вече е въведена в „Отсъствия и замествания“ — добавени са само: ${periods.map(p => p.from === p.to ? p.from.split('-').reverse().join('.') : `${p.from.split('-').reverse().join('.')}–${p.to.split('-').reverse().join('.')}`).join(', ')}.`
+          : 'Целият период вече е въведен в „Отсъствия и замествания“ — там не се добавя нищо ново.', 'success')
         if (periods.length > 0) {
           // crypto.randomUUID липсва при отваряне без https (напр. по IP адрес) — тогава ръчно
           const uuid = () => (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID()
@@ -504,7 +527,7 @@ export default function NewCorrespondenceForm({
     if (saveAction === 'save_new') {
       setScenario(null); setFolderIndex('')
       setSeparateDays(false); setLeaveRanges([]); setRFrom(''); setRTo('')
-      setDocDate(new Date().toISOString().split('T')[0])
+      setDocDate(todayIso())
       setFromWhom(''); setToWhom(''); setSubject(''); setDescription('')
       setStudentId(''); setStaffId(''); setUploadedFile(null)
       setGuardians([])
