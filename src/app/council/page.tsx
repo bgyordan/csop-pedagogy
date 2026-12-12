@@ -30,33 +30,25 @@ export default async function CouncilPage() {
 
   const setIds = (sets || []).map((s: any) => s.id)
   const filesBySet: Record<string, any[]> = {}
-  const acksBySet: Record<string, { staffId: string; at: string }[]> = {}
-  let acksOn = false
+  const bodyBySet: Record<string, string> = {}
   if (setIds.length > 0) {
-    const [{ data: files }, acksRes] = await Promise.all([
+    const [{ data: files }, mtg] = await Promise.all([
       supabase.from('council_files')
         .select('id, set_id, name, description, path, size, mime_type, created_at')
         .in('set_id', setIds).order('created_at', { ascending: true }),
-      supabase.from('council_acks').select('set_id, staff_id, acked_at').in('set_id', setIds),
+      // видът на заседанието — от заседанието, към което е вързан комплектът (ПС / ОС / КЕ)
+      supabase.from('mtg_meetings').select('council_set_id, body').in('council_set_id', setIds),
     ])
     ;(files || []).forEach((f: any) => { (filesBySet[f.set_id] ||= []).push(f) })
-    // ако таблицата council_acks още я няма — „Запознах се“ просто не се показва
-    acksOn = !acksRes.error
-    ;(acksRes.data || []).forEach((a: any) => { (acksBySet[a.set_id] ||= []).push({ staffId: a.staff_id, at: a.acked_at }) })
+    ;(mtg.data || []).forEach((m: any) => { if (m.council_set_id) bodyBySet[m.council_set_id] = m.body })
   }
-
-  // за управата: кой трябва да се запознае (активните служители с достъп, без помощния персонал)
-  const { data: people } = canManage
-    ? await supabase.from('staff_profiles').select('id, first_name, last_name, role')
-        .eq('is_active', true).not('user_id', 'is', null).neq('role', 'support').order('first_name')
-    : { data: [] as any[] }
 
   const groups = (sets || []).map((s: any) => ({
     id: s.id, title: s.title, eventDate: s.event_date, eventTime: s.event_time ? String(s.event_time).slice(0, 5) : null, isArchived: s.is_archived,
+    body: bodyBySet[s.id] || null,
     files: (filesBySet[s.id] || []).map((f: any) => ({
       id: f.id, name: f.name, description: f.description, path: f.path, size: f.size, mime: f.mime_type || '', createdAt: f.created_at,
     })),
-    acks: acksBySet[s.id] || [],
   }))
 
   return (
@@ -68,7 +60,7 @@ export default async function CouncilPage() {
         </div>
         <div>
           <h1 className="text-xl md:text-2xl font-semibold text-slate-800 tracking-tight">Материали за съгласуване</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Документи за преглед преди педагогически съвет — прочетете ги и натиснете „Запознах се“</p>
+          <p className="text-sm text-slate-500 mt-0.5">Документи за преглед преди заседанията</p>
         </div>
         <Link href="/meetings" className="ml-auto hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-600 hover:bg-slate-50 shrink-0">
           <Landmark size={15} /> Заседания и протоколи
@@ -78,9 +70,7 @@ export default async function CouncilPage() {
         groups={groups}
         canManage={canManage}
         meId={me.id}
-        acksOn={acksOn}
         timeOn={timeOn}
-        people={(people || []).map((p: any) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` }))}
       />
     </div>
   )

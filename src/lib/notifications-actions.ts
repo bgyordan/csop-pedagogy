@@ -36,25 +36,18 @@ export async function getNotifications(): Promise<Notice[]> {
   const safe = async (fn: () => Promise<Notice[]>): Promise<Notice[]> => { try { return await fn() } catch { return [] } }
 
   const parts: Notice[][] = await Promise.all([
-    // 1. Документи за съгласуване, с които още не съм се запознал (или има нови файлове)
+    // 1. Нови материали за предстоящо заседание („За съгласуване“) — звъни веднъж за всеки нов документ
     safe(async () => {
       const { data: sets, error } = await supabase.from('council_sets').select('id, title, event_date')
         .eq('is_archived', false).or(`event_date.is.null,event_date.gte.${today}`)
       if (error || !sets?.length) return []
-      const ids = sets.map((s: any) => s.id)
-      const [{ data: files }, acks] = await Promise.all([
-        supabase.from('council_files').select('set_id, created_at').in('set_id', ids),
-        supabase.from('council_acks').select('set_id, acked_at').eq('staff_id', me.id).in('set_id', ids),
-      ])
-      if (acks.error) return []
+      const { data: files } = await supabase.from('council_files').select('set_id, created_at').in('set_id', sets.map((s: any) => s.id))
       const last: Record<string, number> = {}
       ;(files || []).forEach((f: any) => { last[f.set_id] = Math.max(last[f.set_id] || 0, Date.parse(f.created_at) || 0) })
-      const acked: Record<string, number> = {}
-      ;(acks.data || []).forEach((a: any) => { acked[a.set_id] = Date.parse(a.acked_at) || 0 })
-      return sets.filter((s: any) => last[s.id] && !(acked[s.id] >= last[s.id])).map((s: any) => ({
+      return sets.filter((s: any) => last[s.id]).map((s: any) => ({
         key: `council:${s.id}:${last[s.id]}`, tone: 'blue' as const,
         title: `За съгласуване: ${s.title}`,
-        hint: s.event_date ? `заседание на ${dm(s.event_date)}` : 'запознайте се с документите',
+        hint: s.event_date ? `заседание на ${dm(s.event_date)}` : 'нови документи',
         href: '/council',
       }))
     }),

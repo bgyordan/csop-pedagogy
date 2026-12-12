@@ -1,6 +1,6 @@
 'use client'
 // „Към ПС“: качва генерирания Word в „Материали за съгласуване“ (комплект за педагогически съвет),
-// където служителите го четат и натискат „Запознах се“.
+// където служителите го четат преди заседанието.
 import { useState } from 'react'
 import Link from 'next/link'
 import { Send, Loader2, X, Check } from 'lucide-react'
@@ -71,7 +71,7 @@ export default function CouncilSend({ make, meId, label = 'Към ПС', desc }:
               </div>
             ) : (
               <>
-                <p className="text-sm text-slate-500">Документът отива в „Материали за съгласуване“ — служителите го четат и натискат „Запознах се“.</p>
+                <p className="text-sm text-slate-500">Документът отива в „Материали за съгласуване“ — служителите го четат преди заседанието.</p>
                 {sets === null ? <Loader2 size={16} className="animate-spin text-slate-400" /> : (
                   <select className="input w-full" value={setId} onChange={e => setSetId(e.target.value)}>
                     {sets.map(s => <option key={s.id} value={s.id}>{s.title}{s.event_date ? ` — ${dmy(s.event_date)}` : ''}</option>)}
