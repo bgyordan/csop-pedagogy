@@ -5,6 +5,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { actingFor } from '@/lib/acting'
 
 async function guard(studentId: string): Promise<{ ok: true; yearId: string; classTeacherId: string | null } | { ok: false; error: string }> {
   const supabase = await createClient()
@@ -20,7 +21,9 @@ async function guard(studentId: string): Promise<{ ok: true; yearId: string; cla
     ? await db.from('class_teacher_assignments').select('staff_id').eq('class_id', enr.class_id).eq('academic_year_id', year.id)
     : { data: [] as any[] }
   const ctIds = (cts || []).map((c: any) => c.staff_id as string)
-  const allowed = ['admin', 'zdud', 'director'].includes(me.role) || me.is_coordinator === true || ctIds.includes(me.id)
+  // „по образец“: назначеният на мястото на класния — и той
+  const act = (await actingFor(me.id)).ids
+  const allowed = ['admin', 'zdud', 'director'].includes(me.role) || me.is_coordinator === true || ctIds.some(id => act.includes(id))
   if (!allowed) return { ok: false, error: 'ЕПЛР екипа го определят управата, координаторът и класният ръководител на паралелката' }
   return { ok: true, yearId: year.id, classTeacherId: ctIds[0] || null }
 }

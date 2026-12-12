@@ -1,5 +1,6 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
+import { actingFor } from '@/lib/acting'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { periodsOverlap, PERIOD_LABEL } from '@/lib/periods'
@@ -21,6 +22,12 @@ export interface MyCell {
 // Пише слотове в class_schedules (за паралелки) и teacher_ifo_slots (за ИФО ученици),
 // всички със staff_id/teacher_id = този учител. Трие само СВОИТЕ стари слотове,
 // за да не бърше слотовете на други учители в същата паралелка.
+// „по образец“: назначеният на мястото на титуляр подрежда разписанието на титуляря (то е негово за периода)
+async function mayActFor(meId: string, targetStaffId?: string) {
+  if (!targetStaffId || targetStaffId === meId) return false
+  return (await actingFor(meId)).ids.includes(targetStaffId)
+}
+
 export async function saveMySchedule(
   academicYearId: string,
   term: number,
@@ -35,7 +42,7 @@ export async function saveMySchedule(
   if (!me) return { error: 'Няма профил' }
   // Админ/ЗДУД/директор могат да редактират от името на друг учител
   const isManager = ['admin', 'zdud', 'director'].includes(me.role || '')
-  const myId = (targetStaffId && isManager) ? targetStaffId : me.id
+  const myId = (targetStaffId && (isManager || await mayActFor(me.id, targetStaffId))) ? targetStaffId : me.id
   if (!isManager && await isScheduleLocked(supabase, academicYearId, term)) return { error: LOCKED_MSG }
 
   const classCells = cells.filter(c => c.holderType === 'class' && c.subjectId)
@@ -148,7 +155,7 @@ export async function copyMyScheduleFromTerm1(academicYearId: string, targetStaf
     .from('staff_profiles').select('id, role').eq('user_id', user.id).single()
   if (!me) return { error: 'Няма профил' }
   const isManager = ['admin', 'zdud', 'director'].includes(me.role || '')
-  const myId = (targetStaffId && isManager) ? targetStaffId : me.id
+  const myId = (targetStaffId && (isManager || await mayActFor(me.id, targetStaffId))) ? targetStaffId : me.id
   if (!isManager && await isScheduleLocked(supabase, academicYearId, 2)) return { error: LOCKED_MSG }
 
   const { data: t1 } = await supabase
@@ -184,7 +191,7 @@ export async function checkClassCollision(
   if (!user) return { busy: false }
   const { data: me0 } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
   // в режим „управа редактира чуждо разписание“ — „моите“ часове са на избрания учител, не на управата
-  const me = { id: (targetStaffId && ['admin', 'zdud', 'director'].includes(me0?.role || '')) ? targetStaffId : me0?.id }
+  const me = { id: (targetStaffId && (['admin', 'zdud', 'director'].includes(me0?.role || '') || (me0?.id && await mayActFor(me0.id, targetStaffId)))) ? targetStaffId : me0?.id }
   const { data: sched } = await supabase
     .from('class_schedules').select('id')
     .eq('class_id', classId).eq('academic_year_id', academicYearId).eq('term', term).maybeSingle()
@@ -238,7 +245,7 @@ export async function releaseClassSlot(
   if (!isManager && await isScheduleLocked(supabase, academicYearId, term)) return { error: LOCKED_MSG }
   if (!isManager) {
     const { data: cta } = await supabase.from('class_teacher_assignments').select('class_id')
-      .eq('staff_id', me.id).eq('class_id', classId).eq('academic_year_id', academicYearId).maybeSingle()
+      .in('staff_id', (await actingFor(me.id)).ids).eq('class_id', classId).eq('academic_year_id', academicYearId).limit(1).maybeSingle()
     if (!cta) return { error: 'Само класният ръководител може да освобождава часове в паралелката.' }
   }
   const { data: sched } = await supabase.from('class_schedules').select('id')
@@ -247,7 +254,7 @@ export async function releaseClassSlot(
   const admin = createAdminClient()
   const { error } = await admin.from('schedule_slots').delete()
     .eq('schedule_id', sched.id).eq('day', day).eq('period', period)
-    .neq('staff_id', (isManager && keepStaffId) ? keepStaffId : me.id)
+    .neq('staff_id', (keepStaffId && (isManager || await mayActFor(me.id, keepStaffId))) ? keepStaffId : me.id)
   if (error) return { error: error.message }
   revalidatePath('/my-schedule')
   revalidatePath('/my-schedule/edit')
@@ -263,7 +270,7 @@ export async function checkIfoCollision(
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { busy: false }
   const { data: me } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
-  const myId = (targetStaffId && ['admin', 'zdud', 'director'].includes(me?.role || '')) ? targetStaffId : me?.id
+  const myId = (targetStaffId && (['admin', 'zdud', 'director'].includes(me?.role || '') || (me?.id && await mayActFor(me.id, targetStaffId)))) ? targetStaffId : me?.id
   const { data: rows } = await supabase
     .from('teacher_ifo_slots')
     .select('period, teacher_id, subject:subjects(name), teacher:staff_profiles(first_name, last_name)')

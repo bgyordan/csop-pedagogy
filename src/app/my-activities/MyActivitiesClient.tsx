@@ -15,6 +15,7 @@ interface Row {
   mine: boolean
   takenBy: string | null
   coHolder?: string | null   // втори рехабилитатор при детето (само за инфо)
+  obrazec?: string | null    // детето е на титуляря, на чието място съм „по образец“ (не се маха оттук)
 }
 type Tab = 'mine' | 'free' | 'taken'
 
@@ -199,7 +200,11 @@ export default function MyActivitiesClient({ rows, roleLabel, yearName = '', ter
                         и при {r.coHolder}
                       </span>
                     )}
-                    {r.mine ? (
+                    {r.mine && r.obrazec ? (
+                      <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] text-violet-700 bg-violet-50" title="Детето е на титуляря — ваше е за периода „по образец“">
+                        <Lock size={11} /> по образец · {r.obrazec}
+                      </span>
+                    ) : r.mine ? (
                       <button onClick={() => doRemove(r)} disabled={isBusy}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-teal-100 text-teal-700 hover:bg-red-100 hover:text-red-600 transition-colors group/btn">
                         {isBusy ? <Loader2 size={12} className="animate-spin" /> : (

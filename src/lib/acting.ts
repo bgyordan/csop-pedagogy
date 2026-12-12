@@ -69,5 +69,5 @@ const dm = (iso: string) => { const [, m, d] = iso.split('-'); return `${d}.${m}
 const span = (from: string, to: string) => to >= '2099-01-01' ? `от ${dm(from)}, до завръщане` : `${dm(from)}–${dm(to)}`
 /** Надпис за графика: „По образец на мястото на Мария Пиперкова (14.12–31.12)“ */
 export const actingNote = (a: Acting) => a.titulars.length
-  ? `По образец на мястото на ${a.titulars.map(t => `${t.name} (${span(t.from, t.to)})`).join(', ')} : за периода графикът и децата на титуляря са ваши.`
+  ? `По образец на мястото на ${a.titulars.map(t => `${t.name} (${span(t.from, t.to)})`).join(', ')}: за периода графикът и децата на титуляря са ваши.`
   : ''

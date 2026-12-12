@@ -245,9 +245,11 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   const showDev = !['secretary', 'support'].includes(profile?.role || '')
   // „Паспорт“ — попълват го управата, координаторът, класният, ЕПЛР екипът и терапевтите на детето (същото пази и базата)
   const meId = profile?.id || ''
+  // „по образец“: и титулярят, на чието място съм (actIds = аз + титулярите)
+  const isActor = (x?: string | null) => !!x && actIds.includes(x)
   const canEditPassport = canManage || profile?.role === 'director' || isCoordinator || isMyClass || (!!meId && (
-    [eplr?.psychologist?.id, eplr?.speech_therapist?.id, eplr?.rehabilitator?.id, eplr?.class_teacher?.id].includes(meId)
-    || [(student as any).therapist_psychologist?.id, (student as any).therapist_speech?.id, (student as any).therapist_rehab?.id, (student as any).therapist_rehab2?.id].includes(meId)))
+    [eplr?.psychologist?.id, eplr?.speech_therapist?.id, eplr?.rehabilitator?.id, eplr?.class_teacher?.id].some(isActor)
+    || [(student as any).therapist_psychologist?.id, (student as any).therapist_speech?.id, (student as any).therapist_rehab?.id, (student as any).therapist_rehab2?.id].some(isActor)))
   // „Онлайн стая“ — винаги за педагогическите роли: оттук се започва ОРЕС и се виждат минали периоди
   const showRoom = showDev
   // „Случаи“ (дневник на случаите) — за екипа на съвета/управата и класния на детето; другите — само ако базата им показва случаи
