@@ -167,7 +167,7 @@ export async function generateSubstitutionOrder(d: SubstOrderData) {
     ? 'На основание чл. 259, ал. 1 от Закона за предучилищното и училищното образование, във връзка с чл. 110 от Кодекса на труда и чл. 5, ал. 2 от Наредбата за финансиране на институциите в системата на предучилищното и училищното образование, във връзка '
     : 'На основание чл. 259, ал. 1 от Закона за предучилищното и училищното образование, във връзка с чл. 259, ал. 1 от Кодекса на труда и чл. 5 от Наредбата за финансиране на институциите в системата на предучилищното и училищното образование, във връзка '
   children.push(new Paragraph({ alignment: AlignmentType.JUSTIFIED, spacing: { after: 120 }, children: [
-    normal(baseText, 22), normal(/^[сСзЗ]/.test(d.leaveRef) ? 'с ' : 'със ', 22), bold(d.leaveRef, 22),
+    normal(baseText, 22), normal(/^[сСзЗ]/.test(d.leaveRef) ? 'със ' : 'с ', 22), bold(d.leaveRef, 22),
     normal(` за ${reasonWord} на титуляра `, 22),
     bold(`${d.absentName}${d.absentPosition ? ' – ' + d.absentPosition : ''}`, 22),
     normal(',', 22),

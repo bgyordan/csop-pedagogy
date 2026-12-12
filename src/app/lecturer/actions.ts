@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { planDistribution, slotHours, classEndsFrom, latestEnd } from './distribute'
 import type { Ends, Grp } from './distribute'
 import { loadCurriculum, lecturerOf } from '@/lib/curriculum'
+import { likeSafe } from '@/lib/search'
 
 // Разписанието на избран учител (за да маркираме слотове) — за избрания срок
 export async function getTeacherSchedule(staffId: string, term: number = 1) {
@@ -444,7 +445,7 @@ export async function searchOrdersForLecturer(q: string) {
   const m = await manager()
   if (!m) return { error: 'Нямате права', list: [] }
   let qq = m.supabase.from('orders').select('id, number, date, title').order('date', { ascending: false }).limit(30)
-  const s = q.trim().replace(/[%,()]/g, ' ').trim()
+  const s = likeSafe(q)
   if (s) qq = qq.or(`number.ilike.%${s}%,title.ilike.%${s}%`)
   const { data, error } = await qq
   if (error) return { error: error.message, list: [] }

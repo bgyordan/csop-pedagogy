@@ -278,8 +278,8 @@ export async function getNotifications(): Promise<Notice[]> {
         if (!endOf.get(k) || c.end_date > endOf.get(k)!) endOf.set(k, c.end_date)
       })
       const days = (to: string) => Math.round((Date.parse(to + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000)
-      const ids = new Set(data.map((c: any) => c.id))
-      return data.filter((c: any) => (!c.parent_id || !ids.has(c.parent_id)) && (canSubs || c.responsible_id === me.id)).flatMap((c: any) => {
+      // известие — само за основния договор; анекс без действащ основен (прекратен или изтрит) не звъни сам
+      return data.filter((c: any) => !c.parent_id && (canSubs || c.responsible_id === me.id)).flatMap((c: any) => {
         const end = endOf.get(c.id) || c.end_date
         if (end < today) return []
         const remind = c.remind_days ?? 30

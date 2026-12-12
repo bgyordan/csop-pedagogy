@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { X, Loader2, Save, ChevronDown } from 'lucide-react'
 import { FormSection, FileDrop, useFormKeys, KeysHint } from '@/components/registry/FormParts'
 import { notify } from '@/components/ui/Toast'
+import { smartMatch } from '@/lib/search'
 
 const TITLE_SUGGESTIONS = [
   'Заповед за назначаване', 'Заповед за освобождаване',
@@ -39,7 +40,7 @@ export default function EditOrderModal({ item, nomenclature = [], onClose }: Pro
   const selectedItem = nomenclature.find(i => i.item_code === nomenclatureItem)
 
   const filteredItems = nomenclature.filter(i =>
-    !itemSearch || i.item_code.toLowerCase().includes(itemSearch.toLowerCase()) || i.name.toLowerCase().includes(itemSearch.toLowerCase())
+    !itemSearch.trim() || smartMatch(`${i.item_code} ${i.name}`, itemSearch.trim())
   )
   const filteredBySection = filteredItems.reduce((acc, item) => {
     if (!acc[item.section_code]) acc[item.section_code] = []

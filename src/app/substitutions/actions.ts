@@ -12,6 +12,7 @@ import { NP_KT, ktOn, type KtPart } from '@/lib/kt'
 import { nextOrderSeq, orderNumberText, insertNumberedOrder } from '@/lib/delo-seq'
 import { isOpenEnd } from '@/lib/open-end'
 import { firstLaborDays } from '@/lib/bg-holidays'
+import { likeSafe } from '@/lib/search'
 
 // Днешна дата по българско време (сървърът е в UTC — след полунощ даваше вчерашна дата)
 function sofiaToday() {
@@ -676,7 +677,7 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
       holderType: bySlot.some(s => (s.cls || '').startsWith('ИФО')) && !bySlot.some(s => !(s.cls || '').startsWith('ИФО')) ? 'ifo' : 'class',
       reason: sub.reason || 'vacation',
       overNorm: sub.bsch_eligible === true ? true : overNorm,
-      leaveRef: sub.leave_order_number ? `Заповед за отпуск № ${sub.leave_order_number}` : (sub.reason === 'sick' ? 'Болничен лист' : 'заявление'),
+      leaveRef: sub.leave_order_number ? `заповед за отпуск № ${sub.leave_order_number}` : (sub.reason === 'sick' ? 'болничен лист' : 'заявление'),
       dateFrom: group ? group[0].date_from : sub.date_from, dateTo: group ? group[group.length - 1].date_to : sub.date_to,
       periods: group ? group.map(g => ({ from: g.date_from, to: g.date_to })) : undefined,
       zdudName: zdud ? `${zdud.first_name} ${zdud.last_name}` : '',
@@ -991,7 +992,7 @@ export async function generatePartOrder(substitutionId: string, staffId: string,
       holderType: bySlot.some(x => (x.cls || '').startsWith('ИФО')) && !bySlot.some(x => !(x.cls || '').startsWith('ИФО')) ? 'ifo' : 'class',
       reason: sub.reason || 'vacation',
       overNorm,
-      leaveRef: sub.leave_order_number ? `Заповед за отпуск № ${sub.leave_order_number}` : (sub.reason === 'sick' ? 'Болничен лист' : 'заявление'),
+      leaveRef: sub.leave_order_number ? `заповед за отпуск № ${sub.leave_order_number}` : (sub.reason === 'sick' ? 'болничен лист' : 'заявление'),
       dateFrom: from, dateTo: to,
       zdudName: zdud ? `${zdud.first_name} ${zdud.last_name}` : '',
       yearName: cy?.name || '',
@@ -1607,7 +1608,7 @@ export async function searchSubstitutionOrders(q: string): Promise<{ list: Regis
   if (!supabase) return { error: 'Нямате права', list: [] }
   let qq = supabase.from('orders').select('id, number, date, title').not('is_reserved', 'is', true).order('date', { ascending: false }).order('seq', { ascending: false, nullsFirst: false }).limit(30)
   const s = q.trim().replace(/[%,()]/g, ' ').trim()
-  if (s) qq = qq.or(`number.ilike.%${s}%,title.ilike.%${s}%`)
+  if (s) qq = qq.or(`number.ilike.%${likeSafe(s)}%,title.ilike.%${likeSafe(s)}%`)
   const { data, error } = await qq
   if (error) return { error: error.message, list: [] }
   return { list: (data || []).map((o: any) => ({ id: o.id, number: o.number || '', date: o.date || '', title: o.title || '' })) }

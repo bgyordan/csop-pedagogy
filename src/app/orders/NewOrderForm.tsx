@@ -8,6 +8,7 @@ import { insertNumberedOrder } from '@/lib/delo-seq'
 import { FileDrop, useFormKeys, KeysHint } from '@/components/registry/FormParts'
 import { X, Loader2, ChevronDown, Zap, User } from 'lucide-react'
 import { notify } from '@/components/ui/Toast'
+import { smartMatch } from '@/lib/search'
 
 const TITLE_SUGGESTIONS = [
   'Заповед за отпуск',
@@ -111,7 +112,7 @@ export default function NewOrderForm({ currentUserId, students, staff, nomenclat
   const previewNumber = `${nextNum}/${orderDate.split('-').reverse().join('.')}г.`
 
   const filteredItems = nomenclature.filter(i =>
-    !itemSearch || i.item_code.toLowerCase().includes(itemSearch.toLowerCase()) || i.name.toLowerCase().includes(itemSearch.toLowerCase())
+    !itemSearch.trim() || smartMatch(`${i.item_code} ${i.name}`, itemSearch.trim())
   )
   const filteredBySection = filteredItems.reduce((acc, item) => {
     if (!acc[item.section_code]) acc[item.section_code] = []

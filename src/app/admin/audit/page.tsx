@@ -7,6 +7,7 @@ import os from 'os'
 import { History, Server } from 'lucide-react'
 import { BackButton } from '@/components/ui/BackButton'
 import NoticePage from '@/components/ui/NoticePage'
+import { likeSafe } from '@/lib/search'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,7 +51,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   let q = supabase.from('eis_audit').select('*').order('at', { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1)
   if (sp.t && TBL[sp.t]) q = q.eq('tbl', sp.t)
   if (sp.q?.trim()) {
-    const s = sp.q.trim().replace(/[%,()]/g, ' ')
+    const s = likeSafe(sp.q)
     q = q.or(`title.ilike.%${s}%,staff_name.ilike.%${s}%`)
   }
   const [{ data: rows, error }, logs] = await Promise.all([q, me?.role === 'admin' ? serverLogs() : Promise.resolve([])])
