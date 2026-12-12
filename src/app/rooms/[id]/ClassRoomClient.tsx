@@ -80,7 +80,7 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
       supabase.from('class_room_messages').select('id, post_id, member_id, from_parent, author_id, kind, body, read_at, created_at').eq('room_id', room.id).order('created_at'),
       supabase.from('class_room_visits').select('member_id, visited_at').eq('room_id', room.id).order('visited_at'),
     ])
-    if (ps.error || ms.error) { setErr('Стаите още не са подготвени в базата — пуснете SQL файла 2026-10-17_class_rooms.sql.'); return }
+    if (ps.error || ms.error) { setErr((ps.error?.message || '').includes('lesson_date') || (ps.error?.message || '').includes('live_url') ? 'Пуснете SQL файла 2026-12-13_ores_v2.sql (часове и „на живо“ в стаите).' : 'Стаите още не са подготвени в базата — пуснете SQL файла 2026-10-17_class_rooms.sql.'); return }
     const P = (ps.data || []) as Post[]
     const M = (ms.data || []) as Msg[]
     setPosts(P); setMsgs(M)

@@ -173,7 +173,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       supabase.from('online_room_messages').select('id, post_id, from_parent, author_id, kind, body, read_at, created_at').eq('ores_id', ores.id).order('created_at'),
       supabase.from('online_room_visits').select('visited_at').eq('ores_id', ores.id).order('visited_at'),
     ])
-    if (ps.error || ms.error) { setErr('Онлайн стаята още не е подготвена в базата — пуснете SQL файловете 2026-10-11_online_room*.sql.'); return }
+    if (ps.error || ms.error) { setErr((ps.error?.message || '').includes('lesson_date') || (ps.error?.message || '').includes('live_url') || (ps.error?.message || '').includes('subject') ? 'Пуснете SQL файла 2026-12-13_ores_v2.sql (часове и „на живо“ в стаите).' : 'Онлайн стаята още не е подготвена в базата — пуснете SQL файловете 2026-10-11_online_room*.sql.'); return }
     setPosts((ps.data || []) as Post[])
     setMsgs((ms.data || []) as Msg[])
     setVisits((vs.data || []).map((v: any) => v.visited_at))

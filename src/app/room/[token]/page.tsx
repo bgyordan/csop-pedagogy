@@ -55,12 +55,24 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   const { data: year } = await db.from('academic_years').select('id').eq('is_current', true).maybeSingle()
   const roomIds = ctx.classRooms.map(r => r.roomId)
   const memberIds = ctx.classRooms.map(r => r.memberId)
-  const cols = 'id, author_id, subject, body, link_url, file_path, file_name, material_id, created_at, lesson_date, period, live_url'
+  // новите колони (час, на живо) идват със SQL файла 2026-12-13_ores_v2.sql — без него се четат старите
+  const NEW = ', lesson_date, period, live_url'
+  const base = 'id, author_id, body, link_url, file_path, file_name, material_id, created_at'
+  const loadO = async () => {
+    if (!ctx.ores) return { data: [] as any[] }
+    const r = await db.from('online_room_posts').select(base + ', subject' + NEW).eq('ores_id', ctx.ores.id).is('hidden_at', null)
+    return r.error ? await db.from('online_room_posts').select(base).eq('ores_id', ctx.ores.id).is('hidden_at', null) : r
+  }
+  const loadC = async () => {
+    if (!roomIds.length) return { data: [] as any[] }
+    const q = (cols: string) => db.from('class_room_posts').select(cols).in('room_id', roomIds).is('hidden_at', null).or(`student_id.is.null,student_id.eq.${ctx.studentId}`)
+    const r = await q(base + ', subject, student_id' + NEW)
+    return r.error ? await q(base + ', subject, student_id') : r
+  }
   const [program, oPosts, cPosts, oMsgs, cMsgs] = await Promise.all([
     year?.id ? childProgram(db, { studentId: ctx.studentId, yearId: year.id, date: today }) : Promise.resolve([] as Lesson[]),
-    ctx.ores ? db.from('online_room_posts').select(cols).eq('ores_id', ctx.ores.id).is('hidden_at', null) : Promise.resolve({ data: [] as any[] }),
-    roomIds.length ? db.from('class_room_posts').select(cols + ', student_id').in('room_id', roomIds).is('hidden_at', null)
-      .or(`student_id.is.null,student_id.eq.${ctx.studentId}`) : Promise.resolve({ data: [] as any[] }),
+    loadO(),
+    loadC(),
     ctx.ores ? db.from('online_room_messages').select('id, post_id, from_parent, author_id, kind, body, created_at').eq('ores_id', ctx.ores.id).order('created_at') : Promise.resolve({ data: [] as any[] }),
     memberIds.length ? db.from('class_room_messages').select('id, post_id, from_parent, author_id, kind, body, created_at').in('member_id', memberIds).order('created_at') : Promise.resolve({ data: [] as any[] }),
   ])
