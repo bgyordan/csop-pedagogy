@@ -258,7 +258,7 @@ export default async function OpsPanel({ currentYearId }: { currentYearId: strin
             <span>Деца без ЕПЛР екип</span>
             <span className={`px-2 py-0.5 rounded-full text-xs ${noTeam ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{noTeam || '✓'}</span>
           </Link>
-          <Link href="/surveys" className="flex items-center justify-between gap-2 text-sm text-slate-700 hover:text-[#0f2240]">
+          <Link href="/surveys?f=open" className="flex items-center justify-between gap-2 text-sm text-slate-700 hover:text-[#0f2240]">
             <span>Нови деца без завършена анкета</span>
             <span className={`px-2 py-0.5 rounded-full text-xs ${noSurvey ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{noSurvey || '✓'}</span>
           </Link>
