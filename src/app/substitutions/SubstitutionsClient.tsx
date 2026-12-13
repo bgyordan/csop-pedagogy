@@ -161,7 +161,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // „само отсъства“ — отпуск на колега, който не се замества (специалист, помощник) и няма заместник:
   // въвежда се, за да се вижда в „Днес отсъстват“; в таблицата по подразбиране е скрит
   // „само отсъствия“ (без заместване — специалисти, помощници, неучебни дни) се виждат по подразбиране; филтърът ги скрива
-  const [showAbsentOnly, setShowAbsentOnly] = useState(true)
+  // „Само със заместване“ (превключвателят до стъпките): скрива отсъствията, които не се заместват — специалисти,
+  // помощници, отпуск в неучебни дни. Изборът се помни на това устройство.
+  const [showAbsentOnly, setShowAbsentOnlyRaw] = useState(true)
+  useEffect(() => { try { if (localStorage.getItem('eis-subs-only-covered') === '1') setShowAbsentOnlyRaw(false) } catch {} }, [])
+  const setShowAbsentOnly = (v: boolean) => { setShowAbsentOnlyRaw(v); try { localStorage.setItem('eis-subs-only-covered', v ? '0' : '1') } catch {} }
   // „за довършване“: бърз филтър на записите без заместник / без заповед
   // Стъпки (вместо табове): Всички · Без заместник · Чака заповед · Приключени · Не се заместват
   type Step = 'all' | 'nosub' | 'noorder' | 'done' | 'absent'
@@ -519,11 +523,11 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return WD.map((wd, i) => {
       const d = new Date(base); d.setUTCDate(base.getUTCDate() + i)
       const iso = d.toISOString().slice(0, 10)
-      const on = rows.filter(r => !r.contract && r.dateFrom <= iso && r.dateTo >= iso)
+      const on = rows.filter(r => !r.contract && r.dateFrom <= iso && r.dateTo >= iso && (showAbsentOnly || !isAbsentOnly(r)))
       const open = on.filter(r => needsSub(r) || (r.gaps || []).some(g => g.days?.includes(iso) || (g.from <= iso && g.to >= iso))).length
       return { iso, wd, label: `${iso.slice(8, 10)}.${iso.slice(5, 7)}`, n: new Set(on.map(r => r.absentStaffId)).size, open, isToday: iso === t, isPast: iso < t }
     })
-  }, [rows, weekOff]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, weekOff, showAbsentOnly]) // eslint-disable-line react-hooks/exhaustive-deps
 
 
   // отпуск в няколко периода (едно заявление, една заповед) — в списъка е ЕДИН ред, както всички други:
@@ -997,7 +1001,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
           <div className="relative flex-shrink-0">
             <button type="button" onClick={() => setMoreOpen(v => !v)}
               className={`inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl border transition-colors whitespace-nowrap ${
-                (npOnly || kind || !showAbsentOnly) ? 'bg-slate-100 border-slate-300 text-slate-800 font-medium' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                (npOnly || kind) ? 'bg-slate-100 border-slate-300 text-slate-800 font-medium' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}>
               Още <ChevronDown size={12} className={moreOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
             </button>
@@ -1016,13 +1020,8 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={npOnly} onChange={e => setNpOnly(e.target.checked)} /> само по НП
                 </label>
-                {absentOnlyCount > 0 && (
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer" title="Отсъствия без заместване: специалисти, помощници, отпуск в неучебни дни">
-                    <input type="checkbox" checked={!showAbsentOnly} onChange={e => setShowAbsentOnly(!e.target.checked)} /> скрий незаместваните ({absentOnlyCount})
-                  </label>
-                )}
-                {(npOnly || kind || !showAbsentOnly) && (
-                  <button type="button" onClick={() => { setNpOnly(false); setKind(''); setShowAbsentOnly(true) }}
+                {(npOnly || kind) && (
+                  <button type="button" onClick={() => { setNpOnly(false); setKind('') }}
                     className="text-[11px] text-slate-500 hover:text-slate-800 underline">изчисти</button>
                 )}
               </div>
@@ -1075,6 +1074,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
         ] as const).map(([k, label, tone]) => {
           const n = stepCount[k]
           if (n === 0 && (k === 'nosub' || k === 'noorder' || k === 'absent')) return null
+          if (k === 'absent' && !showAbsentOnly) return null
           return (
             <button key={k} type="button" onClick={() => setStep(k)}
               className={`px-3 py-1.5 rounded-full border text-xs whitespace-nowrap transition ${step === k ? 'text-white border-[#0f2240]' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'}`}
@@ -1083,11 +1083,24 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
             </button>
           )
         })}
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+        {absentOnlyCount > 0 && (
+          <button type="button" role="switch" aria-checked={!showAbsentOnly}
+            onClick={() => { const next = !showAbsentOnly; setShowAbsentOnly(next); if (!next && step === 'absent') setStep('all') }}
+            title={`Скрива отсъствията, които не се заместват — специалисти, помощници, отпуск в неучебни дни (${absentOnlyCount})`}
+            className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-slate-200 bg-white text-xs text-slate-600 hover:border-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
+            <span className={`relative inline-block w-8 h-[18px] rounded-full transition-colors ${!showAbsentOnly ? 'bg-[#0f2240]' : 'bg-slate-300'}`}>
+              <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${!showAbsentOnly ? 'left-[16px]' : 'left-[2px]'}`} />
+            </span>
+            Само със заместване
+          </button>
+        )}
         <select value={periodIdx} onChange={e => setPeriodIdx(Number(e.target.value))} title="Месец"
-          className={`ml-auto text-xs border rounded-full px-3 py-1.5 cursor-pointer focus:outline-none ${periodIdx >= 0 ? 'border-[#0f2240] text-[#0f2240] font-medium bg-slate-50' : 'border-slate-200 text-slate-600 bg-white'}`}>
+          className={`text-xs border rounded-full px-3 py-1.5 cursor-pointer focus:outline-none ${periodIdx >= 0 ? 'border-[#0f2240] text-[#0f2240] font-medium bg-slate-50' : 'border-slate-200 text-slate-600 bg-white'}`}>
           <option value={-1}>Всички месеци</option>
           {SCHOOL_MONTHS_FILTER.map((m, i) => <option key={i} value={i}>{m.label}</option>)}
         </select>
+        </div>
       </div>
       {day && (
         <div className="flex items-center gap-2 text-xs text-slate-600 px-1">
