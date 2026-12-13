@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
 import { isManagerRole, myClassIds } from '@/lib/class-rooms'
 import PrintButton from '@/app/passports/PrintButton'
+import { getStudentLinks } from '@/lib/ores-links'
 export const dynamic = 'force-dynamic'
 
 const PUBLIC_BASE = process.env.NEXT_PUBLIC_PUBLIC_URL || 'https://is.csop-varna.bg'
@@ -31,9 +32,11 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
   const className = (room as any).class?.name || '—'
 
   const { data: mem } = await supabase.from('class_room_members')
-    .select('id, token, revoked_at, student:students(first_name, last_name)').eq('room_id', id).is('revoked_at', null)
+    .select('id, student_id, token, revoked_at, student:students(first_name, last_name)').eq('room_id', id).is('revoked_at', null)
+  const links = await getStudentLinks(supabase, ((mem || []) as any[]).map(m => m.student_id))
   const cards = await Promise.all(((mem || []) as any[])
-    .map(m => ({ token: m.token as string, name: `${m.student?.first_name || ''} ${m.student?.last_name || ''}`.trim(), first: m.student?.first_name || '' }))
+    .filter(m => !links?.[m.student_id]?.revoked)
+    .map(m => ({ token: (links?.[m.student_id]?.token || m.token) as string, name: `${m.student?.first_name || ''} ${m.student?.last_name || ''}`.trim(), first: m.student?.first_name || '' }))
     .sort((a, b) => a.name.localeCompare(b.name, 'bg'))
     .map(async c => {
       const url = `${PUBLIC_BASE}/room/${c.token}`

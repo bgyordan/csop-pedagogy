@@ -1,12 +1,14 @@
-// Общо за страницата на родителя: проверка на личния линк.
-// Линкът е или от личната ОРЕС стая на детето (student_ores.room_token),
-// или от стаята на паралелката (class_room_members.token) — по един за всяко дете.
+// Общо за страницата на родителя: личният линк → детето → всичко, което е отворено за него днес.
+// ЕДИН линк на дете (student_links.token). Старите линкове от стаите (class_room_members.token,
+// student_ores.room_token) продължават да работят, докато не се даде нов линк („Нов линк“ ги спира).
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const MSG_LABEL: Record<string, string> = {
   ok: 'Разбрахме',
+  done: 'Направихме го',
+  joined: 'Влязохме в часа на живо',
   unclear: 'Не разбирам — моля, обяснете',
   resend: 'Моля, изпратете материала отново',
   text: '',
@@ -16,30 +18,67 @@ export function todaySofia() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })   // YYYY-MM-DD
 }
 
-// ОРЕС периодът по линка — само ако е активен днес и детето е активно; иначе null
-export async function activeOresByToken(db: SupabaseClient, token: string) {
+export type ParentRoom = { roomId: string; memberId: string; from_date: string; to_date: string; reason: string | null; className: string }
+export type ParentOres = { id: string; from_date: string; to_date: string | null }
+export type ParentCtx = { studentId: string; firstName: string; classRooms: ParentRoom[]; ores: ParentOres | null }
+
+// Линкът → детето и отворените за него днес стаи; null = линкът не важи или днес няма нищо отворено
+export async function resolveParent(db: SupabaseClient, token: string): Promise<ParentCtx | null> {
   if (!UUID.test(token) || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null
-  const { data } = await db.from('student_ores')
-    .select('id, student_id, from_date, to_date, room_closed_at, student:students(first_name, status)').eq('room_token', token).maybeSingle()
-  const st = (data as any)?.student
+  let studentId: string | null = null
+
+  const link = await db.from('student_links').select('student_id, revoked_at').eq('token', token).maybeSingle()
+  if (!link.error && link.data) {
+    if (link.data.revoked_at) return null
+    studentId = link.data.student_id
+  } else {
+    // стар линк от стая на паралелката или от личната ОРЕС стая
+    const { data: m } = await db.from('class_room_members').select('student_id, revoked_at').eq('token', token).maybeSingle()
+    if (m) { if (m.revoked_at) return null; studentId = m.student_id }
+    else {
+      const { data: o } = await db.from('student_ores').select('student_id').eq('room_token', token).maybeSingle()
+      if (o) studentId = o.student_id
+    }
+    if (studentId && !link.error) {
+      // детето вече има постоянен линк: старият важи, докато не е даден нов и линкът не е спрян
+      const { data: l2 } = await db.from('student_links').select('revoked_at, legacy_off').eq('student_id', studentId).maybeSingle()
+      if (l2 && (l2.revoked_at || l2.legacy_off)) return null
+    }
+  }
+  if (!studentId) return null
+
+  const { data: st } = await db.from('students').select('first_name, status').eq('id', studentId).maybeSingle()
+  if (!st || st.status !== 'active') return null
   const today = todaySofia()
-  if (!data || !st || st.status !== 'active' || (data as any).room_closed_at || data.from_date > today || (data.to_date && data.to_date < today)) return null
-  return { id: data.id as string, studentId: (data as any).student_id as string, from_date: data.from_date as string, to_date: data.to_date as string | null, firstName: st.first_name as string }
+
+  const [{ data: mem }, { data: ores }] = await Promise.all([
+    db.from('class_room_members')
+      .select('id, room_id, revoked_at, room:class_rooms(from_date, to_date, reason, closed_at, class:classes(name))')
+      .eq('student_id', studentId).is('revoked_at', null),
+    db.from('student_ores').select('id, from_date, to_date, room_closed_at').eq('student_id', studentId),
+  ])
+  const classRooms: ParentRoom[] = (mem || [])
+    .filter((m: any) => m.room && !m.room.closed_at && m.room.from_date <= today && m.room.to_date >= today)
+    .map((m: any) => ({ roomId: m.room_id, memberId: m.id, from_date: m.room.from_date, to_date: m.room.to_date, reason: m.room.reason || null, className: m.room.class?.name || '' }))
+  const o = (ores || []).find((x: any) => !x.room_closed_at && x.from_date <= today && (!x.to_date || x.to_date >= today))
+  if (!classRooms.length && !o) return null
+  return { studentId, firstName: st.first_name, classRooms, ores: o ? { id: o.id, from_date: o.from_date, to_date: o.to_date } : null }
 }
 
-// Детето в стаята на паралелката по личния линк — само ако линкът не е спрян, стаята е отворена днес и детето е активно
-export async function activeMemberByToken(db: SupabaseClient, token: string) {
-  if (!UUID.test(token) || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null
-  const { data, error } = await db.from('class_room_members')
-    .select('id, room_id, student_id, revoked_at, student:students(first_name, status), room:class_rooms(from_date, to_date, reason, closed_at, class:classes(name))')
-    .eq('token', token).maybeSingle()
-  if (error || !data) return null
-  const st = (data as any).student, r = (data as any).room
-  const today = todaySofia()
-  if (!st || st.status !== 'active' || !r || data.revoked_at || r.closed_at || r.from_date > today || r.to_date < today) return null
-  return {
-    memberId: data.id as string, roomId: data.room_id as string, studentId: data.student_id as string,
-    firstName: st.first_name as string, from_date: r.from_date as string, to_date: r.to_date as string,
-    reason: (r.reason || null) as string | null, className: (r.class?.name || '') as string,
+// Публикацията (c:<id> от стаята на паралелката или o:<id> от личната стая) принадлежи ли на тези стаи и детето
+export async function ownPost(db: SupabaseClient, ctx: ParentCtx, ref: string) {
+  const [src, id] = (ref || '').split(':')
+  if (!UUID.test(id || '')) return null
+  if (src === 'o' && ctx.ores) {
+    const { data } = await db.from('online_room_posts').select('id, live_url').eq('id', id).eq('ores_id', ctx.ores.id).is('hidden_at', null).maybeSingle()
+    return data ? { src: 'o' as const, id, live_url: (data as any).live_url as string | null, oresId: ctx.ores.id } : null
   }
+  if (src === 'c' && ctx.classRooms.length) {
+    const { data } = await db.from('class_room_posts').select('id, room_id, student_id, live_url').eq('id', id).is('hidden_at', null)
+      .in('room_id', ctx.classRooms.map(r => r.roomId)).maybeSingle()
+    if (!data || ((data as any).student_id && (data as any).student_id !== ctx.studentId)) return null
+    const room = ctx.classRooms.find(r => r.roomId === (data as any).room_id)!
+    return { src: 'c' as const, id, live_url: (data as any).live_url as string | null, roomId: room.roomId, memberId: room.memberId }
+  }
+  return null
 }

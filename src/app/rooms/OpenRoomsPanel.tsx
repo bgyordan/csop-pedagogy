@@ -93,7 +93,11 @@ export default function OpenRoomsPanel({ classes, busyClassIds }: { classes: { i
       </div>
       {busySet.size > 0 && <p className="text-[11.5px] text-slate-400 mt-2">Зелените вече имат отворена стая.</p>}
 
-      <div className="flex justify-end mt-4">
+      <div className="flex flex-wrap items-center gap-3 mt-4">
+        <p className="text-[12px] text-slate-500 flex-1 min-w-[240px]">
+          Всяко дете получава <b className="font-medium">един линк</b> — ако родителят вече го има (от лична ОРЕС стая или от по-ранна стая), той важи и тук.
+          За ОРЕС на едно дете: досието → „Онлайн стая“ → „Започни ОРЕС“. Заповедта — от „Генератор на заповеди“ → „Преминаване към ОРЕС“.
+        </p>
         <button type="button" onClick={submit} disabled={saving || !picked.size}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
           {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Отвори {picked.size || ''} {picked.size === 1 ? 'стая' : 'стаи'}
