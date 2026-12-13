@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
@@ -192,7 +193,7 @@ export default async function DashboardPage() {
               ? <IfoTodayCard currentYearId={currentYear.id} />
               : <IfoTodayCard currentYearId={currentYear.id} staffId={profile.id} /> },
           !viewing && show('lecturer') && { key: 'lecturer', node: <LecturerDeadlineStrip profile={profile} /> },
-          !viewing && isSecretary && show('lecturerCheck') && { key: 'lecturerCheck', node: <LecturerCheckStrip /> },
+          !viewing && isSecretary && show('lecturerCheck') && { key: 'lecturerCheck', node: <Suspense fallback={null}><LecturerCheckStrip /></Suspense> },
           !viewing && show('visit') && { key: 'visit', node: <VisitStrip profile={profile} /> },
           !viewing && show('control') && { key: 'control', node: <ControlStrip profile={profile} /> },
           !viewing && !dutyTop && show('duty') && { key: 'duty', node: <DutyStrip staffId={profile.id} role={profile.role} /> },
