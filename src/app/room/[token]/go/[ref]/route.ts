@@ -27,5 +27,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
       .eq('post_id', post.id).eq('member_id', post.memberId).eq('kind', 'joined').gte('created_at', dayStart)
     if (!count) await db.from('class_room_messages').insert({ post_id: post.id, room_id: post.roomId, member_id: post.memberId, from_parent: true, kind: 'joined', read_at: new Date().toISOString() })
   }
-  return NextResponse.redirect(url)
+  // линкът на родителя не стига до сайта на срещата
+  const res = NextResponse.redirect(url)
+  res.headers.set('Referrer-Policy', 'no-referrer')
+  return res
 }

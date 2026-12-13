@@ -25,31 +25,34 @@ export default function ParentReply({ token, postRef, done }: { token: string; p
     router.refresh()
   }
 
-  const btn = 'inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-[15px] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2240]/30'
+  const btn = 'inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-[15px] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2240]/30'
+  const small = 'inline-flex items-center gap-1 px-1.5 py-2 rounded-xl text-[13.5px] text-slate-600 hover:bg-[#F3F6F9] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2240]/30'
   return (
-    <div className="mt-3 pt-3 border-t border-slate-100">
-      <div className="flex flex-wrap gap-2">
-        {done ? (
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-[15px]"><Check size={16} /> Направихте го</span>
-        ) : (
-          <button type="button" disabled={!!busy} onClick={() => send('done')} className={`${btn} border-emerald-600 bg-emerald-600 text-white`}>
-            {busy === 'done' ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Направихме го
-          </button>
-        )}
-        <button type="button" disabled={!!busy} onClick={() => send('unclear')} className={`${btn} border-amber-200 bg-amber-50 text-amber-900`}>
-          {busy === 'unclear' ? <Loader2 size={15} className="animate-spin" /> : <HelpCircle size={15} />} Не разбирам
+    <div className="mt-4">
+      {done ? (
+        <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-50 text-emerald-800 text-[15px]"><Check size={17} /> Направихте го</span>
+      ) : (
+        <button type="button" disabled={!!busy} onClick={() => send('done')} className={`${btn} px-5 bg-[#0E7A55] hover:bg-[#0B6A49] text-white`}>
+          {busy === 'done' ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />} Направихме го
         </button>
-        <button type="button" disabled={!!busy} onClick={() => send('resend')} className={`${btn} border-slate-200 bg-white text-slate-700`}>
-          {busy === 'resend' ? <Loader2 size={15} className="animate-spin" /> : <RotateCcw size={15} />} Пратете отново
+      )}
+      {/* второстепенните — компактно, на един ред и на телефон */}
+      <div className="flex flex-wrap gap-x-0.5 mt-1.5 -ml-1.5">
+        <button type="button" disabled={!!busy} onClick={() => send('unclear')} className={small}>
+          {busy === 'unclear' ? <Loader2 size={14} className="animate-spin" /> : <HelpCircle size={14} />} Не разбирам
         </button>
-        {!open && <button type="button" onClick={() => setOpen(true)} className={`${btn} border-slate-200 bg-white text-slate-700`}><MessageCircle size={15} /> Въпрос</button>}
+        <button type="button" disabled={!!busy} onClick={() => send('resend')} className={small}>
+          {busy === 'resend' ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Пратете отново
+        </button>
+        {!open && <button type="button" onClick={() => setOpen(true)} className={small}><MessageCircle size={14} /> Въпрос</button>}
       </div>
       {open && (
         <div className="flex gap-2 mt-2">
-          <input value={text} onChange={e => setText(e.target.value.slice(0, 500))} placeholder="Кратък въпрос към учителя…" aria-label="Въпрос към учителя"
-            className="flex-1 min-w-0 px-3 py-2.5 border border-slate-200 rounded-xl text-[15px] focus:outline-none focus:border-[#0f2240]" />
+          <input value={text} onChange={e => setText(e.target.value.slice(0, 500))} placeholder="Кратък въпрос към учителя…" aria-label="Въпрос към учителя" autoFocus
+            onKeyDown={e => { if (e.key === 'Enter' && text.trim() && !busy) send('text') }}
+            className="flex-1 min-w-0 px-3.5 py-2.5 border border-[#D9E2EC] rounded-2xl text-[15px] bg-white focus:outline-none focus:border-[#0f2240]" />
           <button type="button" disabled={!!busy || !text.trim()} onClick={() => send('text')} aria-label="Изпрати"
-            className={`${btn} border-[#0f2240] text-white`} style={{ backgroundColor: '#0f2240' }}>
+            className={`${btn} text-white bg-[#0f2240]`}>
             {busy === 'text' ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
           </button>
         </div>

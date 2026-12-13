@@ -6,7 +6,7 @@ import { actingFor } from '@/lib/acting'
 import QRCode from 'qrcode'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
-import { isManagerRole, myClassIds } from '@/lib/class-rooms'
+import { classLabel, isManagerRole, myClassIds } from '@/lib/class-rooms'
 import PrintButton from '@/app/passports/PrintButton'
 import { getStudentLinks } from '@/lib/ores-links'
 export const dynamic = 'force-dynamic'
@@ -64,7 +64,7 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-widest text-slate-500">ЦСОП Варна · онлайн стая</div>
               <div className="text-[17px] text-[#0f2240] mt-0.5 leading-tight">{c.name}</div>
-              <div className="text-[12px] text-slate-600 mt-0.5">Паралелка {className} · {fmt(room.from_date)} – {fmt(room.to_date)}</div>
+              <div className="text-[12px] text-slate-600 mt-0.5">{classLabel(className)} · {fmt(room.from_date)} – {fmt(room.to_date)}</div>
               <p className="text-[11.5px] text-slate-600 mt-2 leading-snug">
                 Насочете камерата на телефона към кода. Запазете страницата — с нея влизате всеки път, без регистрация. Кодът е личен — не го споделяйте.
               </p>

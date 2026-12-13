@@ -71,3 +71,9 @@ export function seenBy(postAt: string, targetMemberIds: string[], visitsByMember
   const t = Date.parse(postAt)
   return targetMemberIds.filter(m => (visitsByMember[m] || []).some(v => Date.parse(v) >= t))
 }
+
+// „Паралелка 05“ — без повторение, ако името вече съдържа думата
+export const classLabel = (name: string | null | undefined) => {
+  const n = (name || '').trim()
+  return !n ? 'Паралелка' : /^паралелка(\s|$)/i.test(n) ? n : `Паралелка ${n}`
+}

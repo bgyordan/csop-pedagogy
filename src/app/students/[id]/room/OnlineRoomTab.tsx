@@ -6,17 +6,23 @@
 //    разписанието на детето (или общ материал), „Час на живо“ с линк за среща, броят на часовете на живо за месеца
 //    (при индивидуален ОРЕС — поне 10 на месец), публикациите с „видяно“ / „направихме го“ и въпросите на родителя.
 //  • Минали ОРЕС периоди → само преглед. Нищо не се трие — публикация може само да се скрие от родителя.
-//  • „Хронология“ → Word за целия период (доказателство за ОРЕС).
+//  • „По разписание“ — часовете на детето за деня и какво е публикувано; „Целият ден“ покрива всичките часове на учителя.
+//  • „Хронология“ → Word, „Отчет“ → Excel за целия период (доказателство за ОРЕС).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Loader2, Send, Link2, Paperclip, Copy, Check, MonitorSmartphone, X, ExternalLink, EyeOff, Eye, FileDown, Play, MessageCircle, CircleCheck, Square, RotateCcw, Library, Search, Trash2, Video, PlayCircle } from 'lucide-react'
+import { Loader2, Send, Link2, Paperclip, Copy, Check, MonitorSmartphone, X, ExternalLink, EyeOff, Eye, FileDown, Play, MessageCircle, CircleCheck, Square, RotateCcw, Library, Search, Trash2, Video, PlayCircle, Sun, FileSpreadsheet } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { generateOresChronology } from '@/lib/docx-ores'
 import { isOresActive, todaySofia } from '@/lib/ores'
 import { deleteTestOres } from './actions'
-import { childProgram, schoolDaysFrom, lessonKey, parseLessonKey, type Lesson } from '@/lib/ores-day'
+import { childProgram, schoolDaysFrom, lessonKey, parseLessonKey, findLesson, WHOLE_DAY, type Lesson } from '@/lib/ores-day'
+import DayBoard from '@/components/ores/DayBoard'
+import LessonSelect from '@/components/ores/LessonSelect'
+import DateInput from '@/components/ui/DateInput'
+import { generateOresReport } from '@/lib/ores-report'
+import { plannedCoverage, weekdaysBetween } from '@/lib/ores-coverage'
 import { PERIOD_BY_N } from '@/lib/periods'
 import { getStudentLinks, PUBLIC_BASE, viberText } from '@/lib/ores-links'
 
@@ -24,14 +30,14 @@ const MAX_MB = 20
 const MEET_KEY = 'ores-meet-link'
 const MSG_LABEL: Record<string, string> = { ok: 'Разбрахме', done: 'Направихме го', joined: 'Влязохме в часа на живо', unclear: 'Не разбирам — моля, обяснете', resend: 'Моля, изпратете материала отново', text: '' }
 const isQuestion = (k: string) => k === 'unclear' || k === 'resend' || k === 'text'
-const perLabel = (n: number | null) => { const p = n ? PERIOD_BY_N[n] : null; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
+const perLabel = (n: number | null, date?: string | null) => { if (n == null) return date ? 'целия ден' : ''; const p = PERIOD_BY_N[n]; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
 
 export type OresRow = { id: string; from_date: string; to_date: string | null; reason: string | null; room_token?: string | null; room_closed_at?: string | null; to_date_before_close?: string | null }
 type Post = { id: string; author_id: string | null; body: string | null; link_url: string | null; file_path: string | null; file_name: string | null; created_at: string; hidden_at: string | null; hidden_by: string | null; material_id: string | null; subject: string | null; lesson_date: string | null; period: number | null; live_url: string | null }
 type Msg = { id: string; post_id: string; from_parent: boolean; author_id: string | null; kind: string; body: string | null; read_at: string | null; created_at: string }
 
 const fmt = (d: string) => d.split('-').reverse().join('.')
-const when = (d: string) => new Date(d).toLocaleString('bg-BG', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const when = (d: string) => new Date(d).toLocaleString('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function OnlineRoomTab({ studentId, studentName, oresList, meId, isManager, canStart, isAdmin = false }: {
   studentId: string; studentName: string; oresList: OresRow[]; meId: string; isManager: boolean; canStart: boolean; isAdmin?: boolean
@@ -103,13 +109,14 @@ function StartOres({ studentId, canStart, hasPast }: { studentId: string; canSta
       </div>
       {open && (
         <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-end gap-3">
-          <label className="text-[12px] text-slate-500">От<input type="date" value={from} onChange={e => setFrom(e.target.value)} className="block mt-1 px-3 py-2 border border-slate-200 rounded-xl text-sm" /></label>
-          <label className="text-[12px] text-slate-500">До (по желание)<input type="date" value={to} onChange={e => setTo(e.target.value)} className="block mt-1 px-3 py-2 border border-slate-200 rounded-xl text-sm" /></label>
+          <label className="text-[12px] text-slate-500">От<div className="mt-1"><DateInput value={from} onChange={setFrom} /></div></label>
+          <label className="text-[12px] text-slate-500">До (по желание)<div className="mt-1"><DateInput value={to} onChange={setTo} min={from} /></div></label>
           <label className="text-[12px] text-slate-500 flex-1 min-w-[200px]">Основание (по желание)<input value={reason} onChange={e => setReason(e.target.value)} placeholder="напр. заявление на родителя, медицински причини" className="block w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl text-sm" /></label>
-          <button type="button" onClick={start} disabled={busy} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
+          <button type="button" onClick={start} disabled={busy || !from || (!!to && to < from)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Започни
           </button>
-          <button type="button" onClick={() => setOpen(false)} className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"><X size={16} /></button>
+          <button type="button" onClick={() => setOpen(false)} aria-label="Затвори" className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"><X size={16} /></button>
+          {to && to < from && <p role="alert" className="basis-full text-[12.5px] text-rose-700">Крайната дата е преди началната.</p>}
         </div>
       )}
     </div>
@@ -137,6 +144,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
   const [exporting, setExporting] = useState(false)
   const [picker, setPicker] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const composerRef = useRef<HTMLDivElement>(null)
   const [token, setToken] = useState<string | null | undefined>(undefined)   // единственият линк на детето
   const parentUrl = `${PUBLIC_BASE}/room/${token || ores.room_token}`
   const [days, setDays] = useState<{ date: string; lessons: Lesson[] }[]>([])
@@ -145,7 +153,10 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
   const [isLive, setIsLive] = useState(false)
   const [meet, setMeet] = useState('')
   const allLessons = useMemo(() => days.flatMap(d => d.lessons), [days])
-  const L = useMemo(() => { const p = parseLessonKey(lesson); return p ? allLessons.find(l => lessonKey(l) === lessonKey(p)) || null : null }, [lesson, allLessons])
+  const L = useMemo(() => findLesson(allLessons, lesson), [lesson, allLessons])
+  const wholeDate = useMemo(() => { const k = parseLessonKey(lesson); return k && k.period === WHOLE_DAY ? k.date : null }, [lesson])
+  const wholeN = wholeDate ? (days.find(d => d.date === wholeDate)?.lessons || []).filter(l => l.staffId === meId).length : 0
+  const [yearId, setYearId] = useState('')
 
   // линкът и часовете на детето по разписанието (днес и следващите учебни дни от периода)
   useEffect(() => {
@@ -156,6 +167,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       if (!off) setToken(links?.[studentId] && !links[studentId].revoked ? links[studentId].token : null)
       const { data: y } = await supabase.from('academic_years').select('id').eq('is_current', true).maybeSingle()
       if (!y?.id) return
+      if (!off) setYearId(y.id)
       const t = todaySofia()
       const end = ores.to_date || new Date(Date.parse(`${t}T12:00:00Z`) + 21 * 86400000).toISOString().slice(0, 10)
       const dates = await schoolDaysFrom(supabase, t, end, 3)
@@ -226,8 +238,8 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       ores_id: ores.id, student_id: studentId, author_id: meId,
       body: i === 0 ? body.trim() || null : null, link_url: i === 0 ? url || null : null,
       file_path: u?.path || null, file_name: u?.name || null,
-      subject: L ? (L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject) : null,
-      lesson_date: L?.date || null, period: L?.period || null, live_url: i === 0 ? liveUrl || null : null,
+      subject: L ? (L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject) : wholeDate ? 'За целия ден' : null,
+      lesson_date: L?.date || wholeDate || null, period: L?.period || null, live_url: i === 0 ? liveUrl || null : null,
     }))
     // записват се отзад напред, за да излезе публикацията с указанията най-отгоре (часът го слага базата)
     let error: { message: string } | null = null
@@ -241,7 +253,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
     setBusy(false)
     if (error) { toast('Грешка: ' + (error.message.includes('lesson_date') || error.message.includes('live_url') ? 'пуснете SQL файла 2026-12-13_ores_v2.sql' : error.message), 'error'); return }
     setBody(''); setLink(''); setFiles([]); setIsLive(false); setLesson(''); if (fileRef.current) fileRef.current.value = ''
-    toast(liveUrl ? 'Часът на живо е публикуван — родителят ще види „Влез в часа“' : 'Публикувано — родителят ще го види по линка')
+    toast(liveUrl ? 'Часът на живо е публикуван — родителят ще види „Влез в часа“' : wholeDate ? `Публикувано за целия ден — покрива часовете ви (${wholeN})` : 'Публикувано — родителят ще го види по линка')
     load()
   }
 
@@ -251,7 +263,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       ores_id: ores.id, student_id: studentId, author_id: meId,
       body: body.trim() || [m.title, m.description].filter(Boolean).join(' — '), link_url: null,
       file_path: null, file_name: m.file_name, material_id: m.id,
-      subject: L ? L.subject : null, lesson_date: L?.date || null, period: L?.period || null,
+      subject: L ? (L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject) : wholeDate ? 'За целия ден' : null, lesson_date: L?.date || wholeDate || null, period: L?.period || null,
     })
     if (error) { toast('Грешка: ' + error.message, 'error'); return }
     setBody(''); setPicker(false); setLesson('')
@@ -332,7 +344,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
         visits: visits.length,
         posts: [...posts].reverse().map(p => ({
           at: p.created_at, author: (p.author_id && names[p.author_id]) || '—',
-          body: [p.lesson_date ? `[${fmt(p.lesson_date)}, ${perLabel(p.period)}${p.subject ? `, ${p.subject}` : ''}${p.live_url ? ', на живо' : ''}]` : '', p.body || ''].filter(Boolean).join(' '),
+          body: [p.lesson_date ? `[${fmt(p.lesson_date)}, ${perLabel(p.period, p.lesson_date)}${p.subject ? `, ${p.subject}` : ''}${p.live_url ? ', на живо' : ''}]` : '', p.body || ''].filter(Boolean).join(' '),
           link: [p.link_url, p.live_url ? `среща: ${p.live_url}` : ''].filter(Boolean).join(' · '), file: p.file_name || '',
           seen: seenAt(p), hidden: p.hidden_at ? `скрита от родителя ${when(p.hidden_at)}${p.hidden_by && names[p.hidden_by] ? ` (${names[p.hidden_by]})` : ''}` : '',
           thread: msgs.filter(m => m.post_id === p.id).map(m => ({
@@ -342,6 +354,40 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
         })),
       })
     } catch { toast('Грешка при генериране', 'error') }
+    setExporting(false)
+  }
+
+  // Отчет (Excel): участието по дни, часовете по разписание и с какво са покрити, по учител, публикациите
+  async function exportReport() {
+    if (!posts) return
+    setExporting(true)
+    try {
+      const t = todaySofia()
+      const end = ores.to_date && ores.to_date < t ? ores.to_date : t
+      const dates = weekdaysBetween(ores.from_date, end, 120)
+      const sofia = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
+      const byDay: Record<string, { opened: boolean; done: number; joined: number; questions: number }> = {}
+      dates.forEach(x => { byDay[x] = { opened: false, done: 0, joined: 0, questions: 0 } })
+      visits.forEach(v => { const x = byDay[sofia(v)]; if (x) x.opened = true })
+      msgs.filter(m => m.from_parent).forEach(m => {
+        const x = byDay[sofia(m.created_at)]; if (!x) return
+        if (m.kind === 'done') x.done++; else if (m.kind === 'joined') x.joined++; else if (isQuestion(m.kind)) x.questions++
+      })
+      const planned = yearId ? await plannedCoverage(supabase, { roomKind: 'ores', studentId, yearId, dates, posts }) : null
+      generateOresReport({
+        title: studentName, from: ores.from_date, to: ores.to_date || end, dates,
+        kids: [{ name: studentName, byDay }],
+        posts: [...posts].filter(p => !p.hidden_at).reverse().map(p => ({
+          at: p.created_at, date: p.lesson_date || sofia(p.created_at), lesson: perLabel(p.period, p.lesson_date), subject: p.subject || '',
+          author: (p.author_id && names[p.author_id]) || '—', live: !!p.live_url, target: studentName,
+          seen: seenAt(p) ? '1/1' : '0/1', done: msgs.some(m => m.post_id === p.id && m.from_parent && m.kind === 'done') ? '1/1' : '0/1',
+        })),
+        lessons: planned?.map(r => ({
+          date: r.date, time: r.lesson.time, label: r.lesson.label, subject: r.lesson.subject, teacher: r.lesson.staffName, target: studentName,
+          status: r.live ? 'live' as const : r.wholeDay ? 'day' as const : r.covered ? 'post' as const : 'none' as const,
+        })),
+      })
+    } catch { toast('Грешка при отчета', 'error') }
     setExporting(false)
   }
 
@@ -361,6 +407,12 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
             className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
             {exporting ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />} Хронология
           </button>
+          {(posts || []).length > 0 && (
+            <button type="button" onClick={exportReport} disabled={exporting} title="Excel: участие по дни, часовете по разписание и с какво са покрити, по учител"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
+              <FileSpreadsheet size={13} /> Отчет
+            </button>
+          )}
           {isManager && live && (
             <button type="button" onClick={closeRoom} disabled={closing}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 text-[13px] text-rose-700 hover:bg-rose-50 disabled:opacity-50">
@@ -404,30 +456,31 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
         </>}
       </div>
 
+      {live && days.length > 0 && (
+        <DayBoard days={days} today={todaySofia()} posts={posts || []} meId={meId} roomKind="ores"
+          staffName={id => names[id] || ''}
+          onPick={k => { setLesson(k); setTimeout(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }}
+          stats={list => {
+            const ids = new Set(list.map(p => p.id))
+            const has = (k: string) => msgs.some(m => m.from_parent && m.kind === k && ids.has(m.post_id)) ? 1 : 0
+            return { done: has('done'), joined: has('joined'), of: 1 }
+          }} />
+      )}
+
       {/* Нова публикация — само докато стаята е отворена */}
       {live && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4 space-y-3">
+        <div ref={composerRef} className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4 space-y-3">
           {allLessons.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="text-[12.5px] text-slate-500" htmlFor="ores-lesson">Към час</label>
-              <select id="ores-lesson" value={L ? lessonKey(L) : ''} onChange={e => setLesson(e.target.value)}
-                className={`flex-1 min-w-[240px] px-3 py-1.5 border rounded-xl text-[13px] focus:outline-none ${L ? 'border-sky-300 bg-sky-50/50 text-sky-900' : 'border-slate-200 text-slate-600'}`}>
-                <option value="">Без конкретен час — общ материал</option>
-                {days.map(d => (
-                  <optgroup key={d.date} label={d.date === todaySofia() ? 'Днес' : fmt(d.date)}>
-                    {d.lessons.map(l => <option key={lessonKey(l)} value={lessonKey(l)}>{l.time.split('–')[0]} · {l.label} · {l.subject}{l.staffId === meId ? ' — вие' : l.staffName ? ` — ${l.staffName}` : ''}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
+            <LessonSelect id="ores-lesson" days={days} today={todaySofia()} meId={meId} roomKind="ores" value={L ? lessonKey(L) : wholeDate ? lesson : ''} onChange={setLesson} />
           )}
+          {wholeDate && <p className="flex items-center gap-1.5 text-[12.5px] text-sky-800 -mt-1"><Sun size={13} /> Една публикация за всичките ви часове с детето в този ден ({wholeN}).</p>}
           <textarea value={body} onChange={e => setBody(e.target.value)} rows={3} placeholder={isLive ? 'Какво да приготвят за часа (по желание)…' : 'Указания за родителя — какво да направят днес, как, колко време…'}
             className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0f2240] resize-y" />
           <div className={`rounded-xl border px-3 py-2.5 ${isLive ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200'}`}>
             <label className="flex items-center gap-2 text-[13.5px] text-slate-700 cursor-pointer">
               <input type="checkbox" checked={isLive} onChange={e => setIsLive(e.target.checked)} className="accent-emerald-600" />
               <Video size={15} className={isLive ? 'text-emerald-700' : 'text-slate-400'} /> Час на живо
-              <span className="text-[12px] text-slate-400">— родителят вижда бутон „Влез в часа“{L ? ` за ${L.time.split('–')[0]}` : ''}</span>
+              <span className="text-[12px] text-slate-400">— родителят вижда бутон „Влез в часа“{L ? ` за ${L.time.split('–')[0]}` : wholeDate ? ' през целия ден' : ''}</span>
             </label>
             {isLive && (
               <div className="flex items-center gap-2 mt-2 px-3 py-2 bg-white border border-emerald-200 rounded-xl focus-within:border-emerald-500">
@@ -488,7 +541,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
                   <span>{when(p.created_at)}</span>
                   <span className="text-slate-300">·</span>
                   <span>{(p.author_id && names[p.author_id]) || '—'}</span>
-                  {p.lesson_date && <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">{fmt(p.lesson_date).slice(0, 5)}, {perLabel(p.period)}</span>}
+                  {p.lesson_date && <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${p.period == null ? 'bg-sky-50 text-sky-800' : 'bg-slate-100 text-slate-700'}`}>{p.period == null && <Sun size={11} />}{fmt(p.lesson_date).slice(0, 5)}, {perLabel(p.period, p.lesson_date)}</span>}
                   {p.subject && <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-100">{p.subject}</span>}
                   {p.live_url && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-100"><Video size={11} /> на живо{joinedP ? ' · влязоха' : ''}</span>}
                   {doneP && <span className="text-emerald-700">✓ направиха го</span>}

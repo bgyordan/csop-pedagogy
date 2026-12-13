@@ -8,6 +8,7 @@ import { isOpenEnd } from '@/lib/open-end'
 import { iupPeriod, inIup, IUP_CLOSE_DAY } from '@/lib/iup-period'
 import { declarationPeriods } from '@/lib/declaration-periods'
 import { actingFor } from '@/lib/acting'
+import { classLabel } from '@/lib/class-rooms'
 
 export type Notice = {
   key: string                       // устойчив ключ — по него се помни „видяно“
@@ -236,7 +237,7 @@ export async function getNotifications(): Promise<Notice[]> {
     safe(async () => {
       const { data, error } = await supabase.from('online_room_messages')
         .select('id, created_at, post:online_room_posts!inner(student_id, author_id, student:students(first_name, last_name))')
-        .eq('from_parent', true).is('read_at', null).eq('post.author_id', me.id).order('created_at', { ascending: false }).limit(20)
+        .eq('from_parent', true).is('read_at', null).in('kind', ['unclear', 'resend', 'text']).eq('post.author_id', me.id).order('created_at', { ascending: false }).limit(20)
       if (error || !data?.length) return []
       const byKid = new Map<string, any>()
       data.forEach((m: any) => { if (!byKid.has(m.post.student_id)) byKid.set(m.post.student_id, m) })
@@ -244,6 +245,21 @@ export async function getNotifications(): Promise<Notice[]> {
         key: `room:${m.id}`, tone: 'blue' as const,
         title: `Родител писа в онлайн стаята${m.post.student ? ` — ${m.post.student.first_name} ${m.post.student.last_name}` : ''}`,
         hint: dm(String(m.created_at).slice(0, 10)), href: `/students/${m.post.student_id}?tab=room`,
+      }))
+    }),
+    // 11б. Учителят: родител пита в стаята на паралелката по негова публикация (непрочетено) — по стая
+    safe(async () => {
+      const { data, error } = await supabase.from('class_room_messages')
+        .select('id, room_id, created_at, post:class_room_posts!inner(author_id), room:class_rooms(class:classes(name))')
+        .eq('from_parent', true).is('read_at', null).in('kind', ['unclear', 'resend', 'text']).eq('post.author_id', me.id)
+        .order('created_at', { ascending: false }).limit(50)
+      if (error || !data?.length) return []
+      const byRoom = new Map<string, { m: any; n: number }>()
+      data.forEach((m: any) => { const x = byRoom.get(m.room_id); if (x) x.n++; else byRoom.set(m.room_id, { m, n: 1 }) })
+      return [...byRoom.values()].map(({ m, n }) => ({
+        key: `croom:${m.id}`, tone: 'blue' as const,
+        title: `${n === 1 ? 'Въпрос' : `${n} въпроса`} от родители — ${classLabel(m.room?.class?.name)}`,
+        hint: dm(String(m.created_at).slice(0, 10)), href: `/rooms/${m.room_id}`,
       }))
     }),
     // 12. Деловодството и управата: файлове от училища, които чакат разпределяне („Обмен“)
