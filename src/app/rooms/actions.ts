@@ -7,6 +7,7 @@
 //  • syncMembers: добавя деца, записани в паралелката след отварянето.
 //  • setStudentLink: ЕДИНСТВЕНИЯТ линк на детето — спри / пусни отново / нов (старият спира да работи).
 //  • stopLink / newLink: старите линкове по стая (за стаи отпреди единния линк).
+//  • setClassMeet: постоянният линк за Meet на паралелката (часове на живо).
 // Правата пази базата (RLS) — тук само проверките, които правят съобщенията разбираеми.
 
 import { createClient } from '@/lib/supabase/server'
@@ -157,6 +158,19 @@ export async function setStudentLink(studentId: string, action: 'stop' | 'resume
   const { supabase } = await me()
   const { error } = await supabase.rpc('student_link_set', { p_student: studentId, p_action: action })
   if (error) return { error: error.message.includes('Само') ? 'Линка управлява класният ръководител или ръководството' : error.message }
+  if (path) revalidatePath(path)
+  return { ok: true }
+}
+
+// Постоянният линк за Meet на паралелката (часове на живо) — само ръководството; празно = маха го
+export async function setClassMeet(classId: string, url: string, path?: string) {
+  const { supabase, profile } = await me()
+  if (!profile || !isManagerRole(profile.role)) return { error: 'Само ръководството' }
+  const v = (url || '').trim()
+  if (v && !/^https:\/\/\S+$/i.test(v)) return { error: 'Линкът трябва да започва с https://' }
+  const { data, error } = await supabase.from('classes').update({ meet_url: v || null }).eq('id', classId).select('id')
+  if (error) return { error: error.message.includes('meet_url') ? 'Пуснете SQL файла 2026-12-13_class_meet.sql' : error.message }
+  if (!data?.length) return { error: 'Нямате права да променяте паралелката' }
   if (path) revalidatePath(path)
   return { ok: true }
 }

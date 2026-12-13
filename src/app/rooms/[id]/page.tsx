@@ -69,6 +69,10 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
     ;(sl || []).forEach((r: any) => { if (r.subject?.name) subjects.add(r.subject.name) })
   }
 
+  // постоянният линк за Meet на паралелката (без SQL файла 2026-12-13_class_meet.sql — няма)
+  const { data: cm, error: cmErr } = await supabase.from('classes').select('meet_url').eq('id', room.class_id).maybeSingle()
+  const classMeet = cmErr ? null : ((cm as any)?.meet_url as string | null) || ''
+
   // дневната програма по разписанието: днес (или от първия ден, ако стаята предстои) и следващите учебни дни
   const today = todaySofia()
   const live = isClassRoomActive(room as any, today)
@@ -90,7 +94,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
         }}
         live={live}
         upcoming={upcoming}
-        today={today} days={days} initialLesson={sp.l || ''}
+        today={today} days={days} initialLesson={sp.l || ''} classMeet={classMeet}
         meId={profile.id} isManager={isManager} canManage={canManage}
         members={members} missing={missing}
         subjects={Array.from(subjects).sort((a, b) => a.localeCompare(b, 'bg'))}
