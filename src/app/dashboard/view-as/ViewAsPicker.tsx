@@ -51,7 +51,7 @@ export default function ViewAsPicker({ people, viewing, onDark = false }: { peop
         <Eye size={13} /> Виж като…
       </button>
       {open && (
-        <div className="absolute left-0 z-50 mt-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg p-2 text-slate-700">
+        <div className="absolute left-0 md:left-auto md:right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-lg p-2 text-slate-700">
           <div className="relative grid grid-cols-2 p-0.5 mb-1.5 rounded-lg bg-slate-100 text-xs">
             <span className={`absolute top-0.5 bottom-0.5 w-[calc(50%-2px)] rounded-md bg-white shadow-sm transition-all ${mode === 'login' ? 'left-1/2' : 'left-0.5'}`} />
             <button onClick={() => { setMode('view'); setErr('') }}
@@ -67,12 +67,12 @@ export default function ViewAsPicker({ people, viewing, onDark = false }: { peop
           {err && <p className="px-1 mb-1.5 text-[11px] text-rose-600">{err}</p>}
           <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Търси служител…"
             className="w-full px-3 py-1.5 mb-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-100" />
-          <div className="max-h-72 overflow-y-auto">
+          <div className="max-h-80 overflow-y-auto">
             {list.map(p => (
-              <button key={p.id} disabled={pending} onClick={() => pick(p.id)}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-sm hover:bg-sky-50 disabled:opacity-50">
-                <span className="truncate">{p.name}</span>
-                <span className="text-[11px] text-slate-400 shrink-0">{p.label}</span>
+              <button key={p.id} disabled={pending} onClick={() => pick(p.id)} title={`${p.name} — ${p.label}`}
+                className="w-full block px-2.5 py-1.5 rounded-lg text-left hover:bg-sky-50 disabled:opacity-50">
+                <span className="block text-sm text-slate-800 truncate">{p.name}</span>
+                <span className="block text-[11.5px] text-slate-400 truncate">{p.label}</span>
               </button>
             ))}
             {list.length === 0 && <div className="px-2.5 py-2 text-xs text-slate-400">Няма такъв служител</div>}

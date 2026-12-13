@@ -9,7 +9,6 @@ import ClassTeacherDashboard from './components/ClassTeacherDashboard'
 import EducatorDashboard from './components/EducatorDashboard'
 import SecretaryDashboard from './components/SecretaryDashboard'
 import DirectorDashboard from './components/DirectorDashboard'
-import { Megaphone } from 'lucide-react'
 import { viewProfile } from '@/lib/view-as'
 import { getFullName } from '@/lib/utils'
 import ViewAsPicker from './view-as/ViewAsPicker'
@@ -47,6 +46,12 @@ const ROLE_LABELS: Record<string, string> = {
   speech_therapist: 'Логопед',
   rehabilitator: 'Рехабилитатор',
   class_teacher: 'Класен ръководител',
+}
+
+// „Добро утро / Добър ден / Добър вечер“ — по часа в София
+function greeting() {
+  const h = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Sofia' }))
+  return h >= 5 && h < 11 ? 'Добро утро' : h >= 11 && h < 18 ? 'Добър ден' : 'Добър вечер'
 }
 
 export default async function DashboardPage() {
@@ -119,7 +124,7 @@ export default async function DashboardPage() {
 
       {/* Помощници (телефон, на крак): тънка лента вместо големия хедър */}
       {profile.role === 'support' && !viewing ? (
-        <div className={`eis-hero ${hero.bg} ${d ? 'text-white' : 'text-slate-800'} px-4 py-2.5 rounded-2xl shadow-sm flex items-center gap-3`}>
+        <div data-hero={hero.key} className={`eis-hero ${hero.bg} ${d ? 'text-white' : 'text-slate-800'} px-4 py-2.5 rounded-2xl shadow-sm flex items-center gap-3`}>
           <div className="min-w-0">
             <div className={`text-[15px] truncate ${d ? '' : 'text-[#0f2240]'}`}>{profile.first_name} {profile.last_name}</div>
             <div className={`text-xs ${d ? 'text-white/80' : 'text-slate-500'}`}>
@@ -131,41 +136,27 @@ export default async function DashboardPage() {
           </div>
         </div>
       ) : (
-      /* Хедър — преливащ цвят по избор (по подразбиране синьо-зелен) */
-      <div className={`eis-hero ${hero.bg} ${d ? 'text-white' : 'text-slate-800'} p-6 md:p-8 rounded-3xl shadow-sm relative`}>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <h1 className={`text-xl md:text-2xl font-semibold tracking-tight ${d ? '' : 'text-[#0f2240]'}`}>
-              Добре дошли в Информационната система на ЦСОП-Варна!
+      /* Хедър — компактен: поздрав, длъжност, дата, учебна година и бутоните; цветът е по избор (в тъмен режим — приглушен) */
+      <div data-hero={hero.key} className={`eis-hero ${hero.bg} ${d ? 'text-white' : 'text-slate-800'} px-5 py-4 md:px-6 rounded-2xl shadow-sm relative`}>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="min-w-[240px] flex-1">
+            <h1 className={`text-lg md:text-xl font-semibold tracking-tight ${d ? '' : 'text-[#0f2240]'}`}>
+              {greeting()}, {profile.first_name}
             </h1>
-            <p className={`text-sm mt-1.5 ${d ? 'text-white/90' : 'text-slate-600'}`}>
-              Влязохте като <span className="font-semibold">{profile.first_name} {profile.last_name}</span>{' '}
-              ({roleLabel}{isCoordinator ? ' & Координатор' : ''}).
+            <p className={`text-[13px] mt-0.5 ${d ? 'text-white/85' : 'text-slate-600'}`}>
+              {roleLabel}{isCoordinator ? ' · Координатор' : ''}
+              <span className={d ? 'text-white/60' : 'text-slate-400'}> · </span>
+              {new Date().toLocaleDateString('bg-BG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Sofia' })}
+              <span className={d ? 'text-white/60' : 'text-slate-400'}> · </span>
+              {isSecretary ? 'ЦСОП Варна' : `уч. ${currentYear.name}`}
+              {!viewing && prevLogin && (
+                <span className={`hidden md:inline font-light ${d ? 'text-white/65' : 'text-slate-400'}`}> · предишно влизане {loginTime(prevLogin)}</span>
+              )}
             </p>
-            {!viewing && prevLogin && (
-              <p className={`text-xs mt-1 font-light ${d ? 'text-white/75' : 'text-slate-400'}`}>Предишно влизане: {loginTime(prevLogin)}</p>
-            )}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {canViewAs(real?.role) && !viewing && <ViewAsPicker people={people} onDark={d} />}
-              {!viewing && <DashboardCustomize heroCookieName={heroKey} heroKey={hero.key} onDark={d} cookieName={dashKey} orderCookieName={orderKey} order={order} widgets={widgetsFor(profile.role)} hidden={Array.from(hidden)} />}
-            </div>
           </div>
-          <div className="flex-shrink-0 text-right">
-            <div className={`text-[10px] font-semibold uppercase tracking-widest mb-1 ${d ? 'text-white/80' : 'text-teal-700/70'}`}>
-              {isSecretary ? 'Деловодство' : 'Учебна година'}
-            </div>
-            <div className={`text-base font-semibold px-4 py-1.5 rounded-xl border ${d ? 'text-white bg-white/15 border-white/20' : 'text-teal-800 bg-white border-teal-200'}`}>
-              {isSecretary ? 'ЦСОП Варна' : currentYear.name}
-            </div>
-            <div className={`text-sm mt-1.5 ${d ? 'text-white/90' : 'text-slate-500'}`}>
-              {new Date().toLocaleDateString('bg-BG', { weekday: 'long', day: 'numeric', month: 'long' })}
-            </div>
-          </div>
-        </div>
-        {/* декорацията се реже тук, а не целият хедър — иначе падащото „Виж като…“ се скрива */}
-        <div className="absolute inset-0 overflow-hidden rounded-3xl pointer-events-none">
-          <div className={`absolute right-0 top-0 bottom-0 ${d ? 'opacity-10' : 'opacity-[0.07] text-teal-700'} flex items-center pr-8`}>
-            <Megaphone className="h-40 w-40 rotate-12" />
+          <div className="flex flex-wrap items-center gap-2">
+            {canViewAs(real?.role) && !viewing && <ViewAsPicker people={people} onDark={d} />}
+            {!viewing && <DashboardCustomize heroCookieName={heroKey} heroKey={hero.key} onDark={d} cookieName={dashKey} orderCookieName={orderKey} order={order} widgets={widgetsFor(profile.role)} hidden={Array.from(hidden)} />}
           </div>
         </div>
       </div>
