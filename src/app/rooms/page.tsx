@@ -26,7 +26,7 @@ export default async function RoomsPage() {
   const isManager = isManagerRole(profile.role)
   const { data: year } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
 
-  const { data: classes } = await supabase.from('classes').select('id, name').eq('academic_year_id', year?.id).order('name')
+  const { data: classes } = await supabase.from('classes').select('id, name, outreach_location').eq('academic_year_id', year?.id).order('name')
   const className: Record<string, string> = {}
   ;(classes || []).forEach((c: any) => { className[c.id] = c.name })
 
