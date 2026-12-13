@@ -24,7 +24,7 @@ import DateInput from '@/components/ui/DateInput'
 import { LibraryPicker } from '@/app/students/[id]/room/OnlineRoomTab'
 import { MSG_LABEL, seenBy } from '@/lib/class-rooms'
 import { generateClassRoomChronology } from '@/lib/docx-class-room'
-import { closeClassRoom, reopenClassRoom, extendClassRoom, deleteEmptyRoom, syncMembers, stopLink, newLink, setStudentLink } from '../actions'
+import { closeClassRoom, reopenClassRoom, extendClassRoom, deleteEmptyRoom, syncMembers, stopLink, newLink, setStudentLink, setClassMeet } from '../actions'
 import { findLesson, lessonKey, parseLessonKey, WHOLE_DAY, myDayLessons, wholeDayKey, type Lesson } from '@/lib/ores-day'
 import { classLabel } from '@/lib/class-rooms'
 import DayBoard from '@/components/ores/DayBoard'
@@ -50,9 +50,10 @@ type Msg = { id: string; post_id: string; member_id: string; from_parent: boolea
 const fmt = (d: string) => d.split('-').reverse().join('.')
 const when = (d: string) => new Date(d).toLocaleString('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
-export default function ClassRoomClient({ room, live, upcoming, meId, isManager, canManage, members, missing, subjects, today, days, initialLesson }: {
+export default function ClassRoomClient({ room, live, upcoming, meId, isManager, canManage, members, missing, subjects, today, days, initialLesson, classMeet }: {
   room: Room; live: boolean; upcoming: boolean; meId: string; isManager: boolean; canManage: boolean
   members: Member[]; missing: number; subjects: string[]; today: string; days: Day[]; initialLesson: string
+  classMeet: string | null   // null = полето още го няма в базата
 }) {
   const supabase = createClient()
   const router = useRouter()
@@ -81,8 +82,8 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
     const posted = posts.some(p => !p.hidden_at && p.author_id === meId && p.lesson_date === d.date)
     if (mine.length > 1 && !posted) setLesson(wholeDayKey(d.date, meId))
   }, [posts]) // eslint-disable-line react-hooks/exhaustive-deps
-  // линкът за среща на стаята — последният ползван тук (от който и да е колега)
-  const roomMeet = useMemo(() => (posts || []).find(p => p.live_url)?.live_url || '', [posts])
+  // линкът за среща: на паралелката (постоянният); иначе — последният ползван в стаята (от който и да е колега)
+  const roomMeet = useMemo(() => classMeet || (posts || []).find(p => p.live_url)?.live_url || '', [posts, classMeet])
 
   const memberById = useMemo(() => Object.fromEntries(members.map(m => [m.id, m])), [members])
   const memberByStudent = useMemo(() => Object.fromEntries(members.map(m => [m.studentId, m])), [members])
@@ -210,7 +211,8 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
 
   return (
     <div className="space-y-4">
-      <Header room={room} live={live} upcoming={upcoming} isManager={isManager} busy={busy} exporting={exporting}
+      <Header room={room} live={live} upcoming={upcoming} isManager={isManager} busy={busy} exporting={exporting} classMeet={classMeet}
+        onMeet={(url: string) => act(() => setClassMeet(room.classId, url, `/rooms/${room.id}`), url ? 'Линкът за Meet е запазен' : 'Линкът за Meet е махнат')}
         hasPosts={(posts || []).length > 0} onExport={exportChronology} onReport={exportReport}
         onClose={async () => await confirmDialog('Да се затвори ли стаята днес? Линковете на родителите спират веднага. Хронологията остава.') && act(() => closeClassRoom(room.id), 'Стаята е затворена')}
         onReopen={async () => await confirmDialog('Да се отвори ли стаята отново? Линковете ще работят пак.') && act(() => reopenClassRoom(room.id), 'Стаята е отворена отново')}
@@ -264,9 +266,11 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
 }
 
 // ── Заглавие: период, състояние, хронология, управление ──
-function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, onExport, onReport, onClose, onReopen, onExtend, onDelete }: any) {
+function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, onExport, onReport, onClose, onReopen, onExtend, onDelete, classMeet, onMeet }: any) {
   const [editTo, setEditTo] = useState(false)
   const [to, setTo] = useState(room.to)
+  const [editMeet, setEditMeet] = useState(false)
+  const [meetVal, setMeetVal] = useState(classMeet || '')
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -278,6 +282,15 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-2">
         <span className="text-[13px] text-slate-600">{fmt(room.from)} – {fmt(room.to)}{room.reason ? ` · ${room.reason}` : ''}</span>
+        {classMeet !== null && (classMeet || isManager) && (
+          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500">
+            <Video size={13} className={classMeet ? 'text-emerald-600' : 'text-slate-400'} />
+            {classMeet
+              ? <a href={classMeet} target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline" title="Линкът за часове на живо на паралелката">{classMeet.replace('https://', '')}</a>
+              : <span>няма линк за Meet</span>}
+            {isManager && !editMeet && <button type="button" onClick={() => { setMeetVal(classMeet || ''); setEditMeet(true) }} className="text-slate-400 hover:text-slate-700 underline underline-offset-2">{classMeet ? 'промени' : 'добави'}</button>}
+          </span>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <button type="button" onClick={onExport} disabled={exporting}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
@@ -312,6 +325,18 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
           )}
         </div>
       </div>
+      {editMeet && (
+        <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
+          <span className="text-[12px] text-slate-500">Линк за Meet на паралелката</span>
+          <input value={meetVal} onChange={e => setMeetVal(e.target.value)} placeholder="https://meet.google.com/…" aria-label="Линк за Meet на паралелката"
+            className="flex-1 min-w-[240px] px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:border-[#0f2240]" />
+          <button type="button" disabled={busy || (!!meetVal.trim() && !/^https:\/\//i.test(meetVal.trim()))} onClick={async () => { if (await onMeet(meetVal.trim())) setEditMeet(false) }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-[13px] disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
+            <Check size={13} /> Запази
+          </button>
+          <button type="button" onClick={() => setEditMeet(false)} aria-label="Отказ" className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X size={15} /></button>
+        </div>
+      )}
       {editTo && (
         <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
           <span className="text-[12px] text-slate-500">Нова крайна дата</span>
@@ -476,7 +501,7 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
             <input value={meet} onChange={e => setMeet(e.target.value)} placeholder="https://meet.google.com/… (линкът на паралелката)"
               aria-label="Линк за срещата" className="flex-1 min-w-0 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none" />
           </div>
-          {meet && meet === roomMeet && <p className="text-[11.5px] text-emerald-800/80 mt-1.5">Линкът, който вече е ползван в тази стая.</p>}
+          {meet && meet === roomMeet && <p className="text-[11.5px] text-emerald-800/80 mt-1.5">Линкът на паралелката.</p>}
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
