@@ -240,6 +240,9 @@ const navItems: NavItem[] = [
   { href: '/admin', label: 'Администрация', icon: <Settings size={16} />, roles: ['admin', 'zdud'] },
   { href: '/correspondence', label: 'Регистър', icon: <Inbox size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
   { href: '/orders', label: 'Заповеди', icon: <ClipboardList size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
+  // деловодството: ежедневните — веднага под регистъра и заповедите (Ванина — отсъствията, Марина — отчитането)
+  { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={16} />, roles: ['secretary'], section: 'delo' },
+  { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={16} />, roles: ['secretary'], section: 'delo' },
   { href: '/contracts', label: 'Договори', icon: <FileSignature size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
   // „Обществени поръчки“ — скрито: поръчките се водят в АОП (страницата /procurements и данните остават)
   // { href: '/procurements', label: 'Обществени поръчки', icon: <Package size={16} />, roles: ['admin', 'director', 'zdud', 'secretary'], section: 'delo' },
@@ -254,16 +257,11 @@ const navItems: NavItem[] = [
   { href: '/students', label: 'Ученици', icon: <Users size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/students/documents', label: 'Досиета', icon: <FileText size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/admin/schools', label: 'Училища', icon: <School size={16} />, roles: ['secretary'], section: 'settings' },
-  { href: '/substitutions', label: 'Отсъствия и замествания', icon: <UserX size={16} />, roles: ['secretary'], section: 'settings' },
-  { href: '/lecturer-check', label: 'Отчитане лекторски', icon: <ListChecks size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/lecturer-schedule', label: 'График лекторски', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/duties', label: 'Дежурства', icon: <CalendarDays size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/birthdays', label: 'Рождени и имени дни', icon: <Cake size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/templates', label: 'Образци на документи', icon: <FileText size={16} />, roles: ['secretary'], section: 'settings' },
   { href: '/reports/hub', label: 'Справки', icon: <BarChart3 size={16} />, roles: ['secretary'], section: 'settings' },
-  { href: '/control', label: 'Констативни протоколи', icon: <ClipboardCheck size={16} />, roles: ['secretary'], section: 'settings' },
-  { href: '/evaluation', label: 'ДТВ и оценки', icon: <Award size={16} />, roles: ['secretary'], section: 'delo' },
-  { href: '/attestation', label: 'Атестиране', icon: <BookMarked size={16} />, roles: ['secretary'], section: 'delo' },
   { href: '/gym-schedule', label: 'Физк. салон', icon: <Dumbbell size={16} />, roles: ['secretary'], section: 'settings' },
 ]
 interface SidebarProps {
