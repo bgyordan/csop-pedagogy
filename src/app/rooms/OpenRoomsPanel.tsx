@@ -6,7 +6,8 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Loader2, Plus, X, DoorOpen } from 'lucide-react'
+import { Loader2, Plus, X, DoorOpen, MapPin } from 'lucide-react'
+import { outreachShort } from '@/components/OutreachBadge'
 import { useToast } from '@/components/ui/Toast'
 import DateInput from '@/components/ui/DateInput'
 import { todaySofia } from '@/lib/ores'
@@ -15,7 +16,7 @@ import { openClassRooms } from './actions'
 const REASONS = ['Грипна ваканция', 'Извънредни обстоятелства', 'Неучебни дни']
 
 export default function OpenRoomsPanel({ classes, rooms, kids }: {
-  classes: { id: string; name: string }[]; rooms: { class_id: string; from_date: string; to_date: string }[]; kids: Record<string, number>
+  classes: { id: string; name: string; outreach_location?: string | null }[]; rooms: { class_id: string; from_date: string; to_date: string }[]; kids: Record<string, number>
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -31,11 +32,31 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
     const a = from || today, b = to && to >= a ? to : a
     return new Set(rooms.filter(r => r.from_date <= b && r.to_date >= a).map(r => r.class_id))
   }, [rooms, from, to, today])
-  const free = classes.filter(c => !busySet.has(c.id) && (kids[c.id] || 0) > 0)
+  // „Служебна“ е формална — не се показва; изнесените групи са отделно и не влизат във „Всички с деца“
+  const visible = classes.filter(c => c.name !== 'Служебна')
+  const main = visible.filter(c => !c.outreach_location)
+  const outreach = visible.filter(c => !!c.outreach_location)
+  const free = main.filter(c => !busySet.has(c.id) && (kids[c.id] || 0) > 0)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
 
   const pickedOk = Array.from(picked).filter(id => !busySet.has(id))
+  const chip = (c: { id: string; name: string; outreach_location?: string | null }) => {
+    const busy = busySet.has(c.id)
+    const on = picked.has(c.id)
+    const n = kids[c.id] || 0
+    const where = outreachShort(c.outreach_location)
+    return (
+      <button key={c.id} type="button" disabled={busy} onClick={() => toggle(c.id)} aria-pressed={on}
+        title={busy ? 'Вече има стая за този период' : `${n} ${n === 1 ? 'дете' : 'деца'}${where ? ` · изнесена група, ${c.outreach_location}` : ''}`}
+        className={`min-w-[52px] px-3 py-1.5 rounded-xl text-[13px] border transition-colors tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${busy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-not-allowed'
+          : on ? 'border-sky-400 bg-sky-100 text-sky-900' : where ? 'border-teal-200 bg-teal-50/50 text-slate-600 hover:border-teal-400' : n ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-400' : 'border-dashed border-slate-200 bg-white text-slate-400'}`}>
+        {c.name}{busy ? ' ✓' : ''}
+        {where && <span className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] text-teal-700"><MapPin size={10} />{where}</span>}
+        <span className={`ml-1.5 text-[11px] ${on ? 'text-sky-700' : 'text-slate-400'}`}>{n}</span>
+      </button>
+    )
+  }
   const toggle = (id: string) => setPicked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allPicked = free.length > 0 && free.every(c => picked.has(c.id))
 
@@ -92,21 +113,13 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
           {allPicked ? 'Махни всички' : 'Всички с деца'}
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {classes.map(c => {
-          const busy = busySet.has(c.id)
-          const on = picked.has(c.id)
-          const n = kids[c.id] || 0
-          return (
-            <button key={c.id} type="button" disabled={busy} onClick={() => toggle(c.id)} aria-pressed={on}
-              title={busy ? 'Вече има стая за този период' : `${n} ${n === 1 ? 'дете' : 'деца'}`}
-              className={`min-w-[52px] px-3 py-1.5 rounded-xl text-[13px] border transition-colors tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${busy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-not-allowed'
-                : on ? 'border-sky-400 bg-sky-100 text-sky-900' : n ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-400' : 'border-dashed border-slate-200 bg-white text-slate-400'}`}>
-              {c.name}{busy ? ' ✓' : ''}<span className={`ml-1.5 text-[11px] ${on ? 'text-sky-700' : 'text-slate-400'}`}>{n}</span>
-            </button>
-          )
-        })}
-      </div>
+      <div className="flex flex-wrap gap-1.5">{main.map(c => chip(c))}</div>
+      {outreach.length > 0 && (
+        <div className="mt-3">
+          <div className="text-[12px] text-slate-500 mb-1.5">Изнесени групи — не влизат във „Всички с деца“; само ако наистина е нужно</div>
+          <div className="flex flex-wrap gap-1.5">{outreach.map(c => chip(c))}</div>
+        </div>
+      )}
       <p className="text-[11.5px] text-slate-400 mt-2">Числото е броят деца.{busySet.size > 0 ? ' Зелените вече имат стая за този период.' : ''}</p>
 
       <div className="flex flex-wrap items-center gap-3 mt-4">
