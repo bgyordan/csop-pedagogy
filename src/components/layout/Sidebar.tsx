@@ -482,7 +482,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       </button>
     )
   }
-  // Общ вид на пункт: активният е с лек тъмносин фон и черта отляво; посочване — само лек фон
+  // Общ вид на пункт: активният е с лек тъмносин фон и черта отляво; посочване — лек овал под реда (.sb-pill)
   // Шрифтът е като в цялата система (Inter), обикновени букви — четимо и на по-малък екран.
   // Редовете са ленти от край до край; активният е бяла лента с черта отляво — веднага се вижда къде си.
   // main — горно ниво · sub — в група (с отстъп до линията) · fav — любими (без отстъп)
@@ -493,7 +493,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       : size === 'main' ? 'px-5 py-2 text-[14px]' : size === 'sub' ? 'pl-11 pr-5 py-1.5 text-[13.5px]' : 'px-5 py-1.5 text-[13.5px]',
     active
       ? cn('sb-active bg-white text-[#0f2240]', isMini ? 'border-[rgba(15,34,64,0.28)]' : 'shadow-[inset_3px_0_0_#1e4070,0_1px_2px_rgba(15,34,64,0.08)]')
-      : cn('text-[#1f3d63] hover:text-[#0f2240]', isMini ? 'border-transparent hover:bg-[rgba(15,34,64,0.06)]' : 'hover:bg-[rgba(15,34,64,0.05)]')
+      : cn('text-[#1f3d63] hover:text-[#0f2240]', isMini ? 'border-transparent hover:bg-[rgba(15,34,64,0.06)]' : cn('sb-pill', size === 'sub' && 'sb-pill-sub'))
   )
   const iconCls = (active: boolean) => cn('sb-ico flex-shrink-0', active ? 'text-[#0f2240]' : 'text-[#4a7fa8]')
 

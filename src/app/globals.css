@@ -168,6 +168,22 @@
 /* Сайдбар: същият шрифт като системата (Inter), средна плътност; активният пункт — по-плътен */
 .sb-font { font-family: 'Inter', 'Montserrat', system-ui, sans-serif; font-weight: 500; }
 .sb-font.sb-active { font-weight: 600; }
+/* Менюто: при посочване — бял овал с тънък контур под реда (не цялата лента), разлива се плавно; иконата леко помръдва */
+.sb-pill { position: relative; isolation: isolate; }
+.sb-pill::before {
+  content: ''; position: absolute; z-index: -1; inset: 2px 10px; border-radius: 9999px;
+  background: #fff; box-shadow: inset 0 0 0 1px rgba(15, 34, 64, 0.16), 0 1px 3px rgba(15, 34, 64, 0.07);
+  opacity: 0; transform: scaleX(0.94);
+  transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .2, 1);
+}
+.sb-pill-sub::before { left: 36px; }   /* в група — след вертикалната линия */
+.sb-pill:hover::before, .sb-pill:focus-visible::before { opacity: 1; transform: scaleX(1); }
+.sb-pill .sb-ico { transition: transform .2s ease; }
+.sb-pill:hover .sb-ico { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) {
+  .sb-pill::before, .sb-pill .sb-ico { transition: none; }
+  .sb-pill:hover .sb-ico { transform: none; }
+}
 
 /* ───────────────────────────────────────────────────────────────
    МОДЕРНИ ДЕТАЙЛИ (2026-11)
@@ -269,6 +285,7 @@ table { font-variant-numeric: tabular-nums; }
 
   /* активният ред в менюто (бяла лента в светлата тема) — по-светла лента върху тъмното меню */
   :where(html[data-theme="dark"]) .sb-active.bg-white { background-color: rgb(150 180 225 / 0.14); color: #f1f5f9; }
+  :where(html[data-theme="dark"]) .sb-pill::before { background: rgb(255 255 255 / 0.07); box-shadow: inset 0 0 0 1px rgb(150 180 225 / 0.28); }
   /* линията на отворената група в менюто */
   :where(html[data-theme="dark"]) .bg-\[rgba\(15\2c 34\2c 64\2c 0\.14\)\] { background-color: rgb(150 180 225 / 0.18); }
   /* сенките — по-меки, иначе картите изглеждат като дупки */
