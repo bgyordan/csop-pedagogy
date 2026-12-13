@@ -82,7 +82,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
 
   return (
     <div className="p-4 md:p-8 max-w-5xl">
-      <BackButton />
+      <BackButton fallback="/rooms" />
       <ClassRoomClient
         room={{
           id: room.id, classId: room.class_id, yearId, className: (room as any).class?.name || '—', from: room.from_date, to: room.to_date,

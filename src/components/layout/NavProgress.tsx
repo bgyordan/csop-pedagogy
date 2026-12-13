@@ -3,6 +3,7 @@
 // за да е ясно, че кликът е приет (някои страници зареждат по няколко секунди).
 import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import { IN_APP_KEY } from '@/components/ui/BackButton'
 
 export default function NavProgress() {
   const pathname = usePathname()
@@ -36,6 +37,10 @@ export default function NavProgress() {
     document.addEventListener('click', onClick, true)
     return () => document.removeEventListener('click', onClick, true)
   }, [])
+
+  // първа смяна на страницата в този раздел → „Назад“ може да връща с историята на браузъра
+  const first = useRef(pathname)
+  useEffect(() => { if (pathname !== first.current) { try { sessionStorage.setItem(IN_APP_KEY, '1') } catch {} } }, [pathname])
 
   // страницата се смени → лентата стига до края
   useEffect(() => { if (timer.current) done() }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
