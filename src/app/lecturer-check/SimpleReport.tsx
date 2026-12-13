@@ -1,6 +1,7 @@
 'use client'
-// „Отчитане лекторски“ — просто: кой колко часа има по видове за периода и една отметка „получена“ (хартията).
-// Проверката Марина я прави в НЕИСПУО и личния състав; ако в декларация трябва корекция — казва и се оправя.
+// „Отчитане лекторски“ — просто: кой колко часа има по видове за периода и една отметка „приета“ (проверена и наред).
+// Проверката Марина я прави в НЕИСПУО и личния състав; час, който не се плаща, маха сама в подробностите по дни
+// („−“; „+“ го връща) — така сумите, декларацията и файлът за МОН броят само платените часове.
 // Без „генерирал“, „остаряла“, проверена/несъответствие/изплатена — данните от тях остават, само не се показват.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, Search, Check, Printer, ChevronDown, X, FileDown, AlertTriangle } from 'lucide-react'
@@ -14,7 +15,7 @@ import Collapse from '@/components/ui/Collapse'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import DetailTable from './DetailTable'
 import WorkshopsCheck from './WorkshopsCheck'
-import { getDeclOverview, getCellDetail, setCheck, getSubDeclarations, getOverDeclPreview, type DeclOverviewRow, type CheckKind, type DetailLine } from './actions'
+import { getDeclOverview, getCellDetail, setCheck, setCheckCut, getSubDeclarations, getOverDeclPreview, type DeclOverviewRow, type CheckKind, type DetailLine } from './actions'
 
 type K = 'np' | 'budget' | 'over' | 'ifo' | 'workshop'
 const COLS: { k: K; label: string }[] = [
@@ -67,7 +68,7 @@ export default function SimpleReport() {
   }, [month.from, month.to])
   useEffect(() => { load() }, [load])
 
-  // отметката „получена“ — за видовете в избрания изглед (в „Всички“ — за всичките му декларации)
+  // отметката „приета“ — за видовете в избрания изглед (в „Всички“ — за всичките му декларации)
   const kindsOf = (r: DeclOverviewRow) => COLS.filter(c => VIEW_COLS[view].includes(c.k) && (r.hours[c.k] || 0) > 0).map(c => c.k)
   const received = (r: DeclOverviewRow) => kindsOf(r).every(k => (r.state[k] || 'none') !== 'none')
   const inView = (r: DeclOverviewRow) => VIEW_COLS[view].some(k => (r.hours[k] || 0) > 0)
@@ -81,6 +82,25 @@ export default function SimpleReport() {
     const res = await getCellDetail(r.staffId, CHECK_KIND[k], month.from, month.to)
     if (res.error) { toast(res.error, 'error'); setDetail(p => { const x = { ...p }; delete x[id]; return x }); return }
     setDetail(p => ({ ...p, [id]: { lines: res.lines || [], hasDecl: res.hasDecl } }))
+  }
+  // поправка при проверката: −1 / +1 час на реда; после — наново подробностите и сумите (без да се затварят)
+  const [cutBusy, setCutBusy] = useState<string | null>(null)
+  async function cut(r: DeclOverviewRow, k: K, l: DetailLine, delta: -1 | 1) {
+    const id = l.key || (l.keys || []).join(',')
+    setCutBusy(id)
+    try {
+      const res: any = CHECK_KIND[k] === 'over'
+        ? await setCheckCut({ staffId: r.staffId, kind: 'over', keys: [(l.keys || [])[0]], cut: delta < 0 })
+        : await setCheckCut({ staffId: r.staffId, kind: 'sub', key: l.key!, day: l.day!, hours: l.hours + delta, selfHours: l.selfHours ?? l.hours })
+      if (res?.error) { toast(res.error, 'error'); setCutBusy(null); return }
+      const [d, o] = await Promise.all([getCellDetail(r.staffId, CHECK_KIND[k], month.from, month.to), getDeclOverview(month.from, month.to)])
+      if (!d.error) setDetail(p => ({ ...p, [`${r.staffId}|${k}`]: { lines: d.lines || [], hasDecl: d.hasDecl } }))
+      if (!o.error && o.rows) {
+        const fresh = Object.fromEntries(o.rows.map(x => [x.staffId, x]))
+        setRows(p => (p || []).map(x => fresh[x.staffId] ? { ...x, hours: fresh[x.staffId].hours } : x))
+      }
+    } catch { toast('Не се записа — презаредете страницата (F5)', 'error') }
+    setCutBusy(null)
   }
   // над норматив и ИФО са в една декларация — при натиснато име се показва веднъж
   function detailKinds(r: DeclOverviewRow): K[] {
@@ -96,7 +116,7 @@ export default function SimpleReport() {
 
   async function toggleReceived(r: DeclOverviewRow) {
     const was = received(r)
-    if (was && !await confirmDialog(`Махни отметката „получена“ за ${r.name}?`)) return
+    if (was && !await confirmDialog(`Махни отметката „приета“ за ${r.name}?`)) return
     setBusy(r.staffId)
     const kinds = Array.from(new Set(kindsOf(r).map(k => CHECK_KIND[k])))
     try {
@@ -182,7 +202,7 @@ export default function SimpleReport() {
             className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-slate-400" />
           {search && <button type="button" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"><X size={13} /></button>}
         </div>
-        {visible.length > 0 && <span className="text-sm text-slate-500 tabular-nums">Получени: <b className="font-medium text-slate-800">{nReceived}</b> от {visible.length}</span>}
+        {visible.length > 0 && <span className="text-sm text-slate-500 tabular-nums">Приети: <b className="font-medium text-slate-800">{nReceived}</b> от {visible.length}</span>}
         {view !== 'over' && <div className="relative ml-auto">
           <button type="button" onClick={() => setPrintMenu(o => !o)} disabled={busy === 'print'}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 hover:border-slate-400 disabled:opacity-50">
@@ -211,7 +231,7 @@ export default function SimpleReport() {
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="text-left px-4 py-2 font-medium">Колега</th>
                   {shownCols.map(c => <th key={c.k} className="text-right px-3 py-2 font-medium">{c.label}</th>)}
-                  <th className="text-center px-3 py-2 font-medium w-28">Получена</th>
+                  <th className="text-center px-3 py-2 font-medium w-28">Приета</th>
                 </tr>
               </thead>
               <tbody>
@@ -249,7 +269,7 @@ export default function SimpleReport() {
                       })}
                       <td className="px-3 py-2 text-center">
                         <button type="button" onClick={() => toggleReceived(r)} disabled={busy === r.staffId}
-                          title={got ? 'Хартията е получена — натисни, за да махнеш отметката' : 'Отбележи, че хартиената декларация е получена'}
+                          title={got ? 'Декларацията е проверена и приета — натисни, за да махнеш отметката' : 'Отбележи, че декларацията е проверена и е наред'}
                           className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition ${got ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-slate-300 text-transparent hover:border-slate-500 hover:text-slate-300'}`}>
                           {busy === r.staffId ? <Loader2 size={13} className="animate-spin text-slate-400" /> : <Check size={15} />}
                         </button>
@@ -267,7 +287,7 @@ export default function SimpleReport() {
                             return (
                               <div key={k}>
                                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                                  <span className="text-xs text-slate-500"><b className="font-medium text-slate-700">{label}</b> · както е в декларацията на колегата (зачеркнатото не се плаща)</span>
+                                  <span className="text-xs text-slate-500"><b className="font-medium text-slate-700">{label}</b> · както е в декларацията на колегата (зачеркнатото не се плаща; „−“ маха час при проверката)</span>
                                   <button type="button" onClick={() => oneDecl(r, k)} disabled={busy === `decl|${r.staffId}|${k}`}
                                     title={isOver ? 'Същият Word, който колегата изтегля — без да се подава нищо' : 'Декларацията за подпис (Word)'}
                                     className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
@@ -278,8 +298,8 @@ export default function SimpleReport() {
                                 {d === 'loading' || !d
                                   ? <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
                                   : (<>
-                                    <DetailTable kind={CHECK_KIND[k]} lines={d.lines} />
-                                    {d.lines.some(l => l.orig !== undefined) && (
+                                    <DetailTable kind={CHECK_KIND[k]} lines={d.lines} onCut={(l, delta) => cut(r, k, l, delta)} busyKey={cutBusy} />
+                                    {d.lines.some(l => l.mark === 'removed' || (l.orig !== undefined && (l.selfHours ?? l.hours) < l.orig)) && (
                                       <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-800"><AlertTriangle size={13} /> Колегата е махнал часове в декларацията си („Редакция“) — броят се както на хартията.</div>
                                     )}
                                     {isOver && !d.hasDecl && (

@@ -4,6 +4,7 @@ import { getLecturerOverview, getReviewDetail } from './review-actions'
 import { getMonthlyDeclarationFor } from '../substitutions/actions'
 import { loadLecturerOrders, orderText } from '@/lib/lecturer-orders'
 import { loadLecturerRates, effectiveRates } from '@/lib/lecturer-rates'
+import { loadCheckCuts, overCutKey } from '@/lib/lecturer-check-cuts'
 
 // „Отчитане лекторски“ — контролният лист по хартиените декларации.
 // Самата декларация е на хартия; тук се пазят само отметките: получена → ОК / несъответствие → изплатена.
@@ -73,7 +74,14 @@ export async function getCheckMonth(month: { from: string; to: string }, over: {
 }
 
 // Редовете на клетката — същите като в хартиената декларация
-export type DetailLine = { date: string; orderRef?: string; cls: string; subject: string; hours: number; absent?: string; mark?: 'declared' | 'missing' | 'absent' | 'removed'; orig?: number }
+// Редовете по дни в „Отчитане“. mark: removed — махнат от колегата; cut — махнат при проверката (може да се върне);
+// key/keys — за поправката: заместване — „subId|дд.мм.гггг|паралелка“ (selfHours — горната граница при връщане),
+// над норматив — „slotId|гггг-мм-дд“ за всеки час в реда
+export type DetailLine = {
+  date: string; orderRef?: string; cls: string; subject: string; hours: number; absent?: string
+  mark?: 'declared' | 'missing' | 'absent' | 'removed' | 'cut'; orig?: number
+  key?: string; selfHours?: number; cut?: number; keys?: string[]; day?: string
+}
 export async function getCellDetail(staffId: string, kind: CheckKind, from: string, to: string): Promise<{ lines?: DetailLine[]; hasDecl?: boolean; error?: string }> {
   const { error } = await manager()
   if (error) return { error }
@@ -83,30 +91,59 @@ export async function getCellDetail(staffId: string, kind: CheckKind, from: stri
     if (r.error) return { error: r.error }
     const np = kind === 'sub_np'
     const isoOf = (d: string) => d.split('.').reverse().join('-')
-    // с корекциите на колегата: намалените — „(от N)“, махнатите изцяло — задраскани
+    const keyOf = (x: any) => `${x.subId}|${x.date}|${x.cls}`
+    // с корекциите на колегата и поправките при проверката: намалените — „(от N)“, махнатите изцяло — задраскани
     const lines: DetailLine[] = [
       ...(r.data.rows as any[]).filter(x => x.bsch === np)
-        .map(x => ({ date: x.date, orderRef: x.orderRef, cls: x.cls, subject: x.subject, hours: x.hours, absent: x.absentName, ...(x.orig ? { orig: x.orig } : {}) })),
+        .map(x => ({ date: x.date, orderRef: x.orderRef, cls: x.cls, subject: x.subject, hours: x.hours, absent: x.absentName,
+          ...(x.orig ? { orig: x.orig } : {}), key: keyOf(x), day: isoOf(x.date), selfHours: x.selfHours ?? x.hours, ...(x.cut ? { cut: x.cut } : {}) })),
       ...((r.data.removed || []) as any[]).filter(x => x.bsch === np)
-        .map(x => ({ date: x.date, cls: x.cls, subject: '', hours: 0, absent: x.absentName, mark: 'removed' as const, orig: x.orig })),
+        .map(x => ({ date: x.date, cls: x.cls, subject: '', hours: 0, absent: x.absentName, mark: (x.by === 'check' ? 'cut' : 'removed') as DetailLine['mark'], orig: x.orig,
+          key: keyOf(x), day: isoOf(x.date), selfHours: x.by === 'check' ? x.orig : 0 })),
     ].sort((a, b) => isoOf(a.date).localeCompare(isoOf(b.date)))
     return { lines }
   }
 
-  // над норматив: по дати, като в декларацията (Образец 3) — декларирани / недекларирани / в отсъствие
+  // над норматив: по дати, като в декларацията (Образец 3) — декларирани / недекларирани / в отсъствие / махнати при проверката
   const d: any = await getReviewDetail(staffId, from, to)
   if (d.error) return { error: d.error }
   const hasDecl = (d.over as any[]).some(s => s.dates.some((x: any) => x.declared))
   const map: Record<string, DetailLine> = {}
   ;(d.over as any[]).forEach(s => s.dates.forEach((x: any) => {
-    // още няма подадена декларация → редовете са графикът (не се задраскват); задраскват се само дните в отсъствие
-    const mark = x.absent ? 'absent' : !hasDecl || x.declared ? 'declared' : 'missing'
+    // още няма подадена декларация → редовете са графикът (не се задраскват); задраскват се дните в отсъствие и махнатите
+    const mark = x.absent ? 'absent' : x.cut ? 'cut' : !hasDecl || x.declared ? 'declared' : 'missing'
     const key = `${x.date}|${s.holder}|${s.subject}|${mark}`
-    const m = (map[key] = map[key] || { date: x.date.split('-').reverse().join('.'), cls: s.holder, subject: s.subject, hours: 0, mark })
+    const m = (map[key] = map[key] || { date: x.date.split('-').reverse().join('.'), cls: s.holder, subject: s.subject, hours: 0, mark, keys: [], day: x.date })
     m.hours++
+    m.keys!.push(`${s.slotId}|${x.date}`)
   }))
   const lines = Object.values(map).sort((a, b) => a.date.split('.').reverse().join('').localeCompare(b.date.split('.').reverse().join('')))
   return { lines, hasDecl }
+}
+
+// Поправка при проверката (деловодството): маха / връща час.
+//  • заместване: key + hours — колко остават (selfHours = без поправка → записът се трие)
+//  • над норматив: keys + cut — махни / върни часовете
+export async function setCheckCut(p:
+  | { staffId: string; kind: 'sub'; key: string; day: string; hours: number; selfHours: number }
+  | { staffId: string; kind: 'over'; keys: string[]; cut: boolean }) {
+  const { supabase, me, error } = await manager()
+  if (error || !me) return { error: error || 'Нямате права' }
+  const SQL = 'Пуснете SQL файла 2026-12-14_lecturer_check_cuts.sql'
+  if (p.kind === 'sub') {
+    if (!p.key || !/^\d{4}-\d{2}-\d{2}$/.test(p.day)) return { error: 'Невалиден ред' }
+    const h = Math.max(0, Math.min(p.selfHours, Math.round(p.hours)))
+    const { error: e } = h >= p.selfHours
+      ? await supabase.from('lecturer_check_cuts').delete().match({ staff_id: p.staffId, kind: 'sub', key: p.key })
+      : await supabase.from('lecturer_check_cuts').upsert({ staff_id: p.staffId, kind: 'sub', key: p.key, day: p.day, hours: h, created_by: me.id, created_at: new Date().toISOString() })
+    return e ? { error: /lecturer_check_cuts/.test(e.message) ? SQL : e.message } : { ok: true }
+  }
+  const rows = p.keys.map(k => ({ k, day: k.split('|')[1] || '' })).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.day))
+  if (!rows.length) return { error: 'Невалиден ред' }
+  const { error: e } = p.cut
+    ? await supabase.from('lecturer_check_cuts').upsert(rows.map(x => ({ staff_id: p.staffId, kind: 'over', key: x.k, day: x.day, hours: 0, created_by: me.id, created_at: new Date().toISOString() })))
+    : await supabase.from('lecturer_check_cuts').delete().eq('staff_id', p.staffId).eq('kind', 'over').in('key', rows.map(x => x.k))
+  return e ? { error: /lecturer_check_cuts/.test(e.message) ? SQL : e.message } : { ok: true }
 }
 
 // Отметка: received / ok / issue / paid / reset (изтрива реда — всичко отначало)
@@ -174,11 +211,14 @@ export async function getOverDeclPreview(staffId: string, from: string, to: stri
     (declared[e.slotId] ||= []).push(...(e.dates || []).filter((x: string) => x >= from && x <= to))
   }))
   const fromDecl = Object.keys(declared).length > 0
+  // махнатите при проверката не влизат и в разпечатката от деловодството
+  const cut = (await loadCheckCuts(supabase, from, to, [staffId])).over[staffId] || new Set<string>()
 
   const items = (slots || []).flatMap((s: any) => {
-    const dates = fromDecl
+    const dates = (fromDecl
       ? (declared[s.id] || [])
       : (cal || []).filter((c: any) => c.day_of_week === s.day && c.date >= s.date_from && c.date <= s.date_to && !isAbsent(c.date)).map((c: any) => c.date)
+    ).filter((d: string) => !cut.has(overCutKey(s.id, d)))
     return dates.map((iso: string) => ({ iso, period: s.period, subject: s.subject?.name || '', holderType: s.holder_type || '', holderLabel: s.holder_label || '', validFrom: s.date_from, validTo: s.date_to }))
   })
   if (!items.length) return { error: 'Няма часове над норматив за този период' }

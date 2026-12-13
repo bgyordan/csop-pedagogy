@@ -11,12 +11,14 @@
 //  • заместване: „−“ часове на ред (до 0 = махнат); не се добавя — пропуснато заместване въвежда Ванина
 //    в „Отсъствия и замествания“.
 // Корекциите влизат в Word файла и (за над норматив) в записа за проверката; Марина сверява на хартия.
+// ПРОВЕРКАТА: часовете, махнати от деловодството в „Отчитане“, излизат задраскани „махнат при проверката“ —
+// не влизат в декларацията и колегата не може да ги върне. „Приета“ — декларацията е проверена и е наред.
 import { useEffect, useState } from 'react'
-import { Loader2, FileDown, CalendarClock, Lock, AlertTriangle, Pencil, Check, Plus, Minus, X, RotateCcw } from 'lucide-react'
+import { Loader2, FileDown, CalendarClock, Lock, AlertTriangle, Pencil, Check, Plus, Minus, X, RotateCcw, BadgeCheck } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { declarationPeriods, genPeriod, sofiaTodayIso } from '@/lib/declaration-periods'
 import { getMonthlyDeclaration, getMyMonthlyPreview } from '@/app/substitutions/actions'
-import { getMyLecturerDates, submitLecturerDeclaration, getMyDeclContext, getMyDeclEdits, saveMyDeclEdits } from '@/app/my-lecturer/actions'
+import { getMyLecturerDates, submitLecturerDeclaration, getMyDeclContext, getMyDeclEdits, saveMyDeclEdits, getMyDeclAccepted } from '@/app/my-lecturer/actions'
 import { generateAllMyDeclarations } from '@/lib/docx-substitution'
 import { buildLecturerDecls, declPeriodLabel, type DeclItem } from '@/lib/lecturer-decl'
 import { logDeclGenerated } from '@/lib/decl-log-actions'
@@ -25,11 +27,11 @@ import { findClashes } from '@/lib/lecturer-clash'
 const fmt = (iso: string) => iso.split('-').reverse().join('.')
 const DAY_L = ['', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък']
 type Ctx = { teacherName: string; position: string; orderOver: string; orderIfo: string; rate: number; isSpeech: boolean; hasSlots: boolean }
-type SubRow = { subId: string; date: string; orderRef: string; cls: string; subject: string; hours: number; items?: { period: number; subject: string }[]; bsch: boolean; kt: string; absentName: string; manual?: boolean }
+type SubRow = { subId: string; date: string; orderRef: string; cls: string; subject: string; hours: number; cut?: number; items?: { period: number; subject: string }[]; bsch: boolean; kt: string; absentName: string; manual?: boolean }
 type Manual = { id: string; iso: string; absentName: string; cls: string; subject: string; hours: number }
 const rowKey = (r: SubRow) => `${r.subId}|${r.date}|${r.cls}`
 const dmyToIso = (d: string) => d.split('.').reverse().join('-')
-type OverRow = { slotId: string; dates: string[]; absent?: string[]; off?: { date: string; note: string }[]; day?: number; period: number; subject: string; holderType?: string; holderLabel: string; validFrom?: string; validTo?: string }
+type OverRow = { slotId: string; dates: string[]; absent?: string[]; cut?: string[]; off?: { date: string; note: string }[]; day?: number; period: number; subject: string; holderType?: string; holderLabel: string; validFrom?: string; validTo?: string }
 
 export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) {
   const { toast } = useToast()
@@ -42,6 +44,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
   const [over, setOver] = useState<OverRow[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [accepted, setAccepted] = useState(false)
 
   // ── редакция ──
   const [edit, setEdit] = useState(false)
@@ -70,7 +73,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
 
   useEffect(() => { getMyDeclContext().then((r: any) => { if (!r.error) setCtx(r) }) }, [])
   useEffect(() => {
-    setSub(null); setOver([]); resetEdits(); setEdit(false)
+    setSub(null); setOver([]); resetEdits(); setEdit(false); setAccepted(false)
     if (!ctx) return
     let alive = true
     setLoading(true)
@@ -78,8 +81,10 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
       getMyMonthlyPreview(period.from, period.to),
       ctx.hasSlots ? getMyLecturerDates(period.from, period.to) : Promise.resolve({ rows: [] }),
       getMyDeclEdits(period.from, period.to),
-    ]).then(([s, o, ed]: any[]) => {
+      getMyDeclAccepted(period.from, period.to),
+    ]).then(([s, o, ed, ac]: any[]) => {
       if (!alive) return
+      setAccepted(!!ac?.accepted)
       setSub(s?.data || null)
       setOver((o?.rows || []) as OverRow[])
       // запазените корекции за периода (при ново влизане да не се губят)
@@ -96,7 +101,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
 
   // над норматив — по графика без дните в отпуск/болничен и без махнатите от колегата
   const taken = (r: OverRow) => {
-    const ab = new Set(r.absent || [])
+    const ab = new Set([...(r.absent || []), ...(r.cut || [])])
     return r.dates.filter(d => !ab.has(d) && !removed.has(k2(r.slotId, d)))
   }
   const overItems: DeclItem[] = over.flatMap(r => taken(r).map(iso => ({ iso, period: r.period, subject: r.subject, holderType: r.holderType, holderLabel: r.holderLabel, validFrom: r.validFrom, validTo: r.validTo })))
@@ -107,8 +112,9 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
   function applySubEdits(data: any) {
     if (!data) return null
     const base: SubRow[] = (data.rows || []).map((r: SubRow) => {
-      const h = subHours[rowKey(r)]
-      if (h === undefined) return r
+      const h0 = subHours[rowKey(r)]
+      if (h0 === undefined) return r
+      const h = Math.min(h0, r.hours)   // не над останалото след проверката
       return { ...r, hours: h, items: (r.items || []).slice(0, h) }
     }).filter((r: SubRow) => r.hours > 0)
     const extra: SubRow[] = manual.map(m => ({ subId: m.id, date: fmt(m.iso), orderRef: '—', cls: m.cls, subject: m.subject, hours: m.hours, items: [], bsch: false, kt: '', absentName: m.absentName, manual: true }))
@@ -135,7 +141,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
   }, {})) as { id: string; absent: string; dates: string[]; np: number; budget: number; order: string; manual: boolean }[]
   // в редакция — всички редове от системата (и махнатите, за да се върнат) + ръчните
   const editRows: (SubRow & { orig: number; cur: number })[] = [
-    ...((sub?.rows || []) as SubRow[]).map(r => ({ ...r, orig: r.hours, cur: subHours[rowKey(r)] ?? r.hours })),
+    ...((sub?.rows || []) as SubRow[]).map(r => ({ ...r, orig: r.hours, cur: Math.min(subHours[rowKey(r)] ?? r.hours, r.hours) })),
     ...manual.map(m => ({ subId: m.id, date: fmt(m.iso), orderRef: '—', cls: m.cls, subject: m.subject, hours: m.hours, bsch: false, kt: '', absentName: m.absentName, manual: true, orig: m.hours, cur: m.hours })),
   ].sort((a, b) => dmyToIso(a.date).localeCompare(dmyToIso(b.date)))
   function setRowHours(r: SubRow & { orig: number }, h: number) {
@@ -144,6 +150,11 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
     const v = Math.max(0, Math.min(max, h))
     setSubHours(prev => { const n = { ...prev }; if (v === r.orig) delete n[rowKey(r)]; else n[rowKey(r)] = v; return n })
   }
+  // заместване — махнатото при проверката (деловодството): по ред „дата · паралелка · N ч.“
+  const subCuts = [
+    ...((sub?.rows || []) as SubRow[]).filter(r => (r.cut || 0) > 0).map(r => ({ date: r.date, cls: r.cls, absent: r.absentName, h: r.cut || 0 })),
+    ...((sub?.removed || []) as any[]).filter(x => x.by === 'check').map(x => ({ date: x.date as string, cls: x.cls as string, absent: x.absentName as string, h: Number(x.orig) || 0 })),
+  ].sort((a, b) => dmyToIso(a.date).localeCompare(dmyToIso(b.date)))
   const maxDay = period.to < today ? period.to : today
   function addManual() {
     if (!nf.iso || nf.iso < period.from || nf.iso > maxDay) { toast(`Дата от ${fmt(period.from)} до ${fmt(maxDay)}`, 'error'); return }
@@ -187,7 +198,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
     ...subRows.flatMap(r => (r.items || []).map(it => ({ date: dmyToIso(r.date), period: it.period, what: `заместване ${r.cls}` }))),
   ]).lines
 
-  const nothing = parts.length === 0 && !(sub?.rows || []).length && over.every(r => !r.dates.length && !(r.off || []).length)
+  const nothing = parts.length === 0 && !(sub?.rows || []).length && over.every(r => !r.dates.length && !(r.off || []).length) && subCuts.length === 0
   const inp = 'px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-[#0f2240]'
   const stepBtn = 'w-6 h-6 inline-flex items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:border-[#0f2240] disabled:opacity-30 disabled:hover:border-slate-200'
 
@@ -240,6 +251,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wider">
               Какво ще влезе · {period.label}
               {changed && !edit && <span className="normal-case tracking-normal font-normal text-[11px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100">с ваши корекции</span>}
+              {accepted && <span className="normal-case tracking-normal font-normal text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1" title="Деловодството е проверило декларацията и е наред"><BadgeCheck size={12} /> Приета</span>}
             </div>
             {clashes.length > 0 && (
               <div className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-[12.5px] text-rose-800 space-y-0.5">
@@ -260,11 +272,13 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
               <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl">
                 {over.map(r => {
                   const ab = new Set(r.absent || [])
+                  const ct = new Set(r.cut || [])
                   const items = [
                     ...r.dates.map(d => {
                       const k = k2(r.slotId, d)
-                      const kind = removed.has(k) ? 'removed' : ab.has(d) ? (restored.has(k) ? 'restored' : 'absent') : d > today ? 'future' : 'ok'
-                      const note = kind === 'removed' ? 'махнат от вас — не е взет'
+                      const kind = ct.has(d) ? 'cut' : removed.has(k) ? 'removed' : ab.has(d) ? (restored.has(k) ? 'restored' : 'absent') : d > today ? 'future' : 'ok'
+                      const note = kind === 'cut' ? 'махнат при проверката — не се плаща'
+                        : kind === 'removed' ? 'махнат от вас — не е взет'
                         : kind === 'restored' ? 'върнат от вас — системата го води в отпуск/болничен'
                         : kind === 'absent' ? 'отпуск / болничен' : kind === 'future' ? 'предстои' : ''
                       return { d, k, kind, note }
@@ -288,6 +302,7 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
                             : it.kind === 'restored' ? 'bg-sky-50 border-sky-200 text-sky-700'
                             : it.kind === 'future' ? 'bg-white border-dashed border-slate-200 text-slate-400'
                             : it.kind === 'removed' ? 'bg-amber-50 border-amber-200 text-amber-600 line-through'
+                            : it.kind === 'cut' ? 'bg-violet-50 border-violet-200 text-violet-500 line-through'
                             : 'bg-rose-50/50 border-rose-100 text-rose-400 line-through'}`
                           // само махане: щракват се изведените (и махнатите — за връщане); задрасканите от ЕИС — не
                           const click = edit && (it.kind === 'ok' || it.kind === 'removed')
@@ -357,11 +372,20 @@ export default function MyDeclarationsCard({ onDone }: { onDone?: () => void }) 
                 ))}
               </div>
             )}
+            {subCuts.length > 0 && (
+              <div className="px-3 py-2 rounded-xl border border-violet-100 bg-violet-50/50 text-[12.5px] text-slate-600">
+                <div className="text-violet-700 font-medium mb-0.5">Махнато при проверката — не се плаща</div>
+                {subCuts.map((c, i) => (
+                  <div key={i} className="tabular-nums"><span className="line-through text-slate-400">{c.date.slice(0, 5)} · {c.cls}</span> · {c.h} ч.{c.absent && <span className="text-slate-400"> · заместване на {c.absent}</span>}</div>
+                ))}
+              </div>
+            )}
             {(over.length > 0) && (
               <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
                 <span><span className="inline-block w-2.5 h-2.5 rounded-sm border border-slate-300 bg-white align-middle mr-1" />влиза</span>
                 {over.some(r => r.dates.some(d => d > today)) && <span><span className="inline-block w-2.5 h-2.5 rounded-sm border border-dashed border-slate-300 align-middle mr-1" />предстои</span>}
                 {(edit || removed.size > 0) && <span><span className="inline-block w-2.5 h-2.5 rounded-sm border border-amber-200 bg-amber-50 align-middle mr-1" />махнат от вас</span>}
+                {over.some(r => (r.cut || []).length > 0) && <span><span className="inline-block w-2.5 h-2.5 rounded-sm border border-violet-200 bg-violet-50 align-middle mr-1" />махнат при проверката</span>}
                 <span><span className="inline-block w-2.5 h-2.5 rounded-sm border border-rose-200 bg-rose-50 align-middle mr-1" />не влиза (отпуск/болничен, неучебен ден) — посочете датата за причината</span>
               </div>
             )}

@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { checkDeclarablePeriod } from '@/lib/declaration-periods'
+import { loadCheckCuts, overCutKey } from '@/lib/lecturer-check-cuts'
 
 // Моите лекторски слотове (спуснати от заповедта) — за текущия учител
 export async function getMyLecturerSlots() {
@@ -55,6 +56,8 @@ export async function getMyLecturerDates(periodFrom: string, periodTo: string) {
   const absent = new Set<string>()
   const { data: { user } } = await supabase.auth.getUser()
   const { data: me } = user ? await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single() : { data: null }
+  // махнатите при проверката (деловодството) — колегата ги вижда задраскани и не може да ги върне
+  const cut = me ? (await loadCheckCuts(supabase, periodFrom, periodTo, [me.id])).over[me.id] || new Set<string>() : new Set<string>()
   if (me) {
     const { data: abs } = await supabase.from('substitutions').select('date_from, date_to')
       .eq('absent_staff_id', me.id).lte('date_from', periodTo).gte('date_to', periodFrom)
@@ -70,7 +73,7 @@ export async function getMyLecturerDates(periodFrom: string, periodTo: string) {
     const off = (offCal || [])
       .filter((c: any) => c.day_of_week === s.day && c.date >= lo && c.date <= hi)
       .map((c: any) => ({ date: c.date as string, note: (c.notes as string) || 'неучебен ден' }))
-    return { slotId: s.id, day: s.day, period: s.period, subject: s.subject, holderType: s.holderType, holderLabel: s.holderLabel, validFrom: s.dateFrom, validTo: s.dateTo, dates, absent: dates.filter((d: string) => absent.has(d)), off }
+    return { slotId: s.id, day: s.day, period: s.period, subject: s.subject, holderType: s.holderType, holderLabel: s.holderLabel, validFrom: s.dateFrom, validTo: s.dateTo, dates, absent: dates.filter((d: string) => absent.has(d)), cut: dates.filter((d: string) => cut.has(overCutKey(s.id, d))), off }
   })
   return { rows }
 }
@@ -101,14 +104,14 @@ export async function submitLecturerDeclaration(
   const allowed: any = await getMyLecturerDates(periodFrom, periodTo)
   const ok: Record<string, Set<string>> = {}
   ;(allowed.rows || []).forEach((r: any) => {
-    const ab = new Set(r.absent || [])
+    const ab = new Set([...(r.absent || []), ...(r.cut || [])])
     ok[r.slotId] = new Set((r.dates || []).filter((d: string) => !ab.has(d)))
   })
   for (const e of entries) {
     const set = ok[e.slotId]
     if (!set) return { error: 'Декларацията съдържа час, който не е определен като ваш над норматив' }
     const bad = e.dates.filter(d => !set.has(d))
-    if (bad.length > 0) return { error: `Недопустими дати (неучебен ден, отпуск/болничен или извън графика): ${bad.map(d => d.split('-').reverse().join('.')).join(', ')}` }
+    if (bad.length > 0) return { error: `Недопустими дати (неучебен ден, отпуск/болничен, махнат при проверката или извън графика): ${bad.map(d => d.split('-').reverse().join('.')).join(', ')}` }
     if (new Set(e.dates).size !== e.dates.length) return { error: 'Повторена дата в декларацията' }
   }
 
@@ -134,20 +137,17 @@ export async function submitLecturerDeclaration(
   return { success: true, totalHours, id: ins?.id }
 }
 
-// Изтрива подадена (непроверена) декларация на текущия учител
-export async function deleteMyDeclaration(declId: string) {
+// Приета ли е декларацията за периода (отметката „Приета“ в „Отчитане лекторски“) — само за сведение на колегата
+export async function getMyDeclAccepted(periodFrom: string, periodTo: string): Promise<{ accepted: boolean }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: 'Не сте влезли' }
+  if (!user) return { accepted: false }
   const { data: me } = await supabase.from('staff_profiles').select('id').eq('user_id', user.id).single()
-  if (!me) return { error: 'Няма профил' }
-  // само своя и само ако е още 'submitted'
-  const { data: decl } = await supabase.from('lecturer_declarations').select('id, staff_id, status').eq('id', declId).single()
-  if (!decl || decl.staff_id !== me.id) return { error: 'Не е ваша декларация' }
-  if (decl.status !== 'submitted') return { error: 'Проверена декларация не може да се трие' }
-  await supabase.from('lecturer_declarations').delete().eq('id', declId)
-  revalidatePath('/my-lecturer')
-  return { success: true }
+  if (!me) return { accepted: false }
+  const { data } = await supabase.from('lecturer_checks').select('kind, received_at, status, paid_at')
+    .eq('staff_id', me.id).neq('kind', 'workshop').lte('period_from', periodTo).gte('period_to', periodFrom)
+  const rows = (data || []) as any[]
+  return { accepted: rows.length > 0 && rows.every(c => c.status !== 'issue' && (c.received_at || c.status === 'ok' || c.paid_at)) }
 }
 
 // Данните на колегата за декларациите (име, длъжност, заповеди, ставка) — за бутона „Моите декларации“
