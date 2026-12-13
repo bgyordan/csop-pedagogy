@@ -2,9 +2,10 @@ import Link from 'next/link'
 import { actingFor } from '@/lib/acting'
 import { Users, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
+import { classLabel, isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import { oresLessonsToday } from '@/lib/ores-today'
+import { dayInfo } from '@/lib/ores-day'
 
 // Стаи на паралелките на таблото (грипна ваканция):
 //  • колегата — отворените стаи на неговите паралелки и новите въпроси от родители към НЕГОВИТЕ публикации;
@@ -28,11 +29,13 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
 
   const ids = list.map(r => r.id)
   const [{ data: posts }, { data: msgs }] = await Promise.all([
-    supabase.from('class_room_posts').select('room_id').in('room_id', ids).is('hidden_at', null).gte('created_at', sofiaDayStartISO(today)),
+    // „за днес“ = към днешен час (вкл. подготвени предварително) или публикувани днес без час
+    supabase.from('class_room_posts').select('room_id, lesson_date, created_at').in('room_id', ids).is('hidden_at', null).or(`lesson_date.eq.${today},created_at.gte.${sofiaDayStartISO(today)}`),
     supabase.from('class_room_messages').select('room_id, post_id').in('room_id', ids).eq('from_parent', true).is('read_at', null).in('kind', ['unclear', 'resend', 'text']),
   ])
   const todayPosts: Record<string, number> = {}
-  ;(posts || []).forEach((p: any) => { todayPosts[p.room_id] = (todayPosts[p.room_id] || 0) + 1 })
+  const dayStart = Date.parse(sofiaDayStartISO(today))
+  ;(posts || []).forEach((p: any) => { if (p.lesson_date === today || (!p.lesson_date && Date.parse(p.created_at) >= dayStart)) todayPosts[p.room_id] = (todayPosts[p.room_id] || 0) + 1 })
   // колегата вижда въпросите към СВОИТЕ публикации; ръководството — всички
   let mineOnly: Set<string> | null = null
   if (!manager && (msgs || []).length) {
@@ -43,8 +46,7 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   const unread: Record<string, number> = {}
   ;(msgs || []).forEach((m: any) => { if (manager || mineOnly?.has(m.post_id)) unread[m.room_id] = (unread[m.room_id] || 0) + 1 })
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0)
-  const dow = new Date(`${today}T12:00:00Z`).getUTCDay()
-  const weekday = dow >= 1 && dow <= 5
+  const { schoolDay: weekday } = await dayInfo(supabase, today)
   // моите часове днес по разписанието в тези стаи — колко са публикувани (първият непубликуван — линк направо към него)
   let my: { n: number; done: number; next: string | null } | null = null
   if (weekday) {
@@ -72,8 +74,8 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
           const quiet = weekday && !todayPosts[r.id]
           return (
             <Link key={r.id} href={`/rooms/${r.id}`} className="inline-flex items-center gap-1 text-[13px] text-slate-700 hover:text-[#0f2240] hover:underline">
-              Паралелка {r.class?.name || '—'}
-              {manager && <span className={quiet ? 'text-amber-700' : 'text-slate-500'}> · {quiet ? 'без публикация днес' : `днес ${todayPosts[r.id]}`}</span>}
+              {classLabel(r.class?.name)}
+              {manager && <span className={quiet ? 'text-amber-700' : 'text-slate-500'}> · {quiet ? 'нищо за днес' : `за днес ${todayPosts[r.id]}`}</span>}
               {unread[r.id] > 0 && <span className="text-amber-700"> · {unread[r.id]} въпрос{unread[r.id] > 1 ? 'а' : ''}</span>}
               <ArrowRight size={12} />
             </Link>

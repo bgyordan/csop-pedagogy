@@ -17,8 +17,20 @@ export type LessonPostRef = { lesson_date: string | null; period: number | null;
 
 const nm = (p: any) => (p ? `${p.first_name} ${p.last_name}` : '')
 const NONE = '00000000-0000-0000-0000-000000000000'
-export const lessonKey = (l: { date: string; period: number; studentId: string | null }) => `${l.date}|${l.period}|${l.studentId || ''}`
-export const parseLessonKey = (k: string) => { const [date, p, s] = (k || '').split('|'); return date && p ? { date, period: Number(p), studentId: s || null } : null }
+// Ключ на час: дата|час|дете|учител (учителят — за часове, разделени на групи между двама). Стари ключове без учител също се четат.
+// Час 0 = „Целият ден“ — една публикация за всичките часове на учителя в този ден.
+export const WHOLE_DAY = 0
+export const lessonKey = (l: { date: string; period: number; studentId: string | null; staffId?: string | null }) => `${l.date}|${l.period}|${l.studentId || ''}|${l.staffId || ''}`
+export const wholeDayKey = (date: string, staffId: string, studentId: string | null = null) => `${date}|${WHOLE_DAY}|${studentId || ''}|${staffId}`
+export const parseLessonKey = (k: string) => {
+  const [date, p, s, t] = (k || '').split('|')
+  return date && p !== undefined && p !== '' && !Number.isNaN(Number(p)) ? { date, period: Number(p), studentId: s || null, staffId: t || null } : null
+}
+export function findLesson(lessons: Lesson[], key: string) {
+  const k = parseLessonKey(key)
+  if (!k || k.period === WHOLE_DAY) return null
+  return lessons.find(l => l.date === k.date && l.period === k.period && (l.studentId || null) === k.studentId && (!k.staffId || l.staffId === k.staffId)) || null
+}
 
 const dowOf = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay()
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
@@ -111,12 +123,49 @@ export async function childProgram(db: SupabaseClient, p: { studentId: string; y
   return list.filter(l => !l.studentId || l.studentId === p.studentId)
 }
 
-// Публикацията към този час ли е (за цялата паралелка — само общ час; за дете — неговия час)
+// Публикацията към този час ли е (за цялата паралелка — само общ час; за дете — неговия час). Без „Целият ден“.
 export function postMatchesLesson(post: LessonPostRef, l: Lesson, roomKind: 'class' | 'ores' = 'class') {
   if (post.lesson_date !== l.date || post.period !== l.period) return false
   if (roomKind === 'ores') return true
   return l.studentId ? post.student_id === l.studentId : !post.student_id
 }
 
+// ── Покритие: кои публикации покриват всеки час ──
+//  • към часа: същата дата и час (и същото дете); ако часът е разделен между двама учители (групи) — само публикацията
+//    на този учител (или на трети колега, напр. заместник);
+//  • „Целият ден“ (дата без час): покрива всичките часове на автора в този ден (в стаята на паралелката — общите му часове,
+//    а ако е за едно дете — часовете на автора с това дете).
+export type PostLike = LessonPostRef & { author_id?: string | null; live_url?: string | null; hidden_at?: string | null }
+export type Cover<P> = { own: P[]; day: P[]; covered: boolean; live: boolean }
+
+const kidOk = (p: PostLike, l: Lesson, roomKind: 'class' | 'ores') => roomKind === 'ores' || (l.studentId ? p.student_id === l.studentId : !p.student_id)
+
+export function coverLessons<P extends PostLike>(lessons: Lesson[], posts: P[], roomKind: 'class' | 'ores' = 'class'): Map<Lesson, Cover<P>> {
+  const visible = posts.filter(p => !p.hidden_at && p.lesson_date)
+  const slot = (l: Lesson) => `${l.date}|${l.period}|${l.studentId || ''}`
+  const staffBySlot: Record<string, Set<string>> = {}
+  lessons.forEach(l => { (staffBySlot[slot(l)] ||= new Set()).add(l.staffId || '') })
+  const out = new Map<Lesson, Cover<P>>()
+  lessons.forEach(l => {
+    const split = staffBySlot[slot(l)]
+    const own = visible.filter(p => p.period === l.period && p.lesson_date === l.date && kidOk(p, l, roomKind)
+      && (split.size < 2 || !p.author_id || p.author_id === l.staffId || !split.has(p.author_id)))
+    const day = visible.filter(p => p.period == null && p.lesson_date === l.date && !!p.author_id && p.author_id === l.staffId && kidOk(p, l, roomKind))
+    out.set(l, { own, day, covered: own.length + day.length > 0, live: [...own, ...day].some(p => !!p.live_url) })
+  })
+  return out
+}
+
 export const lessonText = (l: Pick<Lesson, 'label' | 'time' | 'subject'>) => `${l.label}${l.time ? ` (${l.time})` : ''} · ${l.subject}`
 export const NO_ID = NONE
+
+// „Днес“, „Утре“, „Сряда 16.12“
+export const dayLabel = (d: string, today: string) => {
+  const diff = Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000)
+  const wd = new Date(`${d}T12:00:00Z`).toLocaleDateString('bg-BG', { timeZone: 'UTC', weekday: 'long' })
+  return diff === 0 ? 'Днес' : diff === 1 ? 'Утре' : `${wd.charAt(0).toUpperCase()}${wd.slice(1)} ${d.slice(8)}.${d.slice(5, 7)}`
+}
+
+// Часовете на учителя в деня, които „Целият ден“ би покрил (в стаята на паралелката — общите; в личната — всички)
+export const myDayLessons = (lessons: Lesson[], meId: string, roomKind: 'class' | 'ores') =>
+  lessons.filter(l => l.staffId === meId && (roomKind === 'ores' || !l.studentId))

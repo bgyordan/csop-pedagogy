@@ -1,7 +1,8 @@
 'use client'
 
 // „Отвори стаи“ — за ръководството: повод, период и паралелките (една, няколко или всички с един клик).
-// Паралелка, която вече има отворена стая, е заключена (сива) — не се отваря втора за същото време.
+// Паралелка, която вече има стая, застъпваща ИЗБРАНИЯ период, е заключена — не се отваря втора за същото време.
+// Периодът се проверява веднага (край преди начало, минал край); „Всички“ прескача паралелките без деца.
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -13,26 +14,37 @@ import { openClassRooms } from './actions'
 
 const REASONS = ['Грипна ваканция', 'Извънредни обстоятелства', 'Неучебни дни']
 
-export default function OpenRoomsPanel({ classes, busyClassIds }: { classes: { id: string; name: string }[]; busyClassIds: string[] }) {
+export default function OpenRoomsPanel({ classes, rooms, kids }: {
+  classes: { id: string; name: string }[]; rooms: { class_id: string; from_date: string; to_date: string }[]; kids: Record<string, number>
+}) {
   const router = useRouter()
   const { toast } = useToast()
-  const busySet = useMemo(() => new Set(busyClassIds), [busyClassIds])
-  const free = classes.filter(c => !busySet.has(c.id))
+  const today = todaySofia()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('Грипна ваканция')
-  const [from, setFrom] = useState(todaySofia())
+  const [from, setFrom] = useState(today)
   const [to, setTo] = useState('')
+  const reversed = !!from && !!to && to < from
+  const pastEnd = !!to && !reversed && to < today
+  // заети = има стая, която застъпва избрания период (без крайна дата — поне началния ден)
+  const busySet = useMemo(() => {
+    const a = from || today, b = to && to >= a ? to : a
+    return new Set(rooms.filter(r => r.from_date <= b && r.to_date >= a).map(r => r.class_id))
+  }, [rooms, from, to, today])
+  const free = classes.filter(c => !busySet.has(c.id) && (kids[c.id] || 0) > 0)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
 
+  const pickedOk = Array.from(picked).filter(id => !busySet.has(id))
   const toggle = (id: string) => setPicked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allPicked = free.length > 0 && free.every(c => picked.has(c.id))
 
   async function submit() {
     if (!from || !to) { toast('Изберете начална и крайна дата', 'error'); return }
-    if (!picked.size) { toast('Изберете паралелки', 'error'); return }
+    if (reversed) return
+    if (!pickedOk.length) { toast('Изберете паралелки', 'error'); return }
     setSaving(true)
-    const r: any = await openClassRooms(Array.from(picked), from, to, reason)
+    const r: any = await openClassRooms(pickedOk, from, to, reason)
     setSaving(false)
     if (r?.error) { toast(r.error, 'error'); if (r.opened) router.refresh(); return }
     toast(`Отворени стаи: ${r.opened}${r.skipped ? ` · прескочени (вече отворени): ${r.skipped}` : ''}`)
@@ -62,8 +74,10 @@ export default function OpenRoomsPanel({ classes, busyClassIds }: { classes: { i
           <input value={reason} onChange={e => setReason(e.target.value)} className="block w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0f2240]" />
         </label>
         <label className="text-[12px] text-slate-500">От<div className="mt-1"><DateInput value={from} onChange={setFrom} /></div></label>
-        <label className="text-[12px] text-slate-500">До<div className="mt-1"><DateInput value={to} onChange={setTo} min={from} /></div></label>
+        <label className="text-[12px] text-slate-500">До<div className={`mt-1 rounded-xl ${reversed ? 'ring-2 ring-rose-300' : ''}`}><DateInput value={to} onChange={setTo} min={from} /></div></label>
       </div>
+      {reversed && <p role="alert" className="text-[12.5px] text-rose-700 mt-2">Крайната дата е преди началната — поправете я.</p>}
+      {pastEnd && <p className="text-[12.5px] text-amber-700 mt-2">Крайната дата е минала — стаята ще е само за преглед.</p>}
       <div className="flex flex-wrap gap-1.5 mt-2">
         {REASONS.map(r => (
           <button key={r} type="button" onClick={() => setReason(r)}
@@ -72,35 +86,36 @@ export default function OpenRoomsPanel({ classes, busyClassIds }: { classes: { i
       </div>
 
       <div className="flex items-center gap-3 mt-5 mb-2">
-        <span className="text-[12px] text-slate-500">Паралелки — избрани {picked.size}</span>
+        <span className="text-[12px] text-slate-500">Паралелки — избрани {pickedOk.length}</span>
         <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(free.map(c => c.id)))}
           className="text-[12px] px-2.5 py-1 rounded-full border border-slate-300 text-slate-700 hover:border-[#0f2240]">
-          {allPicked ? 'Махни всички' : 'Всички'}
+          {allPicked ? 'Махни всички' : 'Всички с деца'}
         </button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {classes.map(c => {
           const busy = busySet.has(c.id)
           const on = picked.has(c.id)
+          const n = kids[c.id] || 0
           return (
-            <button key={c.id} type="button" disabled={busy} onClick={() => toggle(c.id)} title={busy ? 'Вече има отворена стая' : ''}
-              className={`min-w-[52px] px-3 py-1.5 rounded-xl text-[13px] border transition-colors tabular-nums ${busy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-not-allowed'
-                : on ? 'border-sky-400 bg-sky-100 text-sky-900' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>
-              {c.name}{busy ? ' ✓' : ''}
+            <button key={c.id} type="button" disabled={busy} onClick={() => toggle(c.id)} aria-pressed={on}
+              title={busy ? 'Вече има стая за този период' : `${n} ${n === 1 ? 'дете' : 'деца'}`}
+              className={`min-w-[52px] px-3 py-1.5 rounded-xl text-[13px] border transition-colors tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${busy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-not-allowed'
+                : on ? 'border-sky-400 bg-sky-100 text-sky-900' : n ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-400' : 'border-dashed border-slate-200 bg-white text-slate-400'}`}>
+              {c.name}{busy ? ' ✓' : ''}<span className={`ml-1.5 text-[11px] ${on ? 'text-sky-700' : 'text-slate-400'}`}>{n}</span>
             </button>
           )
         })}
       </div>
-      {busySet.size > 0 && <p className="text-[11.5px] text-slate-400 mt-2">Зелените вече имат отворена стая.</p>}
+      <p className="text-[11.5px] text-slate-400 mt-2">Числото е броят деца.{busySet.size > 0 ? ' Зелените вече имат стая за този период.' : ''}</p>
 
       <div className="flex flex-wrap items-center gap-3 mt-4">
         <p className="text-[12px] text-slate-500 flex-1 min-w-[240px]">
-          Всяко дете получава <b className="font-medium">един линк</b> — ако родителят вече го има (от лична ОРЕС стая или от по-ранна стая), той важи и тук.
-          За ОРЕС на едно дете: досието → „Онлайн стая“ → „Започни ОРЕС“. Заповедта — от „Генератор на заповеди“ → „Преминаване към ОРЕС“.
+          Родител, който вече има линка на детето, не получава нов. ОРЕС за едно дете — от досието; заповедта — от „Генератор на заповеди“.
         </p>
-        <button type="button" onClick={submit} disabled={saving || !picked.size}
+        <button type="button" onClick={submit} disabled={saving || !pickedOk.length || reversed || !to}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
-          {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Отвори {picked.size || ''} {picked.size === 1 ? 'стая' : 'стаи'}
+          {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Отвори {pickedOk.length || ''} {pickedOk.length === 1 ? 'стая' : 'стаи'}
         </button>
       </div>
     </div>

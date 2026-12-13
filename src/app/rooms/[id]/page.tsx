@@ -85,7 +85,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
       <BackButton />
       <ClassRoomClient
         room={{
-          id: room.id, className: (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
+          id: room.id, classId: room.class_id, yearId, className: (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
           reason: room.reason, closedAt: room.closed_at, toBeforeClose: (room as any).to_date_before_close || null,
         }}
         live={live}
