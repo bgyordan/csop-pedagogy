@@ -670,7 +670,7 @@ function Links({ room, members, visits, canManage, live, missing, onStop, onResu
         Изпращайте го <b className="font-medium">лично</b> (Viber, SMS), не в обща група. Ако линк попадне при чужд човек — „Нов линк“ само за това дете.
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <a href={`/rooms/${room.id}/print`} target="_blank" rel="noopener noreferrer"
+        <a href={`/rooms/${room.id}/print`}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] bg-white">
           <QrCode size={14} /> Лист с QR кодове за печат
         </a>

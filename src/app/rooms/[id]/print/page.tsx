@@ -47,7 +47,7 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
   return (
     <div className="p-4 md:p-8 max-w-4xl mx-auto print:p-0 print:max-w-none">
       <div className="print:hidden">
-        <BackButton />
+        <BackButton fallback={`/rooms/${id}`} label="Към стаята" />
         <div className="flex flex-wrap items-center gap-3 mt-2 mb-6">
           <div className="flex-1">
             <h1 className="text-xl font-light text-[#0f2240]">QR кодове за родителите · паралелка {className}</h1>
