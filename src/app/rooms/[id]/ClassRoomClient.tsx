@@ -25,7 +25,7 @@ import { LibraryPicker } from '@/app/students/[id]/room/OnlineRoomTab'
 import { MSG_LABEL, seenBy } from '@/lib/class-rooms'
 import { generateClassRoomChronology } from '@/lib/docx-class-room'
 import { closeClassRoom, reopenClassRoom, extendClassRoom, deleteEmptyRoom, syncMembers, stopLink, newLink, setStudentLink } from '../actions'
-import { findLesson, lessonKey, parseLessonKey, WHOLE_DAY, type Lesson } from '@/lib/ores-day'
+import { findLesson, lessonKey, parseLessonKey, WHOLE_DAY, myDayLessons, wholeDayKey, type Lesson } from '@/lib/ores-day'
 import { classLabel } from '@/lib/class-rooms'
 import DayBoard from '@/components/ores/DayBoard'
 import LessonSelect from '@/components/ores/LessonSelect'
@@ -69,6 +69,20 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
   const [lesson, setLesson] = useState(initialLesson)          // към кой час е новата публикация
   const composerRef = useRef<HTMLDivElement>(null)
   const pickLesson = (k: string) => { setLesson(k); setTimeout(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
+  // Повечето дни класният пуска едни указания за целия ден → формата започва с „Целият ден“ за днес,
+  // ако той има поне 2 общи часа днес и още не е публикувал за деня (един път при отваряне — после е по негов избор)
+  const autoPicked = useRef(false)
+  useEffect(() => {
+    if (autoPicked.current || !posts || lesson || !(live || upcoming)) return
+    autoPicked.current = true
+    const d = days[0]
+    if (!d) return
+    const mine = myDayLessons(d.lessons, meId, 'class')
+    const posted = posts.some(p => !p.hidden_at && p.author_id === meId && p.lesson_date === d.date)
+    if (mine.length > 1 && !posted) setLesson(wholeDayKey(d.date, meId))
+  }, [posts]) // eslint-disable-line react-hooks/exhaustive-deps
+  // линкът за среща на стаята — последният ползван тук (от който и да е колега)
+  const roomMeet = useMemo(() => (posts || []).find(p => p.live_url)?.live_url || '', [posts])
 
   const memberById = useMemo(() => Object.fromEntries(members.map(m => [m.id, m])), [members])
   const memberByStudent = useMemo(() => Object.fromEntries(members.map(m => [m.studentId, m])), [members])
@@ -232,7 +246,7 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
           {canPost && (
             <div ref={composerRef} className="scroll-mt-4">
               <Composer roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
-                days={days} today={today} lesson={lesson} setLesson={setLesson} />
+                days={days} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} />
             </div>
           )}
           <Feed posts={posts} msgs={msgs} names={names} visits={visits} members={members} memberById={memberById} memberByStudent={memberByStudent}
@@ -314,9 +328,9 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
 }
 
 // ── Нова публикация ──
-function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson }: {
+function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet }: {
   roomId: string; meId: string; members: Member[]; subjects: string[]; upcoming: boolean; onDone: () => void
-  days: Day[]; today: string; lesson: string; setLesson: (k: string) => void
+  days: Day[]; today: string; lesson: string; setLesson: (k: string) => void; roomMeet: string
 }) {
   const supabase = createClient()
   const { toast } = useToast()
@@ -345,7 +359,13 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
   }, [L])
   useEffect(() => { if (wholeDate) { setSubject(''); setTarget('') } }, [wholeDate])
   // последният линк за среща на колегата — за да не го търси всеки път
-  useEffect(() => { try { setMeet(localStorage.getItem(MEET_KEY) || '') } catch {} }, [])
+  // линкът за срещата: последният ползван в тази стая; иначе — последният на колегата за тази стая / изобщо
+  useEffect(() => {
+    if (meet) return
+    let m = roomMeet
+    if (!m) { try { m = localStorage.getItem(`${MEET_KEY}:${roomId}`) || localStorage.getItem(MEET_KEY) || '' } catch {} }
+    setMeet(m)
+  }, [roomMeet, roomId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function reset() { setBody(''); setLink(''); setFiles([]); setIsLive(false); if (L || wholeDate) { setSubject(''); setTarget('') } setLesson(''); if (fileRef.current) fileRef.current.value = '' }
 
@@ -358,7 +378,7 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
     const big = files.find(f => f.size > MAX_MB * 1024 * 1024)
     if (big) { toast(`„${big.name}“ е над ${MAX_MB} MB`, 'error'); return }
     setBusy(true)
-    if (liveUrl) { try { localStorage.setItem(MEET_KEY, liveUrl) } catch {} }
+    if (liveUrl) { try { localStorage.setItem(MEET_KEY, liveUrl); localStorage.setItem(`${MEET_KEY}:${roomId}`, liveUrl) } catch {} }
     // няколко файла наведнъж: качват се всички; при грешка вече качените се махат и нищо не се публикува
     const up: { path: string; name: string }[] = []
     for (const f of files) {
@@ -443,21 +463,22 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
       <textarea value={body} onChange={e => setBody(e.target.value)} rows={3}
         placeholder={isLive ? 'Какво да приготвят за часа (по желание)…' : wholeDate ? 'Задачите за деня — по ред, с колко време за всяка…' : forKid ? `Указания само за родителя на ${forKid.firstName}…` : 'Указания за родителите — какво да направят днес, как, колко време…'}
         className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0f2240] resize-y" />
-      {/* час на живо */}
-      <div className={`rounded-xl border px-3 py-2.5 ${isLive ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200'}`}>
-        <label className="flex items-center gap-2 text-[13.5px] text-slate-700 cursor-pointer">
-          <input type="checkbox" checked={isLive} onChange={e => setIsLive(e.target.checked)} className="accent-emerald-600" />
-          <Video size={15} className={isLive ? 'text-emerald-700' : 'text-slate-400'} /> Час на живо
-          <span className="text-[12px] text-slate-400">— родителите виждат бутон „Влез в часа“{L ? ` за ${L.time.split('–')[0]}` : wholeDate ? ' през целия ден' : ''}</span>
-        </label>
-        {isLive && (
+      {/* час на живо — рядко; по подразбиране свито */}
+      {isLive ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
+          <div className="flex items-center gap-2 text-[13.5px] text-slate-700">
+            <Video size={15} className="text-emerald-700" /> Час на живо
+            <span className="text-[12px] text-slate-500">— родителите виждат бутон „Влез в часа“{L ? ` за ${L.time.split('–')[0]}` : wholeDate ? ' през целия ден' : ''}</span>
+            <button type="button" onClick={() => setIsLive(false)} aria-label="Без час на живо" className="ml-auto p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white"><X size={14} /></button>
+          </div>
           <div className="flex items-center gap-2 mt-2 px-3 py-2 bg-white border border-emerald-200 rounded-xl focus-within:border-emerald-500">
             <PlayCircle size={14} className="text-emerald-600 shrink-0" />
-            <input value={meet} onChange={e => setMeet(e.target.value)} placeholder="https://meet.google.com/… (същият линк може за всички часове)"
+            <input value={meet} onChange={e => setMeet(e.target.value)} placeholder="https://meet.google.com/… (линкът на паралелката)"
               aria-label="Линк за срещата" className="flex-1 min-w-0 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none" />
           </div>
-        )}
-      </div>
+          {meet && meet === roomMeet && <p className="text-[11.5px] text-emerald-800/80 mt-1.5">Линкът, който вече е ползван в тази стая.</p>}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2 flex-1 min-w-[220px] px-3 py-2 border border-slate-200 rounded-xl focus-within:border-[#0f2240]">
           <Link2 size={14} className="text-slate-400 shrink-0" />
@@ -476,6 +497,12 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240]">
           <Paperclip size={14} /> {files.length ? 'Още файлове' : 'Файлове'}
         </button>
+        {!isLive && (
+          <button type="button" onClick={() => setIsLive(true)} title="Рядко — когато часът е по видео (Meet)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] text-slate-500 hover:text-emerald-800 hover:bg-emerald-50">
+            <Video size={14} /> На живо
+          </button>
+        )}
         <button type="button" onClick={() => setPicker(true)}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 text-[13px] text-emerald-800 hover:bg-emerald-50">
           <Library size={14} /> От библиотеката

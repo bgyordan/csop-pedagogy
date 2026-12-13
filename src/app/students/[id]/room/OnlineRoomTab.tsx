@@ -17,7 +17,7 @@ import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { generateOresChronology } from '@/lib/docx-ores'
 import { isOresActive, todaySofia } from '@/lib/ores'
 import { deleteTestOres } from './actions'
-import { childProgram, schoolDaysFrom, lessonKey, parseLessonKey, findLesson, WHOLE_DAY, type Lesson } from '@/lib/ores-day'
+import { childProgram, schoolDaysFrom, lessonKey, parseLessonKey, findLesson, WHOLE_DAY, wholeDayKey, type Lesson } from '@/lib/ores-day'
 import DayBoard from '@/components/ores/DayBoard'
 import LessonSelect from '@/components/ores/LessonSelect'
 import DateInput from '@/components/ui/DateInput'
@@ -174,7 +174,6 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       const list = await Promise.all(dates.map(async date => ({ date, lessons: await childProgram(supabase, { studentId, yearId: y.id, date }) })))
       if (!off) setDays(list)
     })()
-    try { setMeet(localStorage.getItem(MEET_KEY) || '') } catch {}
     return () => { off = true }
   }, [live, studentId, ores.to_date]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -203,6 +202,25 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
 
   useEffect(() => { load() }, [load])
 
+  // линкът за среща: последният ползван в тази стая; иначе — последният на колегата
+  const roomMeet = useMemo(() => (posts || []).find(p => p.live_url)?.live_url || '', [posts])
+  useEffect(() => {
+    if (meet) return
+    let m = roomMeet
+    if (!m) { try { m = localStorage.getItem(`${MEET_KEY}:${ores.id}`) || localStorage.getItem(MEET_KEY) || '' } catch {} }
+    setMeet(m)
+  }, [roomMeet, ores.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // повечето дни — едни указания за целия ден: формата започва с „Целият ден“, ако колегата има поне 2 часа с детето днес
+  const autoPicked = useRef(false)
+  useEffect(() => {
+    if (autoPicked.current || !posts || !days.length || lesson || !live) return
+    autoPicked.current = true
+    const d = days[0]
+    const mine = d.lessons.filter(l => l.staffId === meId)
+    const posted = posts.some(p => !p.hidden_at && p.author_id === meId && p.lesson_date === d.date)
+    if (mine.length > 1 && !posted) setLesson(wholeDayKey(d.date, meId))
+  }, [posts, days]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // първото отваряне на линка след публикуването = „видяно от родителя“
   const seenAt = (p: Post) => visits.find(v => v >= p.created_at) || null
 
@@ -216,7 +234,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
     const liveUrl = isLive ? meet.trim() : ''
     if (isLive && !/^https:\/\//i.test(liveUrl)) { toast('Поставете линка за срещата (започва с https://)', 'error'); return }
     if (!body.trim() && !url && !files.length && !liveUrl) { toast('Напишете указания, добавете линк, файл или линк за среща', 'error'); return }
-    if (liveUrl) { try { localStorage.setItem(MEET_KEY, liveUrl) } catch {} }
+    if (liveUrl) { try { localStorage.setItem(MEET_KEY, liveUrl); localStorage.setItem(`${MEET_KEY}:${ores.id}`, liveUrl) } catch {} }
     if (url && !/^https?:\/\//i.test(url)) { toast('Линкът трябва да започва с http:// или https://', 'error'); return }
     const big = files.find(f => f.size > MAX_MB * 1024 * 1024)
     if (big) { toast(`„${big.name}“ е над ${MAX_MB} MB`, 'error'); return }
@@ -476,20 +494,20 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
           {wholeDate && <p className="flex items-center gap-1.5 text-[12.5px] text-sky-800 -mt-1"><Sun size={13} /> Една публикация за всичките ви часове с детето в този ден ({wholeN}).</p>}
           <textarea value={body} onChange={e => setBody(e.target.value)} rows={3} placeholder={isLive ? 'Какво да приготвят за часа (по желание)…' : 'Указания за родителя — какво да направят днес, как, колко време…'}
             className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0f2240] resize-y" />
-          <div className={`rounded-xl border px-3 py-2.5 ${isLive ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200'}`}>
-            <label className="flex items-center gap-2 text-[13.5px] text-slate-700 cursor-pointer">
-              <input type="checkbox" checked={isLive} onChange={e => setIsLive(e.target.checked)} className="accent-emerald-600" />
-              <Video size={15} className={isLive ? 'text-emerald-700' : 'text-slate-400'} /> Час на живо
-              <span className="text-[12px] text-slate-400">— родителят вижда бутон „Влез в часа“{L ? ` за ${L.time.split('–')[0]}` : wholeDate ? ' през целия ден' : ''}</span>
-            </label>
-            {isLive && (
+          {isLive && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
+              <div className="flex items-center gap-2 text-[13.5px] text-slate-700">
+                <Video size={15} className="text-emerald-700" /> Час на живо
+                <span className="text-[12px] text-slate-500">— родителят вижда бутон „Влез в часа“{L ? ` за ${L.time.split('–')[0]}` : wholeDate ? ' през целия ден' : ''}</span>
+                <button type="button" onClick={() => setIsLive(false)} aria-label="Без час на живо" className="ml-auto p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white"><X size={14} /></button>
+              </div>
               <div className="flex items-center gap-2 mt-2 px-3 py-2 bg-white border border-emerald-200 rounded-xl focus-within:border-emerald-500">
                 <PlayCircle size={14} className="text-emerald-600 shrink-0" />
                 <input value={meet} onChange={e => setMeet(e.target.value)} placeholder="https://meet.google.com/…" aria-label="Линк за срещата"
                   className="flex-1 min-w-0 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none" />
               </div>
-            )}
-          </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 flex-1 min-w-[220px] px-3 py-2 border border-slate-200 rounded-xl focus-within:border-[#0f2240]">
               <Link2 size={14} className="text-slate-400 shrink-0" />
@@ -508,6 +526,12 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240]">
                 <Paperclip size={14} /> {files.length ? 'Още файлове' : 'Файлове'}
               </button>
+            {!isLive && (
+              <button type="button" onClick={() => setIsLive(true)} title="Рядко — когато часът е по видео (Meet)"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] text-slate-500 hover:text-emerald-800 hover:bg-emerald-50">
+                <Video size={14} /> На живо
+              </button>
+            )}
             <button type="button" onClick={() => setPicker(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 text-[13px] text-emerald-800 hover:bg-emerald-50">
               <Library size={14} /> От библиотеката
