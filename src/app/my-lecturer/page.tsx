@@ -8,8 +8,8 @@ import { loadLecturerOrders, orderText } from '@/lib/lecturer-orders'
 import { loadMySubstitutions } from '@/lib/my-substitutions'
 export const dynamic = 'force-dynamic'
 
-// „Моите лекторски“ — едно място за колегата: бутонът за декларациите за периода (един файл с всички видове),
-// под него моите замествания и моите часове над норматив, накрая подадените декларации.
+// „Моите лекторски“ — едно място за колегата: сега замествате (ако има), декларациите за периода
+// (един файл с всички видове, проверката и „Приета“), моите часове над норматив по заповед.
 // Старият адрес /my-substitutions води тук.
 export default async function MyLecturerPage() {
   const supabase = await createClient()
@@ -34,22 +34,6 @@ export default async function MyLecturerPage() {
   // заповедите от регистъра, вързани в „Лекторски часове“ (над норматив / ИФО)
   const myOrders = (await loadLecturerOrders(supabase, cy?.id, me.id))[me.id] || {}
 
-  // предишни декларации
-  const { data: decls } = await supabase
-    .from('lecturer_declarations')
-    .select('id, period_from, period_to, total_hours, status, created_at')
-    .eq('staff_id', me.id).order('created_at', { ascending: false })
-  const declarations = (decls || []).map((d: any) => ({
-    id: d.id, periodFrom: d.period_from, periodTo: d.period_to, totalHours: d.total_hours, status: d.status,
-  }))
-  // предложена начална дата: ден след края на последната декларация
-  let suggestFrom = ''
-  if ((decls || []).length > 0) {
-    const lastTo = (decls || []).map((d: any) => d.period_to).sort().reverse()[0]
-    const nx = new Date(lastTo + 'T00:00'); nx.setDate(nx.getDate() + 1)
-    suggestFrom = nx.toISOString().split('T')[0]
-  }
-
   return (
     <div className="p-4 md:p-8 max-w-4xl mx-auto animate-in fade-in duration-500">
       <BackButton />
@@ -67,8 +51,6 @@ export default async function MyLecturerPage() {
         position={me.position || 'Учител/старши учител на ДУИ'}
         slots={mySlots}
         subs={subs}
-        declarations={declarations}
-        suggestFrom={suggestFrom}
         rate={effectiveRates(await loadLecturerRates(supabase)).over}
         orderOver={orderText(myOrders.over)}
         orderIfo={orderText(myOrders.ifo)}

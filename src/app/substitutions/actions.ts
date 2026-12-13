@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { isPedagogical } from '@/lib/pedagogues'
 import { checkDeclarablePeriod } from '@/lib/declaration-periods'
 import { loadLecturerRates, effectiveRates } from '@/lib/lecturer-rates'
+import { loadCheckCuts } from '@/lib/lecturer-check-cuts'
 import { coudPeriod, periodsOverlap, PERIOD_LABEL, PERIOD_TIMES } from '@/lib/periods'
 import { NP_KT, ktOn, type KtPart } from '@/lib/kt'
 import { nextOrderSeq, orderNumberText, insertNumberedOrder } from '@/lib/delo-seq'
@@ -212,6 +213,12 @@ function applySubEdit<T extends { cls: string }>(edits: Record<string, number> |
     return seen[it.cls] <= cap
   })
   return { kept, removed: items.length - kept.length }
+}
+/** Корекцията на колегата, после поправката при проверката (деловодството) — в този ред */
+function applyBothEdits<T extends { cls: string }>(mine: Record<string, number> | undefined, cut: Record<string, number> | undefined, subId: string, iso: string, items: T[]) {
+  const a = applySubEdit(mine, subId, iso, items)
+  const b = applySubEdit(cut, subId, iso, a.kept)
+  return { kept: b.kept, self: a.kept, removed: a.removed + b.removed }
 }
 
 // Собствени заповеди на части от разпределението (заместник на заместника): subId -> staffId -> order_id.
@@ -1187,11 +1194,14 @@ async function buildMonthlyDeclaration(supabase: any, me: { id: string; first_na
   const partOrders = await partOrderRangesBySub(supabase, subs as any[])
   const absMap = await absenceRanges(supabase, first, last)
   const myEdits = withEdits ? (await subEditsFor(supabase, first, last, [me.id]))[me.id] : undefined
-  // махнатите от колегата часове (за „Отчитане“ — задраскани, с колко са били)
-  const removed: { subId: string; date: string; cls: string; bsch: boolean; hours: number; orig: number; absentName: string }[] = []
+  // поправките при проверката — винаги (и колегата вижда декларацията с тях)
+  const myCuts = (await loadCheckCuts(supabase, first, last, [me.id])).sub[me.id]
+  // махнатите часове (за „Отчитане“ и за колегата — задраскани, с колко са били; by — кой ги е махнал)
+  const removed: { subId: string; date: string; cls: string; bsch: boolean; hours: number; orig: number; absentName: string; by: 'self' | 'check' }[] = []
 
 
-  const rows: { subId: string; date: string; orderRef: string; cls: string; subject: string; hours: number; orig?: number; items?: { period: number; subject: string }[]; bsch: boolean; kt: string; absentName: string }[] = []
+  // selfHours — след корекцията на колегата (преди проверката); cut — махнати при проверката
+  const rows: { subId: string; date: string; orderRef: string; cls: string; subject: string; hours: number; orig?: number; selfHours?: number; cut?: number; items?: { period: number; subject: string }[]; bsch: boolean; kt: string; absentName: string }[] = []
 
   for (const sub of subs) {
     // само моите дни в това заместване
@@ -1222,15 +1232,18 @@ async function buildMonthlyDeclaration(supabase: any, me: { id: string; first_na
       if (!isNp && (sub as any).over_norm === false) continue
       const allItems = coveredItems(w.iso, byTerm.on(w.iso, w.term).filter(s => s.day === w.dow), myRanges)
       if (allItems.length === 0) continue
-      const dayItems = applySubEdit(myEdits, sub.id, w.iso, allItems).kept
+      const both = applyBothEdits(myEdits, myCuts, sub.id, w.iso, allItems)
+      const dayItems = both.kept
       const dateStr = w.iso.split('-').reverse().join('.')
-      // по паралелка: колко бяха преди корекцията
-      const origBy: Record<string, number> = {}
+      // по паралелка: колко бяха преди корекцията и колко — след корекцията на колегата
+      const origBy: Record<string, number> = {}, selfBy: Record<string, number> = {}
       allItems.forEach(it => { origBy[it.cls] = (origBy[it.cls] || 0) + 1 })
+      both.self.forEach(it => { selfBy[it.cls] = (selfBy[it.cls] || 0) + 1 })
       const absentNm = sub.absent ? `${(sub.absent as any).first_name} ${(sub.absent as any).last_name}` : ''
       Object.entries(origBy).forEach(([cls, n]) => {
         const left = dayItems.filter(it => it.cls === cls).length
-        if (left === 0) removed.push({ subId: sub.id, date: dateStr, cls, bsch: isNp, hours: 0, orig: n, absentName: absentNm })
+        const self = selfBy[cls] || 0
+        if (left === 0) removed.push({ subId: sub.id, date: dateStr, cls, bsch: isNp, hours: 0, orig: self > 0 ? self : n, absentName: absentNm, by: self > 0 ? 'check' : 'self' })
       })
       // по паралелка: предметите с броя часове („Математика (2); Социални умения (1)“)
       const byCls: Record<string, { subjects: Record<string, number>; hours: number; items: { period: number; subject: string }[] }> = {}
@@ -1246,6 +1259,7 @@ async function buildMonthlyDeclaration(supabase: any, me: { id: string; first_na
         subId: sub.id, date: dateStr, orderRef: dayRef, cls,
         subject: Object.keys(v.subjects).length > 1 ? Object.entries(v.subjects).map(([n, c]) => `${n} (${c})`).join('; ') : Object.keys(v.subjects).join(''),
         hours: v.hours, items: v.items, ...(origBy[cls] !== v.hours ? { orig: origBy[cls] } : {}),
+        selfHours: selfBy[cls] || 0, ...((selfBy[cls] || 0) > v.hours ? { cut: (selfBy[cls] || 0) - v.hours } : {}),
                bsch: isNp, kt: ktOn(ktMap[sub.id], sub.kt_article, w.iso),
         absentName: sub.absent ? `${(sub.absent as any).first_name} ${(sub.absent as any).last_name}` : '',
       }))
@@ -1298,6 +1312,7 @@ export async function getMonExport(first: string, last: string) {
   const partOrders = await partOrderRangesBySub(supabase, subs as any[])
   const absMap = await absenceRanges(supabase, first, last)
   const edits = await subEditsFor(supabase, first, last)
+  const cuts = (await loadCheckCuts(supabase, first, last)).sub
   const extraIds = Array.from(new Set(Object.values(assignMap).flat().map(a => a.staffId)))
   const people: Record<string, { name: string; position: string; role: string }> = {}
   ;(subs as any[]).forEach(x => { if (x.substitute_staff_id && x.sub) people[x.substitute_staff_id] = { name: `${x.sub.first_name} ${x.sub.last_name}`, position: x.sub.position || '', role: x.sub.role || '' } })
@@ -1347,7 +1362,7 @@ export async function getMonExport(first: string, last: string) {
           const own = partOrderOn(partOrders, sub.id, staffId, w.iso)
           const num = own?.number || orderNumber, date = own?.date || orderDate
           const k = `${kt}|${num}|${date}`
-          const r = applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, dayItems(w.iso, w.term, w.dow), ranges))
+          const r = applyBothEdits(edits[staffId], cuts[staffId], sub.id, w.iso, coveredItems(w.iso, dayItems(w.iso, w.term, w.dow), ranges))
           const b = (byKt[k] ||= { kt, num, date, hours: 0, days: [], removed: 0 })
           // вече подадени в МОН дни не влизат отново (ЕИС ги помни — mon_np_submitted)
           if (submitted.has(`${sub.id}|${staffId}|${w.iso}`)) { (b as any).already = ((b as any).already || 0) + r.kept.length; return }
@@ -1407,6 +1422,7 @@ export async function getSubstitutionHoursByStaff(first: string, last: string, o
   const ktMap = await ktPartsBySub(supabase, subs.map((x: any) => x.id))
   const absMap = await absenceRanges(supabase, first, last)
   const edits = await subEditsFor(supabase, first, last, onlyStaff ? [onlyStaff] : undefined)
+  const cuts = (await loadCheckCuts(supabase, first, last, onlyStaff ? [onlyStaff] : undefined)).sub
   const slotCache: Record<string, TermSlots> = {}
   for (const sub of subs as any[]) {
     if (!slotCache[sub.absent_staff_id]) slotCache[sub.absent_staff_id] = await slotsByTerm(supabase, sub.absent_staff_id, cy?.id)
@@ -1421,7 +1437,7 @@ export async function getSubstitutionHoursByStaff(first: string, last: string, o
       for (const w of wds) {
         if (!inRanges(w.iso, ranges)) continue
         if (isAbsentOn(absMap, staffId, w.iso)) continue   // заместникът сам отсъства този ден — няма лекторски
-        const dayItems = applySubEdit(edits[staffId], sub.id, w.iso, coveredItems(w.iso, byTerm.on(w.iso, w.term).filter(x => x.day === w.dow), ranges))
+        const dayItems = applyBothEdits(edits[staffId], cuts[staffId], sub.id, w.iso, coveredItems(w.iso, byTerm.on(w.iso, w.term).filter(x => x.day === w.dow), ranges))
           .kept
         const h = dayItems.length
         if (h === 0) continue

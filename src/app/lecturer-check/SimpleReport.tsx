@@ -1,6 +1,7 @@
 'use client'
 // „Отчитане лекторски“ — просто: кой колко часа има по видове за периода и една отметка „приета“ (проверена и наред).
-// Проверката Марина я прави в НЕИСПУО и личния състав; ако в декларация трябва корекция — казва и се оправя.
+// Проверката Марина я прави в НЕИСПУО и личния състав; час, който не се плаща, маха сама в подробностите по дни
+// („−“; „+“ го връща) — така сумите, декларацията и файлът за МОН броят само платените часове.
 // Без „генерирал“, „остаряла“, проверена/несъответствие/изплатена — данните от тях остават, само не се показват.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, Search, Check, Printer, ChevronDown, X, FileDown, AlertTriangle } from 'lucide-react'
@@ -14,7 +15,7 @@ import Collapse from '@/components/ui/Collapse'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import DetailTable from './DetailTable'
 import WorkshopsCheck from './WorkshopsCheck'
-import { getDeclOverview, getCellDetail, setCheck, getSubDeclarations, getOverDeclPreview, type DeclOverviewRow, type CheckKind, type DetailLine } from './actions'
+import { getDeclOverview, getCellDetail, setCheck, setCheckCut, getSubDeclarations, getOverDeclPreview, type DeclOverviewRow, type CheckKind, type DetailLine } from './actions'
 
 type K = 'np' | 'budget' | 'over' | 'ifo' | 'workshop'
 const COLS: { k: K; label: string }[] = [
@@ -81,6 +82,25 @@ export default function SimpleReport() {
     const res = await getCellDetail(r.staffId, CHECK_KIND[k], month.from, month.to)
     if (res.error) { toast(res.error, 'error'); setDetail(p => { const x = { ...p }; delete x[id]; return x }); return }
     setDetail(p => ({ ...p, [id]: { lines: res.lines || [], hasDecl: res.hasDecl } }))
+  }
+  // поправка при проверката: −1 / +1 час на реда; после — наново подробностите и сумите (без да се затварят)
+  const [cutBusy, setCutBusy] = useState<string | null>(null)
+  async function cut(r: DeclOverviewRow, k: K, l: DetailLine, delta: -1 | 1) {
+    const id = l.key || (l.keys || []).join(',')
+    setCutBusy(id)
+    try {
+      const res: any = CHECK_KIND[k] === 'over'
+        ? await setCheckCut({ staffId: r.staffId, kind: 'over', keys: [(l.keys || [])[0]], cut: delta < 0 })
+        : await setCheckCut({ staffId: r.staffId, kind: 'sub', key: l.key!, day: l.day!, hours: l.hours + delta, selfHours: l.selfHours ?? l.hours })
+      if (res?.error) { toast(res.error, 'error'); setCutBusy(null); return }
+      const [d, o] = await Promise.all([getCellDetail(r.staffId, CHECK_KIND[k], month.from, month.to), getDeclOverview(month.from, month.to)])
+      if (!d.error) setDetail(p => ({ ...p, [`${r.staffId}|${k}`]: { lines: d.lines || [], hasDecl: d.hasDecl } }))
+      if (!o.error && o.rows) {
+        const fresh = Object.fromEntries(o.rows.map(x => [x.staffId, x]))
+        setRows(p => (p || []).map(x => fresh[x.staffId] ? { ...x, hours: fresh[x.staffId].hours } : x))
+      }
+    } catch { toast('Не се записа — презаредете страницата (F5)', 'error') }
+    setCutBusy(null)
   }
   // над норматив и ИФО са в една декларация — при натиснато име се показва веднъж
   function detailKinds(r: DeclOverviewRow): K[] {
@@ -267,7 +287,7 @@ export default function SimpleReport() {
                             return (
                               <div key={k}>
                                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                                  <span className="text-xs text-slate-500"><b className="font-medium text-slate-700">{label}</b> · както е в декларацията на колегата (зачеркнатото не се плаща)</span>
+                                  <span className="text-xs text-slate-500"><b className="font-medium text-slate-700">{label}</b> · както е в декларацията на колегата (зачеркнатото не се плаща; „−“ маха час при проверката)</span>
                                   <button type="button" onClick={() => oneDecl(r, k)} disabled={busy === `decl|${r.staffId}|${k}`}
                                     title={isOver ? 'Същият Word, който колегата изтегля — без да се подава нищо' : 'Декларацията за подпис (Word)'}
                                     className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
@@ -278,8 +298,8 @@ export default function SimpleReport() {
                                 {d === 'loading' || !d
                                   ? <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 size={14} className="animate-spin" /> Зареждане…</div>
                                   : (<>
-                                    <DetailTable kind={CHECK_KIND[k]} lines={d.lines} />
-                                    {d.lines.some(l => l.orig !== undefined) && (
+                                    <DetailTable kind={CHECK_KIND[k]} lines={d.lines} onCut={(l, delta) => cut(r, k, l, delta)} busyKey={cutBusy} />
+                                    {d.lines.some(l => l.mark === 'removed' || (l.orig !== undefined && (l.selfHours ?? l.hours) < l.orig)) && (
                                       <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-800"><AlertTriangle size={13} /> Колегата е махнал часове в декларацията си („Редакция“) — броят се както на хартията.</div>
                                     )}
                                     {isOver && !d.hasDecl && (
