@@ -1,12 +1,25 @@
+// Анкети на новите деца („Карта за оценка на индивидуалните потребности“) — преглед за ръководството, координатора
+// и специалистите: кой има анкета и кой няма, от кога е записано детето, докъде е стигнала анкетата и кой я пише.
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
 import { BackButton } from '@/components/ui/BackButton'
-import { ClipboardList, ChevronRight, Check, Circle, Users } from 'lucide-react'
 import { getFullName } from '@/lib/utils'
+import { SURVEY_SECTIONS } from '@/app/students/[id]/survey/survey-schema'
+import SurveysClient, { type SurveyRow } from './SurveysClient'
 export const dynamic = 'force-dynamic'
 
-export default async function SurveysPage() {
+// полетата, които се попълват сами от досието — не се броят към напредъка
+const AUTO = new Set(['child_data.full_name', 'child_data.age', 'child_data.group', 'child_data.parent_name', 'child_data.phone', 'child_data.email'])
+const FIELDS = SURVEY_SECTIONS.flatMap(s => s.fields.map(f => `${s.key}.${f.key}`)).filter(k => !AUTO.has(k))
+
+function progress(data: any) {
+  if (!data || typeof data !== 'object') return 0
+  const filled = FIELDS.filter(k => { const [s, f] = k.split('.'); return String(data?.[s]?.[f] ?? '').trim() !== '' }).length
+  return Math.round((filled / FIELDS.length) * 100)
+}
+
+export default async function SurveysPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
+  const sp = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
@@ -17,70 +30,55 @@ export default async function SurveysPage() {
   if (!allowed) redirect('/dashboard')
   const { data: cy } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
 
-  // новите деца (is_new) + паралелка
   const { data: newStudents } = await supabase
     .from('students')
-    .select('id, first_name, middle_name, last_name, is_new, status')
+    .select('id, first_name, middle_name, last_name, birth_date, created_at')
     .eq('is_new', true).eq('status', 'active')
   const ids = (newStudents || []).map((s: any) => s.id)
 
-  // кои имат попълнена анкета
-  const statusBy: Record<string, string> = {}
-  if (ids.length > 0) {
-    const { data: surveys } = await supabase.from('student_surveys').select('student_id, status').in('student_id', ids)
-    ;(surveys || []).forEach((s: any) => { statusBy[s.student_id] = s.status || 'in_progress' })
-  }
+  const [{ data: surveys }, { data: enr }] = ids.length
+    ? await Promise.all([
+      supabase.from('student_surveys').select('student_id, status, data, filled_by, updated_at').in('student_id', ids),
+      supabase.from('student_enrollments').select('student_id, enrolled_at, class:classes(name)').eq('academic_year_id', cy?.id).in('student_id', ids),
+    ])
+    : [{ data: [] as any[] }, { data: [] as any[] }]
 
-  // паралелка на всеки
-  const clsBy: Record<string, string> = {}
-  if (ids.length > 0) {
-    const { data: enr } = await supabase.from('student_enrollments').select('student_id, class:classes(name)')
-      .eq('academic_year_id', cy?.id).in('student_id', ids)
-    ;(enr || []).forEach((e: any) => { if (e.class?.name) clsBy[e.student_id] = e.class.name })
-  }
+  const survBy: Record<string, any> = {}
+  ;(surveys || []).forEach((s: any) => { survBy[s.student_id] = s })
+  const enrBy: Record<string, any> = {}
+  ;(enr || []).forEach((e: any) => { enrBy[e.student_id] = e })
+  const fillerIds = Array.from(new Set((surveys || []).map((s: any) => s.filled_by).filter(Boolean))) as string[]
+  const { data: fillers } = fillerIds.length
+    ? await supabase.from('staff_profiles').select('id, first_name, last_name').in('id', fillerIds)
+    : { data: [] as any[] }
+  const who: Record<string, string> = {}
+  ;(fillers || []).forEach((f: any) => { who[f.id] = `${f.first_name} ${f.last_name}` })
 
-  const rows = (newStudents || []).map((s: any) => ({
-    id: s.id, name: getFullName(s), className: clsBy[s.id] || '', status: statusBy[s.id] || 'empty',
-  })).sort((a: any, b: any) => a.name.localeCompare(b.name, 'bg'))
+  const rows: SurveyRow[] = (newStudents || []).map((s: any) => {
+    const sv = survBy[s.id]
+    const e = enrBy[s.id]
+    const status = (sv?.status as SurveyRow['status']) || 'empty'
+    return {
+      id: s.id,
+      name: getFullName(s),
+      birth: s.birth_date || null,
+      className: e?.class?.name || '',
+      enrolled: (e?.enrolled_at || s.created_at || '').slice(0, 10) || null,
+      status: status === 'completed' || status === 'in_progress' ? status : 'empty',
+      progress: status === 'completed' ? 100 : progress(sv?.data),
+      updated: sv?.updated_at && status !== 'empty' ? sv.updated_at : null,
+      by: sv?.filled_by ? who[sv.filled_by] || null : null,
+    }
+  })
 
   return (
-    <div className="p-4 md:p-8 max-w-3xl mx-auto animate-in fade-in duration-500">
+    <div className="p-4 md:p-8 max-w-6xl mx-auto animate-in fade-in duration-500">
       <BackButton />
-      <header className="flex items-center gap-4 mt-2 mb-7 pb-5 border-b border-slate-100">
-        <div className="flex items-center justify-center shrink-0 w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 shadow-sm text-blue-600">
-          <ClipboardList size={22} strokeWidth={2} />
-        </div>
-        <div>
-          <h1 className="text-xl md:text-2xl font-semibold text-slate-800 tracking-tight">Анкети на новите деца</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Карти за оценка на индивидуалните потребности · {cy?.name}</p>
-        </div>
+      <header className="mt-1 mb-5">
+        <h1 className="text-xl md:text-2xl font-light text-[#0f2240]">Анкети на новите деца</h1>
+        <p className="text-sm text-slate-500 mt-0.5 font-light">Карти за оценка на индивидуалните потребности · {cy?.name}</p>
       </header>
-
-      {rows.length === 0 ? (
-        <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-14 text-center">
-          <Users size={32} className="mx-auto mb-2 text-slate-300" />
-          <p className="text-sm text-slate-400">Няма нови деца.</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {rows.map((r: any) => (
-            <Link key={r.id} href={`/students/${r.id}/survey`}
-              className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-3 hover:border-slate-400 hover:shadow-[0_2px_8px_rgba(15,34,64,0.10)] transition-all group shadow-[0_1px_4px_rgba(15,34,64,0.06)]">
-              <span className={`inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0 ${r.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : r.status === 'in_progress' ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-400'}`}>
-                {r.status === 'completed' ? <Check size={17} /> : <Circle size={16} />}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm text-slate-800">{r.name}</div>
-                <div className="text-xs text-slate-400">{r.className ? `Паралелка ${r.className}` : 'без паралелка'}</div>
-              </div>
-              <span className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${r.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : r.status === 'in_progress' ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-400'}`}>
-                {r.status === 'completed' ? 'завършена' : r.status === 'in_progress' ? 'в процес' : 'празна'}
-              </span>
-              <ChevronRight size={16} className="text-slate-300 group-hover:text-slate-500 shrink-0" />
-            </Link>
-          ))}
-        </div>
-      )}
+      <SurveysClient rows={rows} initialFilter={sp.f === 'open' ? 'open' : 'all'} />
     </div>
   )
 }
