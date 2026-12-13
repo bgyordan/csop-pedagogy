@@ -8,7 +8,7 @@ import RatesPanel from './RatesPanel'
 import LecturerNav from '@/components/lecturer/LecturerNav'
 export const dynamic = 'force-dynamic'
 
-// „Отчитане лекторски“ — просто: часовете на колегите по видове за периода и отметка „получена“ (хартията).
+// „Отчитане лекторски“ — просто: часовете на колегите по видове за периода и отметка „приета“ (проверена и наред).
 export default async function LecturerCheckPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -26,7 +26,7 @@ export default async function LecturerCheckPage() {
         </div>
         <div>
           <h1 className="text-xl md:text-2xl font-semibold text-slate-800 tracking-tight">Отчитане лекторски</h1>
-          <p className="text-sm text-slate-500 font-light mt-0.5">Часовете по видове за периода и получените декларации</p>
+          <p className="text-sm text-slate-500 font-light mt-0.5">Часовете по видове за периода и приетите декларации</p>
         </div>
       </header>
       <LecturerNav group="check" role={me?.role} position={(me as any)?.position} />

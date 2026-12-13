@@ -1,5 +1,5 @@
 'use client'
-// „Отчитане лекторски“ — просто: кой колко часа има по видове за периода и една отметка „получена“ (хартията).
+// „Отчитане лекторски“ — просто: кой колко часа има по видове за периода и една отметка „приета“ (проверена и наред).
 // Проверката Марина я прави в НЕИСПУО и личния състав; ако в декларация трябва корекция — казва и се оправя.
 // Без „генерирал“, „остаряла“, проверена/несъответствие/изплатена — данните от тях остават, само не се показват.
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -67,7 +67,7 @@ export default function SimpleReport() {
   }, [month.from, month.to])
   useEffect(() => { load() }, [load])
 
-  // отметката „получена“ — за видовете в избрания изглед (в „Всички“ — за всичките му декларации)
+  // отметката „приета“ — за видовете в избрания изглед (в „Всички“ — за всичките му декларации)
   const kindsOf = (r: DeclOverviewRow) => COLS.filter(c => VIEW_COLS[view].includes(c.k) && (r.hours[c.k] || 0) > 0).map(c => c.k)
   const received = (r: DeclOverviewRow) => kindsOf(r).every(k => (r.state[k] || 'none') !== 'none')
   const inView = (r: DeclOverviewRow) => VIEW_COLS[view].some(k => (r.hours[k] || 0) > 0)
@@ -96,7 +96,7 @@ export default function SimpleReport() {
 
   async function toggleReceived(r: DeclOverviewRow) {
     const was = received(r)
-    if (was && !await confirmDialog(`Махни отметката „получена“ за ${r.name}?`)) return
+    if (was && !await confirmDialog(`Махни отметката „приета“ за ${r.name}?`)) return
     setBusy(r.staffId)
     const kinds = Array.from(new Set(kindsOf(r).map(k => CHECK_KIND[k])))
     try {
@@ -182,7 +182,7 @@ export default function SimpleReport() {
             className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-slate-400" />
           {search && <button type="button" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"><X size={13} /></button>}
         </div>
-        {visible.length > 0 && <span className="text-sm text-slate-500 tabular-nums">Получени: <b className="font-medium text-slate-800">{nReceived}</b> от {visible.length}</span>}
+        {visible.length > 0 && <span className="text-sm text-slate-500 tabular-nums">Приети: <b className="font-medium text-slate-800">{nReceived}</b> от {visible.length}</span>}
         {view !== 'over' && <div className="relative ml-auto">
           <button type="button" onClick={() => setPrintMenu(o => !o)} disabled={busy === 'print'}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 hover:border-slate-400 disabled:opacity-50">
@@ -211,7 +211,7 @@ export default function SimpleReport() {
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="text-left px-4 py-2 font-medium">Колега</th>
                   {shownCols.map(c => <th key={c.k} className="text-right px-3 py-2 font-medium">{c.label}</th>)}
-                  <th className="text-center px-3 py-2 font-medium w-28">Получена</th>
+                  <th className="text-center px-3 py-2 font-medium w-28">Приета</th>
                 </tr>
               </thead>
               <tbody>
@@ -249,7 +249,7 @@ export default function SimpleReport() {
                       })}
                       <td className="px-3 py-2 text-center">
                         <button type="button" onClick={() => toggleReceived(r)} disabled={busy === r.staffId}
-                          title={got ? 'Хартията е получена — натисни, за да махнеш отметката' : 'Отбележи, че хартиената декларация е получена'}
+                          title={got ? 'Декларацията е проверена и приета — натисни, за да махнеш отметката' : 'Отбележи, че декларацията е проверена и е наред'}
                           className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition ${got ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-slate-300 text-transparent hover:border-slate-500 hover:text-slate-300'}`}>
                           {busy === r.staffId ? <Loader2 size={13} className="animate-spin text-slate-400" /> : <Check size={15} />}
                         </button>
