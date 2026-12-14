@@ -19,7 +19,7 @@
     <img src="/icons/eis-192.png" alt="">
     <h1 id="t">Няма връзка с интернет</h1>
     <p id="m">Системата работи само с връзка. Проверете Wi‑Fi или мобилните данни и опитайте пак.</p>
-    <button onclick="location.reload()">Опитай пак</button>
+    <button onclick="back()">Опитай пак</button>
     <p class="small" id="s"></p>
   </div>
 <script>
@@ -36,13 +36,24 @@
         m.textContent = 'Системата работи само с връзка. Проверете Wi‑Fi или мобилните данни.';
       }
     }
+    // ЕИС отговаря → обратно към страницата. Помощникът се махва преди това (браузърът го слага наново при
+    // следващото отваряне), за да не се завърти приложението отново в тази страница — „увисналото“ приложение.
+    function back() {
+      var go = function () { location.reload(); };
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations()
+          .then(function (rs) { return Promise.all(rs.map(function (x) { return x.unregister(); })); })
+          .then(go, go);
+      } else go();
+    }
+    window.back = back;
     var n = 0;
     function check() {
       show();
       n++;
       s.textContent = 'Проверка ' + n + ' · ' + new Date().toLocaleTimeString('bg-BG');
       fetch('/manifest.webmanifest?ping=' + Date.now(), { cache: 'no-store' })
-        .then(function (r) { if (r.ok) location.reload(); })
+        .then(function (r) { if (r.ok) back(); })
         .catch(function () {});
     }
     window.addEventListener('online', check);
