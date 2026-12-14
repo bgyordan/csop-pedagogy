@@ -12,10 +12,10 @@
 import type { Metadata } from 'next'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ExternalLink, FileText, Video, Sun, ArrowDown, Image as ImageIcon, PlayCircle } from 'lucide-react'
-import { parentState, MSG_LABEL, todaySofia, type ParentCtx } from './lib'
+import { parentState, recordLinkOpen, MSG_LABEL, todaySofia, type ParentCtx } from './lib'
 import ParentReply from './ParentReply'
 import AutoRefresh from './AutoRefresh'
-import { Shell, Closed, Upcoming, Ended } from './Shell'
+import { Shell, Closed, Upcoming, Ended, Idle } from './Shell'
 import { childProgram, schoolDaysFrom, dayLabel, type Lesson } from '@/lib/ores-day'
 import { PERIOD_BY_N } from '@/lib/periods'
 export const dynamic = 'force-dynamic'
@@ -75,6 +75,8 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   const db = createAdminClient()
   const state = await parentState(db, token)
   if (!state) return <Closed />
+  await recordLinkOpen(db, token)
+  if (state.kind === 'idle') return <Idle firstName={state.firstName} />
   if (state.kind === 'upcoming') return <Upcoming firstName={state.firstName} from={state.from} />
   if (state.kind === 'ended') return <Ended firstName={state.firstName} to={state.to} />
   const ctx = state.ctx
