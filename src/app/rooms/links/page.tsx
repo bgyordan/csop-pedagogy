@@ -2,13 +2,14 @@
 // Всяко дете има ЕДИН постоянен линк (student_links). Тук класният го праща на родителя (Viber, копирай, QR)
 // и отмята „изпратен“; „отворен“ се записва сам, когато родителят отвори линка.
 //  • Класният: своите паралелки. Ръководството: всички (без „Служебна“), изнесените — отделно, накрая.
+//  • Учителят ЦОУД: децата от своята ЦОУД група (същите линкове) — праща и отмята „Изпратен“; Нов линк / Спри — не.
 //  • Останалите колеги: линкове не пращат — виждат само кратко обяснение.
 
 import { redirect } from 'next/navigation'
 import { actingFor } from '@/lib/acting'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
-import { isManagerRole } from '@/lib/class-rooms'
+import { coudLabel, isManagerRole } from '@/lib/class-rooms'
 import { getStudentLinks, parentUrl } from '@/lib/ores-links'
 import LinksClient, { type LinkClass } from './LinksClient'
 export const dynamic = 'force-dynamic'
@@ -24,11 +25,17 @@ export default async function ParentLinksPage() {
 
   // паралелките: ръководството — всички; класният — своите
   let classQ = supabase.from('classes').select('id, name, outreach_location').eq('academic_year_id', year?.id || '').neq('name', 'Служебна')
+  // ЦОУД групите на учителя ЦОУД (ръководството ги вижда през паралелките — децата са същите)
+  let myGroups: { id: string; name: string }[] = []
   if (!isManager) {
     const act = (await actingFor(profile.id)).ids
-    const { data: ct } = await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', year?.id || '')
+    const [{ data: ct }, { data: cg }] = await Promise.all([
+      supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', year?.id || ''),
+      supabase.from('coud_groups').select('id, name').in('teacher_id', act).eq('academic_year_id', year?.id || ''),
+    ])
+    myGroups = (cg || []) as any[]
     const ids = Array.from(new Set((ct || []).map((r: any) => r.class_id as string)))
-    if (!ids.length) {
+    if (!ids.length && !myGroups.length) {
       return (
         <div className="p-4 md:p-8 max-w-4xl">
           <BackButton fallback="/rooms" />
@@ -37,18 +44,24 @@ export default async function ParentLinksPage() {
         </div>
       )
     }
-    classQ = classQ.in('id', ids)
+    classQ = classQ.in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])   // само ЦОУД — без паралелки
   }
   const { data: classes } = await classQ
 
-  // децата (активни) по паралелки
+  // децата (активни) по паралелки и по ЦОУД групи
   const classIds = (classes || []).map((c: any) => c.id as string)
-  const { data: enr } = classIds.length
-    ? await supabase.from('student_enrollments').select('class_id, student_id, student:students(first_name, last_name, status)')
-        .eq('academic_year_id', year?.id || '').in('class_id', classIds)
-    : { data: [] as any[] }
+  const [{ data: enr }, { data: cenr }] = await Promise.all([
+    classIds.length
+      ? supabase.from('student_enrollments').select('class_id, student_id, student:students(first_name, last_name, status)')
+          .eq('academic_year_id', year?.id || '').in('class_id', classIds)
+      : Promise.resolve({ data: [] as any[] }),
+    myGroups.length
+      ? supabase.from('coud_enrollments').select('coud_group_id, student_id, student:students(first_name, last_name, status)').in('coud_group_id', myGroups.map(g => g.id))
+      : Promise.resolve({ data: [] as any[] }),
+  ])
   const kids = ((enr || []) as any[]).filter(e => e.student?.status === 'active')
-  const studentIds = kids.map(e => e.student_id as string)
+  const coudKids = ((cenr || []) as any[]).filter(e => e.student?.status === 'active')
+  const studentIds = Array.from(new Set([...kids, ...coudKids].map(e => e.student_id as string)))
 
   // родителите (име, телефон)
   const { data: guardians } = studentIds.length
@@ -72,27 +85,35 @@ export default async function ParentLinksPage() {
   const senderName: Record<string, string> = {}
   ;(senders || []).forEach((s: any) => { senderName[s.id] = `${s.first_name || ''} ${s.last_name || ''}`.trim() })
 
-  const list: LinkClass[] = ((classes || []) as any[]).map(c => ({
-    id: c.id, name: c.name, outreach: !!c.outreach_location,
-    kids: kids.filter(e => e.class_id === c.id).map(e => {
-      const l = links?.[e.student_id]
-      const s = stBy[e.student_id] || {}
-      return {
-        studentId: e.student_id as string,
-        firstName: e.student?.first_name || '',
-        name: `${e.student?.first_name || ''} ${e.student?.last_name || ''}`.trim(),
-        url: l ? parentUrl(l.token) : null,
-        revoked: !!l?.revoked,
-        sentAt: (s.sent_at as string) || null,
-        sentBy: s.sent_by ? senderName[s.sent_by] || '' : '',
-        openedAt: (s.last_opened_at as string) || null,
-        openCount: (s.open_count as number) || 0,
-        guardians: gBy[e.student_id] || [],
-      }
-    }).sort((a, b) => a.name.localeCompare(b.name, 'bg')),
-  }))
-    .filter(c => c.kids.length)
-    .sort((a, b) => (Number(a.outreach) - Number(b.outreach)) || a.name.localeCompare(b.name, 'bg', { numeric: true }))
+  const kidOf = (e: any) => {
+    const l = links?.[e.student_id]
+    const s = stBy[e.student_id] || {}
+    return {
+      studentId: e.student_id as string,
+      firstName: e.student?.first_name || '',
+      name: `${e.student?.first_name || ''} ${e.student?.last_name || ''}`.trim(),
+      url: l ? parentUrl(l.token) : null,
+      revoked: !!l?.revoked,
+      sentAt: (s.sent_at as string) || null,
+      sentBy: s.sent_by ? senderName[s.sent_by] || '' : '',
+      openedAt: (s.last_opened_at as string) || null,
+      openCount: (s.open_count as number) || 0,
+      guardians: gBy[e.student_id] || [],
+    }
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'bg')
+  const list: LinkClass[] = [
+    ...((classes || []) as any[]).map(c => ({
+      id: c.id, name: c.name, outreach: !!c.outreach_location, coud: false, canLinks: true,
+      kids: kids.filter(e => e.class_id === c.id).map(kidOf).sort(byName),
+    }))
+      .sort((a, b) => (Number(a.outreach) - Number(b.outreach)) || a.name.localeCompare(b.name, 'bg', { numeric: true })),
+    // ЦОУД групата на учителя: същите линкове; „Нов линк“ / „Спри“ остават за класния и ръководството
+    ...myGroups.map(g => ({
+      id: g.id, name: coudLabel(g.name), outreach: false, coud: true, canLinks: false,
+      kids: Array.from(new Map(coudKids.filter(e => e.coud_group_id === g.id).map(e => [e.student_id, kidOf(e)])).values()).sort(byName),
+    })),
+  ].filter(c => c.kids.length)
 
   return (
     <div className="p-4 md:p-8 max-w-5xl">
@@ -111,6 +132,9 @@ export default async function ParentLinksPage() {
         </div>
       )}
       <LinksClient classes={list} single={!isManager && list.length === 1} canMark={!needsSql} />
+      {myGroups.length > 0 && (
+        <p className="text-[12.5px] text-slate-500 mt-4 font-light">ЦОУД: линкът е същият като от класния — ако родителят вече го има, не пращайте пак. „Нов линк“ и „Спри“ правят класният и ръководството.</p>
+      )}
     </div>
   )
 }

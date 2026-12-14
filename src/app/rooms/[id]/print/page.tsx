@@ -6,7 +6,7 @@ import { actingFor } from '@/lib/acting'
 import QRCode from 'qrcode'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
-import { classLabel, isManagerRole, myClassIds } from '@/lib/class-rooms'
+import { isManagerRole, myClassIds, myCoudGroupIds, roomLabel } from '@/lib/class-rooms'
 import PrintButton from '@/app/passports/PrintButton'
 import { getStudentLinks } from '@/lib/ores-links'
 export const dynamic = 'force-dynamic'
@@ -22,14 +22,18 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
   const { data: profile } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
   if (!profile || ['secretary', 'support'].includes(profile.role)) redirect('/dashboard')
 
-  const { data: room } = await supabase.from('class_rooms')
-    .select('id, class_id, academic_year_id, from_date, to_date, class:classes(name)').eq('id', id).maybeSingle()
+  const { data: room } = await supabase.from('class_rooms').select('*, class:classes(name)').eq('id', id).maybeSingle()
   if (!room) notFound()
+  const coudId: string | null = (room as any).coud_group_id || null
   if (!isManagerRole(profile.role)) {
-    const mine = await myClassIds(supabase, profile.id, (room as any).academic_year_id || '', (await actingFor(profile.id)).ids)
-    if (!mine.has(room.class_id)) redirect('/rooms')
+    const act = (await actingFor(profile.id)).ids
+    const ok = coudId
+      ? (await myCoudGroupIds(supabase, (room as any).academic_year_id || '', act)).has(coudId)
+      : (await myClassIds(supabase, profile.id, (room as any).academic_year_id || '', act)).has(room.class_id)
+    if (!ok) redirect('/rooms')
   }
-  const className = (room as any).class?.name || '—'
+  const { data: g } = coudId ? await supabase.from('coud_groups').select('name').eq('id', coudId).maybeSingle() : { data: null }
+  const label = roomLabel({ coud: !!coudId, name: coudId ? (g as any)?.name : (room as any).class?.name })
 
   const { data: mem } = await supabase.from('class_room_members')
     .select('id, student_id, token, revoked_at, student:students(first_name, last_name)').eq('room_id', id).is('revoked_at', null)
@@ -50,7 +54,7 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
         <BackButton fallback={`/rooms/${id}`} label="Към стаята" />
         <div className="flex flex-wrap items-center gap-3 mt-2 mb-6">
           <div className="flex-1">
-            <h1 className="text-xl font-light text-[#0f2240]">QR кодове за родителите · паралелка {className}</h1>
+            <h1 className="text-xl font-light text-[#0f2240]">QR кодове за родителите · {label}</h1>
             <p className="text-sm text-slate-500 font-light">По една карта за дете. Изрежете и дайте на родителя — или снимайте картата и я пратете лично.</p>
           </div>
           <PrintButton />
@@ -64,7 +68,7 @@ export default async function RoomPrintPage({ params }: { params: Promise<{ id: 
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-widest text-slate-500">ЦСОП Варна · онлайн стая</div>
               <div className="text-[17px] text-[#0f2240] mt-0.5 leading-tight">{c.name}</div>
-              <div className="text-[12px] text-slate-600 mt-0.5">{classLabel(className)} · {fmt(room.from_date)} – {fmt(room.to_date)}</div>
+              <div className="text-[12px] text-slate-600 mt-0.5">{label} · {fmt(room.from_date)} – {fmt(room.to_date)}</div>
               <p className="text-[11.5px] text-slate-600 mt-2 leading-snug">
                 Насочете камерата на телефона към кода. Запазете страницата — с нея влизате всеки път, без регистрация. Кодът е личен — не го споделяйте.
               </p>

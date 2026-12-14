@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { actingFor } from '@/lib/acting'
 import { Users, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { classLabel, isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
+import { classLabel, coudLabel, isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import { oresLessonsToday } from '@/lib/ores-today'
 import { dayInfo } from '@/lib/ores-day'
@@ -15,17 +15,24 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   if (['secretary', 'support'].includes(profile.role)) return null
   const supabase = await createClient()
   const today = todaySofia()
+  // „*“ — и стаите на ЦОУД групите (coud_group_id), ако SQL-ът за тях е пуснат
   const { data: rooms, error } = await supabase.from('class_rooms')
-    .select('id, class_id, from_date, to_date, closed_at, class:classes(name)').lte('from_date', today).gte('to_date', today).is('closed_at', null)
+    .select('*, class:classes(name)').lte('from_date', today).gte('to_date', today).is('closed_at', null)
   if (error || !rooms?.length) return null
   const manager = isManagerRole(profile.role)
   let list = (rooms as any[]).filter(r => isClassRoomActive(r, today))
   if (!manager) {
-    const mine = await myClassIds(supabase, profile.id, currentYearId, (await actingFor(profile.id)).ids)
-    list = list.filter(r => mine.has(r.class_id))
+    const act = (await actingFor(profile.id)).ids
+    const [mine, myCoud] = await Promise.all([myClassIds(supabase, profile.id, currentYearId, act), myCoudGroupIds(supabase, currentYearId, act)])
+    list = list.filter(r => (r.class_id ? mine.has(r.class_id) : myCoud.has(r.coud_group_id)))
   }
   if (!list.length) return null
-  list.sort((a, b) => (a.class?.name || '').localeCompare(b.class?.name || '', 'bg', { numeric: true }))
+  const gIds = list.map(r => r.coud_group_id).filter(Boolean)
+  const { data: groups } = gIds.length ? await supabase.from('coud_groups').select('id, name').in('id', gIds) : { data: [] as any[] }
+  const gName: Record<string, string> = {}
+  ;(groups || []).forEach((g: any) => { gName[g.id] = g.name })
+  const nameOf = (r: any) => (r.coud_group_id ? coudLabel(gName[r.coud_group_id]) : classLabel(r.class?.name))
+  list.sort((a, b) => (Number(!!a.coud_group_id) - Number(!!b.coud_group_id)) || nameOf(a).localeCompare(nameOf(b), 'bg', { numeric: true }))
 
   const ids = list.map(r => r.id)
   const [{ data: posts }, { data: msgs }] = await Promise.all([
@@ -51,7 +58,7 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   let my: { n: number; done: number; next: string | null } | null = null
   if (weekday) {
     const act = (await actingFor(profile.id)).ids
-    const day = await oresLessonsToday(supabase, { yearId: currentYearId, today, classFilter: new Set(list.map(r => r.class_id)), studentFilter: new Set() })
+    const day = await oresLessonsToday(supabase, { yearId: currentYearId, today, classFilter: new Set(list.map(r => r.class_id).filter(Boolean)), studentFilter: new Set() })
     const mineL = day.lessons.filter(l => l.staffId && act.includes(l.staffId))
     if (mineL.length) my = { n: mineL.length, done: mineL.filter(l => l.posted).length, next: mineL.find(l => !l.posted)?.href || null }
   }
@@ -59,7 +66,7 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   return (
     <div className={`px-5 py-3 rounded-2xl border shadow-sm ${totalUnread ? 'border-amber-300 bg-amber-50/60' : 'border-sky-200 bg-sky-50/60'}`}>
       <div className="flex flex-wrap items-center gap-2 text-sm text-slate-800">
-        <Users size={16} className="text-sky-700" /> Онлайн стаи на паралелките ({list.length})
+        <Users size={16} className="text-sky-700" /> Онлайн стаи ({list.length})
         {totalUnread > 0 && <span className="text-[12px] px-2 py-0.5 rounded-full bg-amber-500 text-white">{totalUnread} {totalUnread === 1 ? 'нов въпрос' : 'нови въпроса'} от родители</span>}
         <Link href="/rooms" className="ml-auto text-[12px] text-sky-800 hover:underline">всички стаи</Link>
       </div>
@@ -74,7 +81,7 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
           const quiet = weekday && !todayPosts[r.id]
           return (
             <Link key={r.id} href={`/rooms/${r.id}`} className="inline-flex items-center gap-1 text-[13px] text-slate-700 hover:text-[#0f2240] hover:underline">
-              {classLabel(r.class?.name)}
+              {nameOf(r)}
               {manager && <span className={quiet ? 'text-amber-700' : 'text-slate-500'}> · {quiet ? 'нищо за днес' : `за днес ${todayPosts[r.id]}`}</span>}
               {unread[r.id] > 0 && <span className="text-amber-700"> · {unread[r.id]} въпрос{unread[r.id] > 1 ? 'а' : ''}</span>}
               <ArrowRight size={12} />

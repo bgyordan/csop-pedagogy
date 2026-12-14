@@ -39,7 +39,7 @@ export async function generateClassRoomChronology(d: ClassRoomChronologyData) {
     ...header(),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 120, after: 60 }, children: [t('ХРОНОЛОГИЯ НА ОБУЧЕНИЕТО ОТ РАЗСТОЯНИЕ', { bold: true, size: 26 })] }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [t('онлайн стая на паралелката в JORDAN — материали и указания за родителите', { italics: true })] }),
-    P([t('Паралелка: ', { bold: true, size: 22 }), t(d.className, { size: 22 })]),
+    P([t(/^ЦОУД/.test(d.className) ? 'Група: ' : 'Паралелка: ', { bold: true, size: 22 }), t(d.className, { size: 22 })]),
     P([t('Период: ', { bold: true, size: 22 }), t(`от ${fmtD(d.from)} до ${fmtD(d.to)}`, { size: 22 })]),
     ...(d.reason ? [P([t('Повод: ', { bold: true, size: 22 }), t(d.reason, { size: 22 })])] : []),
     P([
@@ -94,5 +94,5 @@ export async function generateClassRoomChronology(d: ClassRoomChronologyData) {
 
   const doc = new Document({ sections: [{ properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } }, children }] })
   const blob = await Packer.toBlob(doc)
-  saveAs(blob, `хронология_стая_паралелка_${d.className}_${d.from}.docx`)
+  saveAs(blob, `хронология_стая_${/^ЦОУД/.test(d.className) ? 'ЦОУД' : 'паралелка'}_${d.className.replace(/^ЦОУД\s*·\s*/, '').replace(/[^\p{L}\p{N} _-]/gu, '')}_${d.from}.docx`)
 }

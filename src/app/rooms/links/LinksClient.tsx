@@ -19,7 +19,7 @@ export type LinkKid = {
   sentAt: string | null; sentBy: string; openedAt: string | null; openCount: number
   guardians: { name: string; relation: string; phone: string | null }[]
 }
-export type LinkClass = { id: string; name: string; outreach: boolean; kids: LinkKid[] }
+export type LinkClass = { id: string; name: string; outreach: boolean; coud?: boolean; canLinks?: boolean; kids: LinkKid[] }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit' })
 
@@ -44,13 +44,15 @@ export default function LinksClient({ classes, single, canMark }: { classes: Lin
         const done = s === c.kids.length
         const isOpen = !!open[c.id]
         const firstOutreach = c.outreach && (i === 0 || !classes[i - 1].outreach)
+        const firstCoud = c.coud && i > 0 && !classes[i - 1].coud
         return (
           <div key={c.id}>
             {firstOutreach && <div className="text-[12px] uppercase tracking-wider text-slate-400 mt-6 mb-2">Изнесени групи</div>}
+            {firstCoud && <div className="text-[12px] uppercase tracking-wider text-slate-400 mt-6 mb-2">ЦОУД</div>}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <button type="button" onClick={() => setOpen(p => ({ ...p, [c.id]: !p[c.id] }))} aria-expanded={isOpen}
                 className="w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-slate-50/60">
-                <span className="text-[15px] text-[#0f2240] flex-1 min-w-[160px]">{classLabel(c.name)}</span>
+                <span className="text-[15px] text-[#0f2240] flex-1 min-w-[160px]">{c.coud ? c.name : classLabel(c.name)}</span>
                 <span className="text-[12.5px] text-slate-500 tabular-nums">{c.kids.length} деца</span>
                 <span className={`text-[12.5px] px-2 py-0.5 rounded-full tabular-nums ${done ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>изпратени {s}/{c.kids.length}</span>
                 <span className="text-[12.5px] text-slate-500 tabular-nums">отворили {o}</span>
@@ -60,12 +62,12 @@ export default function LinksClient({ classes, single, canMark }: { classes: Lin
                 <div className="border-t border-slate-100">
                   <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-slate-50/50 text-[12.5px] text-slate-500">
                     <span className="flex-1 min-w-[200px]">От телефона: „Viber“ отваря готово съобщение — изберете родителя и изпратете.</span>
-                    <a href={`/rooms/links/print?class=${c.id}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-[#0f2240]">
+                    <a href={c.coud ? `/rooms/links/print?coud=${c.id}` : `/rooms/links/print?class=${c.id}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-[#0f2240]">
                       <QrCode size={13} /> Лист с QR кодове
                     </a>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {c.kids.map((k, j) => <KidRow key={k.studentId} k={k} zebra={j % 2 === 1} canMark={canMark} />)}
+                    {c.kids.map((k, j) => <KidRow key={k.studentId} k={k} zebra={j % 2 === 1} canMark={canMark} canLinks={c.canLinks !== false} />)}
                   </div>
                 </div>
               </Collapse>
@@ -77,7 +79,7 @@ export default function LinksClient({ classes, single, canMark }: { classes: Lin
   )
 }
 
-function KidRow({ k, zebra, canMark }: { k: LinkKid; zebra: boolean; canMark: boolean }) {
+function KidRow({ k, zebra, canMark, canLinks }: { k: LinkKid; zebra: boolean; canMark: boolean; canLinks: boolean }) {
   const router = useRouter()
   const { toast } = useToast()
   const [copied, setCopied] = useState(false)
@@ -147,7 +149,7 @@ function KidRow({ k, zebra, canMark }: { k: LinkKid; zebra: boolean; canMark: bo
             </button>
           )}
         </>}
-        {k.url && (k.revoked
+        {k.url && canLinks && (k.revoked
           ? <>
               <button type="button" disabled={busy} onClick={() => run(() => setStudentLink(k.studentId, 'resume', '/rooms/links'), 'Линкът работи отново')}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-700 hover:border-[#0f2240]"><RotateCcw size={12} /> Пусни отново</button>

@@ -77,3 +77,16 @@ export const classLabel = (name: string | null | undefined) => {
   const n = (name || '').trim()
   return !n ? 'Паралелка' : /^паралелка(\s|$)/i.test(n) ? n : `Паралелка ${n}`
 }
+
+// Стаята е на паралелка или на ЦОУД група: „Паралелка 05“ / „ЦОУД · Група 2“
+export const coudLabel = (name: string | null | undefined) => {
+  const n = (name || '').trim()
+  return !n ? 'ЦОУД' : /цоуд/i.test(n) ? n : `ЦОУД · ${n}`
+}
+export const roomLabel = (r: { coud?: boolean; name: string | null | undefined }) => (r.coud ? coudLabel(r.name) : classLabel(r.name))
+
+// ЦОУД групите на колегата (учител ЦОУД) за годината
+export async function myCoudGroupIds(supabase: SupabaseClient, yearId: string, act: string[]): Promise<Set<string>> {
+  const { data } = await supabase.from('coud_groups').select('id').eq('academic_year_id', yearId).in('teacher_id', act)
+  return new Set(((data || []) as any[]).map(g => g.id as string))
+}
