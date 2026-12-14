@@ -225,7 +225,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
   const seenAt = (p: Post) => visits.find(v => v >= p.created_at) || null
 
   async function copyLink() {
-    try { await navigator.clipboard.writeText(viberText(studentName.split(' ')[0], parentUrl, ores.to_date)); setCopied(true); setTimeout(() => setCopied(false), 2000) }
+    try { await navigator.clipboard.writeText(parentUrl); setCopied(true); setTimeout(() => setCopied(false), 2000) }
     catch { toast('Копирайте линка ръчно', 'error') }
   }
 

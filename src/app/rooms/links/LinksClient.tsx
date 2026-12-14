@@ -98,7 +98,7 @@ function KidRow({ k, zebra, canMark, canLinks }: { k: LinkKid; zebra: boolean; c
     return true
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000) }
+    try { await navigator.clipboard.writeText(k.url || ''); setCopied(true); setTimeout(() => setCopied(false), 2000) }
     catch { toast('Копирайте линка ръчно', 'error') }
   }
   async function toggleSent() {
@@ -135,7 +135,7 @@ function KidRow({ k, zebra, canMark, canLinks }: { k: LinkKid; zebra: boolean; c
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-violet-200 text-[12px] text-violet-800 hover:bg-violet-50">
             <Send size={12} /> Viber
           </a>
-          <button type="button" onClick={copy} title="Копира съобщение с линка"
+          <button type="button" onClick={copy} title="Копира само линка"
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-700 hover:border-[#0f2240]">
             {copied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />} {copied ? 'Копирано' : 'Копирай'}
           </button>
