@@ -63,18 +63,23 @@ export default async function ParentLinksPage() {
   const coudKids = ((cenr || []) as any[]).filter(e => e.student?.status === 'active')
   const studentIds = Array.from(new Set([...kids, ...coudKids].map(e => e.student_id as string)))
 
+  // ~200 деца наведнъж правят адреса на заявката твърде дълъг и тя пада мълчаливо — питаме на порции по 60
+  const chunks: string[][] = []
+  for (let i = 0; i < studentIds.length; i += 60) chunks.push(studentIds.slice(i, i + 60))
+  async function inChunks(table: string, cols: string) {
+    const res = await Promise.all(chunks.map(ids => supabase.from(table).select(cols).in('student_id', ids)))
+    const err = res.find(r => r.error)?.error || null
+    return { data: res.flatMap(r => (r.data || []) as any[]), error: err }
+  }
+
   // родителите (име, телефон)
-  const { data: guardians } = studentIds.length
-    ? await supabase.from('student_guardians').select('student_id, full_name, relation, phone').in('student_id', studentIds)
-    : { data: [] as any[] }
+  const { data: guardians } = await inChunks('student_guardians', 'student_id, full_name, relation, phone')
   const gBy: Record<string, { name: string; relation: string; phone: string | null }[]> = {}
   ;(guardians || []).forEach((g: any) => { (gBy[g.student_id] = gBy[g.student_id] || []).push({ name: g.full_name, relation: g.relation, phone: g.phone }) })
 
   // линковете (липсващите се създават) + изпратен / отворен
   const links = await getStudentLinks(supabase, studentIds)
-  const st = studentIds.length
-    ? await supabase.from('student_links').select('student_id, sent_at, sent_by, first_opened_at, last_opened_at, open_count').in('student_id', studentIds)
-    : { data: [] as any[], error: null }
+  const st = await inChunks('student_links', 'student_id, sent_at, sent_by, first_opened_at, last_opened_at, open_count')
   const needsSql = links === null || !!st.error
   const stBy: Record<string, any> = {}
   ;((st.data || []) as any[]).forEach(r => { stBy[r.student_id] = r })
