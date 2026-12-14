@@ -46,11 +46,13 @@ async function studentOfToken(db: SupabaseClient, token: string): Promise<string
   return studentId
 }
 
-// Състоянието на линка: отворено днес (ctx), предстои (от коя дата), приключило (до коя дата) или невалиден (null)
+// Състоянието на линка: отворено днес (ctx), предстои (от коя дата), приключило (до коя дата),
+// готов (линкът е пратен предварително, още нищо не е отваряно) или невалиден (null)
 export type ParentState =
   | { kind: 'open'; ctx: ParentCtx }
   | { kind: 'upcoming'; firstName: string; from: string }
   | { kind: 'ended'; firstName: string; to: string }
+  | { kind: 'idle'; firstName: string }
 
 export async function parentState(db: SupabaseClient, token: string): Promise<ParentState | null> {
   const studentId = await studentOfToken(db, token)
@@ -84,7 +86,20 @@ export async function parentState(db: SupabaseClient, token: string): Promise<Pa
     ...((ores || []) as any[]).map(x => (x.room_closed_at ? sofiaOf(x.room_closed_at) : x.to_date) as string | null).filter(Boolean) as string[],
   ].filter(d => d <= today).sort()
   if (ends.length) return { kind: 'ended', firstName: st.first_name, to: ends[ends.length - 1] }
-  return null
+  // линкът е валиден, но още не е имало стая — пратен е предварително
+  return { kind: 'idle', firstName: st.first_name }
+}
+
+// Отварянето на постоянния линк (student_links) — записва се при всяко състояние, най-много веднъж на 10 минути.
+// Без SQL файла 2026-12-14_parent_links_sent.sql колоните ги няма — тогава нищо не се записва.
+export async function recordLinkOpen(db: SupabaseClient, token: string) {
+  if (!UUID.test(token)) return
+  const { data, error } = await db.from('student_links').select('student_id, first_opened_at, last_opened_at, open_count').eq('token', token).maybeSingle()
+  if (error || !data) return
+  const now = Date.now()
+  if (data.last_opened_at && now - Date.parse(data.last_opened_at) < 10 * 60 * 1000) return
+  const iso = new Date(now).toISOString()
+  await db.from('student_links').update({ first_opened_at: data.first_opened_at || iso, last_opened_at: iso, open_count: (data.open_count || 0) + 1 }).eq('student_id', data.student_id)
 }
 const sofiaOf = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
 

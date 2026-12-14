@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { actingFor } from '@/lib/acting'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText, Video, Clock, Sun } from 'lucide-react'
+import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText, Video, Clock, Sun, Link2 } from 'lucide-react'
 import { classLabel, isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import OpenRoomsPanel from './OpenRoomsPanel'
@@ -49,6 +49,9 @@ export default async function RoomsPage() {
     ;(old || []).forEach((c: any) => { className[c.id] = c.name })
   }
   const act = (await actingFor(profile.id)).ids
+  // „Линкове за родителите“ — за ръководството и класните ръководители
+  const { data: ctRows } = isManager ? { data: [] as any[] } : await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', year?.id || '').limit(1)
+  const showLinks = isManager || (ctRows || []).length > 0
   let mine: Set<string> | null = null
   if (!isManager) {
     mine = await myClassIds(supabase, profile.id, year?.id || '', act)
@@ -119,6 +122,15 @@ export default async function RoomsPage() {
           Една стая за паралелката за целия период. Часовете идват от седмичното разписание — всеки може да е с материал или на живо; класният може да публикува веднъж за целия ден. Родителят има един личен линк за всичко.
         </p>
       </div>
+
+      {showLinks && (
+        <Link href="/rooms/links"
+          className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 rounded-2xl border border-violet-200 bg-violet-50/50 text-[13.5px] text-slate-700 hover:border-violet-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
+          <Link2 size={16} className="text-violet-700" />
+          <span className="flex-1 min-w-[220px]"><span className="text-[#0f2240]">Линкове за родителите</span> — личният линк на всяко дете, предварително, без отворена стая. Пратете го и отметнете „Изпратен“.</span>
+          <ArrowRight size={14} className="text-violet-700" />
+        </Link>
+      )}
 
       {isManager && <OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass} />}
 
