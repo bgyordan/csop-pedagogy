@@ -714,7 +714,7 @@ function Links({ room, members, visits, canManage, canLinks, live, missing, onSt
   const viberText = (m: Member) => linkText(m.firstName, url(m), room.to)
 
   async function copy(m: Member) {
-    try { await navigator.clipboard.writeText(viberText(m)); setCopied(m.id); setTimeout(() => setCopied(null), 2000) }
+    try { await navigator.clipboard.writeText(url(m)); setCopied(m.id); setTimeout(() => setCopied(null), 2000) }
     catch { toast('Копирайте линка ръчно', 'error') }
   }
 
@@ -755,7 +755,7 @@ function Links({ room, members, visits, canManage, canLinks, live, missing, onSt
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {!stopped(m) && live && <>
-                  <button type="button" onClick={() => copy(m)} title="Копира съобщение с линка"
+                  <button type="button" onClick={() => copy(m)} title="Копира само линка"
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-700 hover:border-[#0f2240]">
                     {copied === m.id ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />} {copied === m.id ? 'Копирано' : 'Копирай'}
                   </button>
