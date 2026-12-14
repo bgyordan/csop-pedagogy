@@ -1,7 +1,7 @@
 'use server'
 
 // Стаи на паралелките — действията на управата и класния.
-//  • openClassRooms: отваря стая за избраните паралелки за период; всяко активно дете в паралелката получава личен линк.
+//  • openClassRooms: отваря стая за избраните паралелки и ЦОУД групи за период; всяко активно дете влиза с единствения си линк.
 //  • closeClassRoom / reopenClassRoom: затваря днес (линковете спират веднага) / връща предишната крайна дата.
 //  • deleteEmptyRoom: стая, отворена по грешка — само ако още няма публикации.
 //  • syncMembers: добавя деца, записани в паралелката след отварянето.
@@ -31,28 +31,45 @@ async function classKids(supabase: any, classId: string, yearId: string | null) 
   return ((data || []) as any[]).filter(e => e.student?.status === 'active').map(e => e.student_id as string)
 }
 
-export async function openClassRooms(classIds: string[], from: string, to: string, reason: string) {
+// активните деца в ЦОУД групата (за годината на групата)
+async function coudKids(supabase: any, groupId: string) {
+  const { data } = await supabase.from('coud_enrollments').select('student_id, student:students(status)').eq('coud_group_id', groupId)
+  return Array.from(new Set(((data || []) as any[]).filter(e => e.student?.status === 'active').map(e => e.student_id as string)))
+}
+
+// Отваря стаи за паралелки и ЦОУД групи за един и същ период. Заетите (вече има стая, застъпваща периода) се прескачат.
+export async function openClassRooms(classIds: string[], from: string, to: string, reason: string, coudIds: string[] = []) {
   const { supabase, profile } = await me()
   if (!profile || !isManagerRole(profile.role)) return { error: 'Стаи отваря само ръководството' }
-  if (!classIds.length) return { error: 'Изберете поне една паралелка' }
+  if (!classIds.length && !coudIds.length) return { error: 'Изберете поне една паралелка или ЦОУД група' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return { error: 'Изберете начална и крайна дата' }
   if (to < from) return { error: 'Крайната дата е преди началната' }
 
   const { data: year } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
-  // паралелки, които вече имат отворена стая, застъпваща периода — прескачат се
-  const { data: existing } = await supabase.from('class_rooms').select('class_id')
-    .in('class_id', classIds).is('closed_at', null).lte('from_date', to).gte('to_date', from)
-  const busy = new Set((existing || []).map((r: any) => r.class_id))
-  const todo = classIds.filter(id => !busy.has(id))
+  const [{ data: exC }, { data: exG }] = await Promise.all([
+    classIds.length
+      ? supabase.from('class_rooms').select('class_id').in('class_id', classIds).is('closed_at', null).lte('from_date', to).gte('to_date', from)
+      : Promise.resolve({ data: [] as any[] }),
+    coudIds.length
+      ? supabase.from('class_rooms').select('coud_group_id').in('coud_group_id', coudIds).is('closed_at', null).lte('from_date', to).gte('to_date', from)
+      : Promise.resolve({ data: [] as any[] }),
+  ])
+  const busyC = new Set((exC || []).map((r: any) => r.class_id))
+  const busyG = new Set((exG || []).map((r: any) => r.coud_group_id))
+  const todo = [
+    ...classIds.filter(id => !busyC.has(id)).map(id => ({ class_id: id as string | null, coud_group_id: null as string | null })),
+    ...coudIds.filter(id => !busyG.has(id)).map(id => ({ class_id: null as string | null, coud_group_id: id as string | null })),
+  ]
 
   let opened = 0
-  for (const classId of todo) {
+  for (const t of todo) {
     const { data: room, error } = await supabase.from('class_rooms').insert({
-      class_id: classId, academic_year_id: year?.id || null, from_date: from, to_date: to,
+      ...(t.class_id ? { class_id: t.class_id } : { coud_group_id: t.coud_group_id }),   // без SQL-а за ЦОУД колоната я няма
+      academic_year_id: year?.id || null, from_date: from, to_date: to,
       reason: reason.trim() || null, created_by: profile.id,
     }).select('id').single()
-    if (error || !room) return { error: 'Грешка при отваряне: ' + (error?.message || ''), opened }
-    const kids = await classKids(supabase, classId, year?.id || null)
+    if (error || !room) return { error: 'Грешка при отваряне: ' + (error?.message || '').replace(/.*class_rooms_one_target.*|.*coud_group_id.*/, 'пуснете SQL файла 2026-12-14_coud_rooms.sql'), opened }
+    const kids = t.class_id ? await classKids(supabase, t.class_id, year?.id || null) : await coudKids(supabase, t.coud_group_id!)
     if (kids.length) {
       const { error: e2 } = await supabase.from('class_room_members').insert(kids.map(student_id => ({ room_id: room.id, student_id })))
       if (e2) return { error: 'Стаята е отворена, но децата не се добавиха: ' + e2.message, opened }
@@ -63,7 +80,7 @@ export async function openClassRooms(classIds: string[], from: string, to: strin
   }
   revalidatePath('/rooms')
   revalidatePath('/dashboard')
-  return { ok: true, opened, skipped: busy.size }
+  return { ok: true, opened, skipped: busyC.size + busyG.size }
 }
 
 export async function closeClassRoom(roomId: string) {
@@ -121,15 +138,15 @@ export async function deleteEmptyRoom(roomId: string) {
 export async function syncMembers(roomId: string) {
   const { supabase, profile } = await me()
   if (!profile) return { error: 'Не сте влезли' }
-  const { data: r } = await supabase.from('class_rooms').select('class_id, academic_year_id').eq('id', roomId).single()
+  const { data: r } = await supabase.from('class_rooms').select('*').eq('id', roomId).single()
   if (!r) return { error: 'Стаята не е намерена' }
-  const kids = await classKids(supabase, r.class_id, r.academic_year_id)
+  const kids = (r as any).coud_group_id ? await coudKids(supabase, (r as any).coud_group_id) : await classKids(supabase, r.class_id, r.academic_year_id)
   const { data: have } = await supabase.from('class_room_members').select('student_id').eq('room_id', roomId)
   const has = new Set((have || []).map((m: any) => m.student_id))
   const add = kids.filter(k => !has.has(k))
   if (!add.length) return { ok: true, added: 0 }
   const { error } = await supabase.from('class_room_members').insert(add.map(student_id => ({ room_id: roomId, student_id })))
-  if (error) return { error: error.message.includes('row-level') ? 'Децата добавя класният или ръководството' : error.message }
+  if (error) return { error: error.message.includes('row-level') ? 'Децата добавя класният, учителят ЦОУД или ръководството' : error.message }
   await supabase.rpc('ensure_student_links', { p_students: add })
   revalidatePath(`/rooms/${roomId}`)
   return { ok: true, added: add.length }

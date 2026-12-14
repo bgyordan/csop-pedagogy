@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Онлайн стая — ЦСОП Варна', robots: { index: false, follow: false }, referrer: 'no-referrer' }
 
 type P = {
-  ref: string; src: 'o' | 'c'; author_id: string | null; subject: string | null; body: string | null; link_url: string | null
+  ref: string; src: 'o' | 'c'; room_id?: string | null; author_id: string | null; subject: string | null; body: string | null; link_url: string | null
   file_path: string | null; file_name: string | null; material_id: string | null; created_at: string
   lesson_date: string | null; period: number | null; live_url: string | null; student_id: string | null
 }
@@ -99,8 +99,8 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   const loadC = async () => {
     if (!roomIds.length) return { data: [] as any[] }
     const q = (cols: string) => db.from('class_room_posts').select(cols).in('room_id', roomIds).is('hidden_at', null).or(`student_id.is.null,student_id.eq.${ctx.studentId}`)
-    const r = await q(base + ', subject, student_id' + NEW)
-    return r.error ? await q(base + ', subject, student_id') : r
+    const r = await q(base + ', room_id, subject, student_id' + NEW)
+    return r.error ? await q(base + ', room_id, subject, student_id') : r
   }
   const [program, oPosts, cPosts, oMsgs, cMsgs] = await Promise.all([
     year?.id ? childProgram(db, { studentId: ctx.studentId, yearId: year.id, date: today }) : Promise.resolve([] as Lesson[]),
@@ -118,10 +118,16 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   }
   const isToday = showDate === today
 
-  const posts: P[] = [
+  const allPosts: P[] = [
     ...((oPosts as any).data || []).map((p: any) => ({ ...p, ref: `o:${p.id}`, src: 'o' as const, student_id: null })),
     ...((cPosts as any).data || []).map((p: any) => ({ ...p, ref: `c:${p.id}`, src: 'c' as const })),
   ]
+  // ЦОУД (следобед) — отделно от сутрешните часове
+  const coudRooms = new Set(ctx.classRooms.filter(r => r.coud).map(r => r.roomId))
+  const coudGroup = ctx.classRooms.find(r => r.coud)?.className || ''
+  const isCoud = (p: P) => p.src === 'c' && !!p.room_id && coudRooms.has(p.room_id)
+  const posts = allPosts.filter(p => !isCoud(p))
+  const coudPosts = allPosts.filter(isCoud)
   const msgs: M[] = [
     ...((oMsgs as any).data || []).map((m: any) => ({ ...m, ref: `o:${m.post_id}` })),
     ...((cMsgs as any).data || []).map((m: any) => ({ ...m, ref: `c:${m.post_id}` })),
@@ -131,17 +137,17 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   const done = (ref: string) => (thread[ref] || []).some(m => m.from_parent && m.kind === 'done')
 
   // авторите и файловете (временни линкове — качени в стаята или от библиотеката)
-  const authorIds = Array.from(new Set([...posts, ...msgs].map(p => p.author_id).filter(Boolean))) as string[]
+  const authorIds = Array.from(new Set([...allPosts, ...msgs].map(p => p.author_id).filter(Boolean))) as string[]
   const { data: authors } = authorIds.length ? await db.from('staff_profiles').select('id, first_name, last_name').in('id', authorIds) : { data: [] as any[] }
   const who: Record<string, string> = {}
   ;(authors || []).forEach((a: any) => { who[a.id] = `${a.first_name} ${a.last_name}` })
   const urls: Record<string, string> = {}
-  const paths = posts.map(p => p.file_path).filter(Boolean) as string[]
+  const paths = allPosts.map(p => p.file_path).filter(Boolean) as string[]
   if (paths.length) {
     const { data } = await db.storage.from('online-room').createSignedUrls(paths, 60 * 60 * 6)
     ;(data || []).forEach((d: any) => { if (d.signedUrl && d.path) urls[d.path] = d.signedUrl })
   }
-  const matIds = posts.map(p => p.material_id).filter(Boolean) as string[]
+  const matIds = allPosts.map(p => p.material_id).filter(Boolean) as string[]
   if (matIds.length) {
     const { data: ms } = await db.from('materials').select('id, file_path').in('id', matIds)
     const byPath: Record<string, string> = {}
@@ -293,7 +299,8 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
     )
   }
 
-  const anything = rows.some(r => r.list.length) || dayPosts.length || rest.length
+  const anything = rows.some(r => r.list.length) || dayPosts.length || rest.length || coudPosts.length
+  const coudDays = Array.from(new Set(coudPosts.map(dayOf))).sort().reverse()
 
   return (
     <Shell>
@@ -352,6 +359,23 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
           </ol>
         )}
       </section>
+
+      {/* ЦОУД — следобед */}
+      {coudPosts.length > 0 && (
+        <section className="mt-8 bg-white rounded-[22px] border border-[#E3E9F0] px-5 py-5" aria-labelledby="coud-h">
+          <h2 id="coud-h" className="text-[17px] font-medium">Следобед · ЦОУД{coudGroup && !/цоуд/i.test(coudGroup) ? ` · ${coudGroup}` : ''}</h2>
+          {coudDays.map(d => (
+            <div key={d} className="mt-3">
+              <h3 className="text-[14px] text-slate-500 mb-1 first-letter:uppercase">
+                {d > today ? `Подготвено за ${dayLabel(d, today).toLowerCase()}` : d === today ? 'днес' : longDay(d)}
+              </h3>
+              <div className="divide-y divide-[#EEF2F6]">
+                {coudPosts.filter(p => dayOf(p) === d).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(p => <Post key={p.ref} p={p} />)}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Другите дни */}
       {days.length > 0 && (

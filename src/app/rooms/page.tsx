@@ -8,7 +8,7 @@ import { actingFor } from '@/lib/acting'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText, Video, Clock, Sun, Link2 } from 'lucide-react'
-import { classLabel, isClassRoomActive, isManagerRole, myClassIds, sofiaDayStartISO } from '@/lib/class-rooms'
+import { classLabel, coudLabel, isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import OpenRoomsPanel from './OpenRoomsPanel'
 import { oresLessonsToday, type RoomCoverage, type TodayLesson } from '@/lib/ores-today'
@@ -30,8 +30,14 @@ export default async function RoomsPage() {
   const className: Record<string, string> = {}
   ;(classes || []).forEach((c: any) => { className[c.id] = c.name })
 
-  const { data: roomsRaw, error } = await supabase.from('class_rooms')
-    .select('id, class_id, from_date, to_date, reason, closed_at').order('from_date', { ascending: false })
+  // стаите на паралелките и на ЦОУД групите (без SQL файла 2026-12-14_coud_rooms.sql — само на паралелките)
+  let { data: roomsRaw, error } = await supabase.from('class_rooms')
+    .select('id, class_id, coud_group_id, from_date, to_date, reason, closed_at').order('from_date', { ascending: false })
+  const coudReady = !error
+  if (error) {
+    ;({ data: roomsRaw, error } = await supabase.from('class_rooms')
+      .select('id, class_id, from_date, to_date, reason, closed_at').order('from_date', { ascending: false }) as any)
+  }
   if (error) {
     return (
       <div className="p-4 md:p-8 max-w-5xl">
@@ -43,19 +49,30 @@ export default async function RoomsPage() {
 
   let rooms = (roomsRaw || []) as any[]
   // паралелки от минали години (стари стаи) — само за имената
-  const missing = Array.from(new Set(rooms.map(r => r.class_id).filter(id => !className[id])))
+  const missing = Array.from(new Set(rooms.map(r => r.class_id).filter(id => id && !className[id])))
   if (missing.length) {
     const { data: old } = await supabase.from('classes').select('id, name').in('id', missing)
     ;(old || []).forEach((c: any) => { className[c.id] = c.name })
   }
+  // ЦОУД групите (имената — и на стари стаи)
+  const { data: coudGroups } = await supabase.from('coud_groups').select('id, name, teacher_id').eq('academic_year_id', year?.id || '').order('name')
+  const coudName: Record<string, string> = {}
+  ;(coudGroups || []).forEach((g: any) => { coudName[g.id] = g.name })
+  const missingG = Array.from(new Set(rooms.map(r => r.coud_group_id).filter(id => id && !coudName[id])))
+  if (missingG.length) {
+    const { data: old } = await supabase.from('coud_groups').select('id, name').in('id', missingG)
+    ;(old || []).forEach((g: any) => { coudName[g.id] = g.name })
+  }
+  const nameOf = (r: any) => (r.coud_group_id ? coudLabel(coudName[r.coud_group_id]) : classLabel(className[r.class_id]))
   const act = (await actingFor(profile.id)).ids
   // „Линкове за родителите“ — за ръководството и класните ръководители
   const { data: ctRows } = isManager ? { data: [] as any[] } : await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', year?.id || '').limit(1)
-  const showLinks = isManager || (ctRows || []).length > 0
+  const myCoud = isManager ? new Set<string>() : await myCoudGroupIds(supabase, year?.id || '', act)
+  const showLinks = isManager || (ctRows || []).length > 0 || myCoud.size > 0
   let mine: Set<string> | null = null
   if (!isManager) {
     mine = await myClassIds(supabase, profile.id, year?.id || '', act)
-    rooms = rooms.filter(r => mine!.has(r.class_id))
+    rooms = rooms.filter(r => (r.class_id ? mine!.has(r.class_id) : myCoud.has(r.coud_group_id)))
   }
   const today = todaySofia()
   // часовете днес по разписанието във всички отворени стаи (за колегата — само в неговите паралелки + личните ОРЕС стаи)
@@ -69,7 +86,8 @@ export default async function RoomsPage() {
   const cover: Record<string, RoomCoverage> = {}
   day.coverage.forEach(c => { cover[c.room.id] = c })
   const oresCover = day.coverage.filter(c => c.room.kind === 'ores')
-  const active = rooms.filter(r => isClassRoomActive(r, today)).sort((a, b) => (className[a.class_id] || '').localeCompare(className[b.class_id] || '', 'bg', { numeric: true }))
+  // ЦОУД стаите — след паралелките
+  const active = rooms.filter(r => isClassRoomActive(r, today)).sort((a, b) => (Number(!!a.coud_group_id) - Number(!!b.coud_group_id)) || nameOf(a).localeCompare(nameOf(b), 'bg', { numeric: true }))
   const upcoming = rooms.filter(r => !r.closed_at && r.from_date > today)
   const past = rooms.filter(r => !active.includes(r) && !upcoming.includes(r))
 
@@ -101,12 +119,18 @@ export default async function RoomsPage() {
   const quiet = active.filter(r => weekday && stats[r.id].postsToday === 0 && !cover[r.id]?.covered)
 
   // за „Отвори стаи“: стаите, които още важат (за застъпване по период), и броят деца по паралелка
-  const openRooms = (roomsRaw || []).filter((r: any) => !r.closed_at && r.to_date >= today).map((r: any) => ({ class_id: r.class_id, from_date: r.from_date, to_date: r.to_date }))
+  const openRooms = (roomsRaw || []).filter((r: any) => !r.closed_at && r.to_date >= today).map((r: any) => ({ class_id: r.class_id, coud_group_id: r.coud_group_id || null, from_date: r.from_date, to_date: r.to_date }))
   const kidsByClass: Record<string, number> = {}
   if (isManager && year?.id) {
     const { data: enr } = await supabase.from('student_enrollments').select('class_id, student:students(status)').eq('academic_year_id', year.id)
     ;(enr || []).forEach((e: any) => { if (e.class_id && e.student?.status === 'active') kidsByClass[e.class_id] = (kidsByClass[e.class_id] || 0) + 1 })
   }
+  const kidsByCoud: Record<string, number> = {}
+  if (isManager && (coudGroups || []).length) {
+    const { data: ce } = await supabase.from('coud_enrollments').select('coud_group_id, student:students(status)').in('coud_group_id', (coudGroups || []).map((g: any) => g.id))
+    ;(ce || []).forEach((e: any) => { if (e.coud_group_id && e.student?.status === 'active') kidsByCoud[e.coud_group_id] = (kidsByCoud[e.coud_group_id] || 0) + 1 })
+  }
+
 
   const Dots = ({ list }: { list: TodayLesson[] }) => (
     <span className="flex gap-[3px]" aria-hidden>
@@ -132,7 +156,8 @@ export default async function RoomsPage() {
         </Link>
       )}
 
-      {isManager && <OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass} />}
+      {isManager && <OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass}
+        coud={coudReady ? ((coudGroups || []) as any[]).map(g => ({ id: g.id, name: coudLabel(g.name) })) : []} coudKids={kidsByCoud} />}
 
       {myLessons.length > 0 && (
         <section className="mt-6" aria-labelledby="my-today">
@@ -177,7 +202,7 @@ export default async function RoomsPage() {
             <h2 className="text-[15px] text-slate-800">Отворени сега <span className="text-slate-400 tabular-nums">{active.length}</span></h2>
             {isManager && quiet.length > 0 && (
               <span className="inline-flex items-center gap-1.5 text-[12px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                <CircleAlert size={13} /> Без публикация за днес: {quiet.map(r => className[r.class_id] || '—').join(', ')}
+                <CircleAlert size={13} /> Без публикация за днес: {quiet.map(r => nameOf(r)).join(', ')}
               </span>
             )}
           </div>
@@ -191,7 +216,7 @@ export default async function RoomsPage() {
                 <Link key={r.id} href={`/rooms/${r.id}`}
                   className={`group block bg-white rounded-2xl border px-5 py-4 shadow-[0_1px_4px_rgba(15,34,64,0.06)] hover:shadow-md hover:-translate-y-0.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${s.unread ? 'border-amber-300' : 'border-slate-200'}`}>
                   <div className="flex items-center gap-2">
-                    <span className="text-lg font-light text-[#0f2240]">{classLabel(className[r.class_id])}</span>
+                    <span className="text-lg font-light text-[#0f2240]">{nameOf(r)}</span>
                     {s.unread > 0 && <span className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-full bg-amber-500 text-white"><MessageCircle size={12} /> {s.unread}</span>}
                     <ArrowRight size={15} className="ml-auto text-slate-300 group-hover:text-[#0f2240] transition-colors" />
                   </div>
@@ -237,7 +262,7 @@ export default async function RoomsPage() {
           <div className="flex flex-wrap gap-2">
             {upcoming.map(r => (
               <Link key={r.id} href={`/rooms/${r.id}`} className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-[13px] text-slate-700 hover:border-[#0f2240]">
-                {classLabel(className[r.class_id])} · от {fmt(r.from_date)}
+                {nameOf(r)} · от {fmt(r.from_date)}
               </Link>
             ))}
           </div>
@@ -256,7 +281,7 @@ export default async function RoomsPage() {
           <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
             {past.map((r, i) => (
               <Link key={r.id} href={`/rooms/${r.id}`} className={`flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-sky-50/50 ${i % 2 ? 'bg-slate-50/40' : ''}`}>
-                <span className="w-32 text-slate-800">{classLabel(className[r.class_id])}</span>
+                <span className="w-32 text-slate-800">{nameOf(r)}</span>
                 <span className="text-slate-500 tabular-nums">{fmt(r.from_date)} – {fmt(r.to_date)}</span>
                 {r.reason && <span className="text-slate-500 truncate">· {r.reason}</span>}
                 {r.closed_at && <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">затворена</span>}

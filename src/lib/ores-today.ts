@@ -20,7 +20,8 @@ export async function oresLessonsToday(supabase: SupabaseClient, p: { yearId: st
     supabase.from('class_rooms').select('id, class_id, from_date, to_date, closed_at, class:classes(name)').lte('from_date', p.today).gte('to_date', p.today).is('closed_at', null),
     supabase.from('student_ores').select('id, student_id, from_date, to_date, room_closed_at, student:students(first_name, last_name, status)').lte('from_date', p.today),
   ])
-  const activeRooms = ((rooms || []) as any[]).filter(r => isClassRoomActive(r, p.today) && (!p.classFilter || p.classFilter.has(r.class_id)))
+  // стаите на ЦОУД групите (без паралелка) нямат часове по разписание — не влизат тук
+  const activeRooms = ((rooms || []) as any[]).filter(r => r.class_id && isClassRoomActive(r, p.today) && (!p.classFilter || p.classFilter.has(r.class_id)))
   const activeOres = ((ores || []) as any[]).filter(o => o.student?.status === 'active' && isOresActive(o, p.today) && (!p.studentFilter || p.studentFilter.has(o.student_id)))
   if (!activeRooms.length && !activeOres.length) return out
 

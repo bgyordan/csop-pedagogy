@@ -1,6 +1,6 @@
 'use client'
 
-// Стаята на паралелката — изгледът на учителя.
+// Стаята на паралелката (или на ЦОУД групата — без разписание, публикациите са общи) — изгледът на учителя.
 //  • „Материали“: нова публикация (за цялата паралелка или само за едно дете, предмет/дейност, указания, линк, файл,
 //    материал от библиотеката), лента с публикациите (филтър по предмет и по дете), „видели X от Y“ с имената,
 //    въпросите на всеки родител поотделно и отговор само към него.
@@ -26,7 +26,7 @@ import { MSG_LABEL, seenBy } from '@/lib/class-rooms'
 import { generateClassRoomChronology } from '@/lib/docx-class-room'
 import { closeClassRoom, reopenClassRoom, extendClassRoom, deleteEmptyRoom, syncMembers, stopLink, newLink, setStudentLink, setClassMeet } from '../actions'
 import { findLesson, lessonKey, parseLessonKey, WHOLE_DAY, myDayLessons, wholeDayKey, type Lesson } from '@/lib/ores-day'
-import { classLabel } from '@/lib/class-rooms'
+import { roomLabel } from '@/lib/class-rooms'
 import DayBoard from '@/components/ores/DayBoard'
 import LessonSelect from '@/components/ores/LessonSelect'
 import { plannedCoverage, weekdaysBetween } from '@/lib/ores-coverage'
@@ -41,7 +41,7 @@ const isQuestion = (k: string) => k === 'unclear' || k === 'resend' || k === 'te
 const LABEL: Record<string, string> = { ...MSG_LABEL, done: 'Направихме го', joined: 'Влязохме в часа на живо' }
 const perLabel = (n: number | null, date?: string | null) => { if (n == null) return date ? 'целия ден' : ''; const p = PERIOD_BY_N[n]; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
 
-type Room = { id: string; classId: string; yearId: string; className: string; from: string; to: string; reason: string | null; closedAt: string | null; toBeforeClose: string | null }
+type Room = { id: string; classId: string; coud?: boolean; yearId: string; className: string; from: string; to: string; reason: string | null; closedAt: string | null; toBeforeClose: string | null }
 type Member = { id: string; studentId: string; token: string; revokedAt: string | null; link: string | null; linkRevoked: boolean; firstName: string; name: string; active: boolean; guardians: { name: string; relation: string; phone: string | null }[] }
 type Post = { id: string; student_id: string | null; author_id: string | null; subject: string | null; body: string | null; link_url: string | null; file_path: string | null; file_name: string | null; material_id: string | null; created_at: string; hidden_at: string | null; hidden_by: string | null; lesson_date: string | null; period: number | null; live_url: string | null }
 type Day = { date: string; lessons: Lesson[] }
@@ -50,8 +50,9 @@ type Msg = { id: string; post_id: string; member_id: string; from_parent: boolea
 const fmt = (d: string) => d.split('-').reverse().join('.')
 const when = (d: string) => new Date(d).toLocaleString('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
-export default function ClassRoomClient({ room, live, upcoming, meId, isManager, canManage, members, missing, subjects, today, days, initialLesson, classMeet }: {
+export default function ClassRoomClient({ room, live, upcoming, meId, isManager, canManage, canLinks, members, missing, subjects, today, days, initialLesson, classMeet }: {
   room: Room; live: boolean; upcoming: boolean; meId: string; isManager: boolean; canManage: boolean
+  canLinks?: boolean   // „Нов линк“ / „Спри“ (в стаята на ЦОУД група — само ръководството; по подразбиране = canManage)
   members: Member[]; missing: number; subjects: string[]; today: string; days: Day[]; initialLesson: string
   classMeet: string | null   // null = полето още го няма в базата
 }) {
@@ -59,6 +60,8 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
   const router = useRouter()
   const { toast } = useToast()
   const canPost = live || upcoming
+  const label = roomLabel({ coud: room.coud, name: room.className })
+  const whole = room.coud ? 'цялата група' : 'цялата паралелка'
   const [tab, setTab] = useState<'posts' | 'links'>('posts')
   const [posts, setPosts] = useState<Post[] | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -136,14 +139,14 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
     setExporting(true)
     try {
       await generateClassRoomChronology({
-        className: room.className, from: room.from, to: room.to, reason: room.reason,
+        className: room.coud ? label : room.className, from: room.from, to: room.to, reason: room.reason,
         posts: [...posts].reverse().map(p => {
           const t = targetsOf(p)
           const seen = seenBy(p.created_at, t, visits)
           return {
             at: p.created_at, author: (p.author_id && names[p.author_id]) || '—',
             subject: [p.subject, p.lesson_date ? `${fmt(p.lesson_date)}, ${perLabel(p.period, p.lesson_date)}` : '', p.live_url ? 'на живо' : ''].filter(Boolean).join(' · '),
-            target: p.student_id ? (memberByStudent[p.student_id]?.name || 'едно дете') : 'цялата паралелка',
+            target: p.student_id ? (memberByStudent[p.student_id]?.name || 'едно дете') : whole,
             body: p.body || '', link: [p.link_url, p.live_url ? `среща: ${p.live_url}` : ''].filter(Boolean).join(' · '), file: p.file_name || '',
             hidden: p.hidden_at ? `скрита от родителите ${when(p.hidden_at)}${p.hidden_by && names[p.hidden_by] ? ` (${names[p.hidden_by]})` : ''}` : '',
             seen: seen.length, of: t.length, seenNames: seen.map(id => memberById[id]?.name || ''),
@@ -173,9 +176,9 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
       const doneBy = (pid: string) => new Set(msgs.filter(m => m.post_id === pid && m.from_parent && m.kind === 'done').map(m => m.member_id))
       // часовете по разписанието за всеки ден от периода и с какво са покрити
       const kids = room.yearId ? await kidsWithForm(supabase, room.yearId, members.filter(m => m.active && !m.revokedAt).map(m => m.studentId)) : []
-      const planned = room.yearId ? await plannedCoverage(supabase, { roomKind: 'class', classId: room.classId, yearId: room.yearId, kids, dates, posts }) : null
+      const planned = room.yearId && !room.coud ? await plannedCoverage(supabase, { roomKind: 'class', classId: room.classId, yearId: room.yearId, kids, dates, posts }) : null
       generateOresReport({
-        title: classLabel(room.className), from: room.from, to: room.to, dates,
+        title: label, from: room.from, to: room.to, dates,
         kids: members.map(m => {
           const byDay: Record<string, { opened: boolean; done: number; joined: number; questions: number }> = {}
           dates.forEach(x => { byDay[x] = { opened: false, done: 0, joined: 0, questions: 0 } })
@@ -191,13 +194,13 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
           return {
             at: p.created_at, date: p.lesson_date || sofia(p.created_at), lesson: perLabel(p.period, p.lesson_date), subject: p.subject || '',
             author: (p.author_id && names[p.author_id]) || '—', live: !!p.live_url,
-            target: p.student_id ? (memberByStudent[p.student_id]?.name || 'едно дете') : 'цялата паралелка',
+            target: p.student_id ? (memberByStudent[p.student_id]?.name || 'едно дете') : whole,
             seen: `${seenBy(p.created_at, t, visits).length}/${t.length}`, done: `${doneBy(p.id).size}/${t.length}`,
           }
         }),
         lessons: planned?.map(r => ({
           date: r.date, time: r.lesson.time, label: r.lesson.label, subject: r.lesson.subject, teacher: r.lesson.staffName,
-          target: r.lesson.studentId ? (memberByStudent[r.lesson.studentId]?.name || 'едно дете') : 'цялата паралелка',
+          target: r.lesson.studentId ? (memberByStudent[r.lesson.studentId]?.name || 'едно дете') : whole,
           status: r.live ? 'live' as const : r.wholeDay ? 'day' as const : r.covered ? 'post' as const : 'none' as const,
         })),
       })
@@ -247,15 +250,15 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
           )}
           {canPost && (
             <div ref={composerRef} className="scroll-mt-4">
-              <Composer roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
+              <Composer whole={whole} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
                 days={days} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} />
             </div>
           )}
-          <Feed posts={posts} msgs={msgs} names={names} visits={visits} members={members} memberById={memberById} memberByStudent={memberByStudent}
+          <Feed whole={whole} posts={posts} msgs={msgs} names={names} visits={visits} members={members} memberById={memberById} memberByStudent={memberByStudent}
             targetsOf={targetsOf} live={live} canPost={canPost} meId={meId} isManager={isManager} roomId={room.id} onChange={load} />
         </>
       ) : (
-        <Links room={room} members={members} visits={visits} canManage={canManage} live={live || upcoming} missing={missing}
+        <Links room={room} members={members} visits={visits} canManage={canManage} canLinks={canLinks ?? canManage} live={live || upcoming} missing={missing}
           onStop={async (m) => await confirmDialog(`Да се спре ли линкът на ${m.name}? Родителят няма да може да влиза, докато не го пуснете отново или не дадете нов.`) && act(() => m.link ? setStudentLink(m.studentId, 'stop', `/rooms/${room.id}`) : stopLink(m.id, room.id), 'Линкът е спрян')}
           onResume={async (m) => act(() => setStudentLink(m.studentId, 'resume', `/rooms/${room.id}`), 'Линкът работи отново')}
           onNew={async (m) => await confirmDialog(`Нов линк за ${m.name}? Старият спира да работи навсякъде — изпратете новия на родителя.`) && act(() => m.link ? setStudentLink(m.studentId, 'renew', `/rooms/${room.id}`) : newLink(m.id, room.id), 'Готово — изпратете новия линк')}
@@ -275,7 +278,7 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4">
       <div className="flex flex-wrap items-center gap-2">
         <MonitorSmartphone size={18} className={live ? 'text-sky-600' : 'text-slate-400'} />
-        <h1 className="text-xl font-light text-[#0f2240]">{classLabel(room.className)} · онлайн стая</h1>
+        <h1 className="text-xl font-light text-[#0f2240]">{roomLabel({ coud: room.coud, name: room.className })} · онлайн стая</h1>
         {live ? <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">отворена</span>
           : upcoming ? <span className="text-[11px] px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200">предстои — може да подготвите материали</span>
           : <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">{room.closedAt ? `затворена ${when(room.closedAt)}` : 'приключила'} — само преглед</span>}
@@ -353,8 +356,8 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
 }
 
 // ── Нова публикация ──
-function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet }: {
-  roomId: string; meId: string; members: Member[]; subjects: string[]; upcoming: boolean; onDone: () => void
+function Composer({ whole, roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet }: {
+  whole: string; roomId: string; meId: string; members: Member[]; subjects: string[]; upcoming: boolean; onDone: () => void
   days: Day[]; today: string; lesson: string; setLesson: (k: string) => void; roomMeet: string
 }) {
   const supabase = createClient()
@@ -435,7 +438,7 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
     setBusy(false)
     if (error) { toast('Грешка: ' + (error.message.includes('lesson_date') || error.message.includes('live_url') ? 'пуснете SQL файла 2026-12-13_ores_v2.sql' : error.message), 'error'); return }
     reset()
-    toast(liveUrl ? 'Часът на живо е публикуван — родителите ще видят „Влез в часа“' : wholeDate ? `Публикувано за целия ден — покрива часовете ви (${wholeN})` : target ? 'Публикувано — вижда го само родителят на детето' : 'Публикувано за цялата паралелка')
+    toast(liveUrl ? 'Часът на живо е публикуван — родителите ще видят „Влез в часа“' : wholeDate ? `Публикувано за целия ден — покрива часовете ви (${wholeN})` : target ? 'Публикувано — вижда го само родителят на детето' : `Публикувано за ${whole}`)
     onDone()
   }
 
@@ -468,7 +471,7 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
         <div className="flex items-center p-1 bg-slate-100 rounded-xl">
           <button type="button" onClick={() => setTarget('')} disabled={!!L?.studentId}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${!target ? 'bg-white text-[#0f2240] shadow-sm ring-1 ring-slate-200' : 'text-slate-500'}`}>
-            <Users size={13} /> Цялата паралелка
+            <Users size={13} /> {whole.charAt(0).toUpperCase() + whole.slice(1)}
           </button>
           <button type="button" onClick={() => setTarget(target || kids[0]?.studentId || '')} disabled={!kids.length || (!!L && !L.studentId)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${target ? 'bg-white text-violet-800 shadow-sm ring-1 ring-violet-200' : 'text-slate-500'}`}>
@@ -543,8 +546,8 @@ function Composer({ roomId, meId, members, subjects, upcoming, onDone, days, tod
 }
 
 // ── Лентата с публикациите ──
-function Feed({ posts, msgs, names, visits, members, memberById, memberByStudent, targetsOf, live, canPost, meId, isManager, roomId, onChange }: {
-  posts: Post[] | null; msgs: Msg[]; names: Record<string, string>; visits: Record<string, string[]>; members: Member[]
+function Feed({ whole, posts, msgs, names, visits, members, memberById, memberByStudent, targetsOf, live, canPost, meId, isManager, roomId, onChange }: {
+  whole: string; posts: Post[] | null; msgs: Msg[]; names: Record<string, string>; visits: Record<string, string[]>; members: Member[]
   memberById: Record<string, Member>; memberByStudent: Record<string, Member>; targetsOf: (p: Post) => string[]
   live: boolean; canPost: boolean; meId: string; isManager: boolean; roomId: string; onChange: () => void
 }) {
@@ -625,7 +628,7 @@ function Feed({ posts, msgs, names, visits, members, memberById, memberByStudent
               {p.live_url && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-100"><Video size={11} /> на живо{joinedN ? ` · влезли ${joinedN}` : ''}</span>}
               {forKid
                 ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-100"><User size={11} /> само за {forKid.name}</span>
-                : <span className="inline-flex items-center gap-1 text-slate-400"><Users size={11} /> цялата паралелка</span>}
+                : <span className="inline-flex items-center gap-1 text-slate-400"><Users size={11} /> {whole}</span>}
               {p.hidden_at
                 ? <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">скрита {when(p.hidden_at)}{p.hidden_by && names[p.hidden_by] ? ` · ${names[p.hidden_by]}` : ''}</span>
                 : <button type="button" onClick={() => setOpenSeen(openSeen === p.id ? null : p.id)}
@@ -699,8 +702,8 @@ function Thread({ who, msgs, names, canReply, onReply }: { who: string; msgs: Ms
 }
 
 // ── Родители и линкове ──
-function Links({ room, members, visits, canManage, live, missing, onStop, onResume, onNew, onSync }: {
-  room: Room; members: Member[]; visits: Record<string, string[]>; canManage: boolean; live: boolean; missing: number
+function Links({ room, members, visits, canManage, canLinks, live, missing, onStop, onResume, onNew, onSync }: {
+  room: Room; members: Member[]; visits: Record<string, string[]>; canManage: boolean; canLinks: boolean; live: boolean; missing: number
   onStop: (m: Member) => void; onResume: (m: Member) => void; onNew: (m: Member) => void; onSync: () => void
 }) {
   const { toast } = useToast()
@@ -761,7 +764,7 @@ function Links({ room, members, visits, canManage, live, missing, onStop, onResu
                     <Send size={12} /> Viber
                   </a>
                 </>}
-                {canManage && live && (stopped(m)
+                {canLinks && live && (stopped(m)
                   ? <>
                       {m.link && <button type="button" onClick={() => onResume(m)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-700 hover:border-[#0f2240]"><RotateCcw size={12} /> Пусни отново</button>}
                       <button type="button" onClick={() => onNew(m)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-700 hover:border-[#0f2240]"><RefreshCw size={12} /> Нов линк</button>

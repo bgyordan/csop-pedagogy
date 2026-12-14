@@ -258,7 +258,7 @@ export async function getNotifications(): Promise<Notice[]> {
       data.forEach((m: any) => { const x = byRoom.get(m.room_id); if (x) x.n++; else byRoom.set(m.room_id, { m, n: 1 }) })
       return [...byRoom.values()].map(({ m, n }) => ({
         key: `croom:${m.id}`, tone: 'blue' as const,
-        title: `${n === 1 ? 'Въпрос' : `${n} въпроса`} от родители — ${classLabel(m.room?.class?.name)}`,
+        title: `${n === 1 ? 'Въпрос' : `${n} въпроса`} от родители — ${m.room?.class?.name ? classLabel(m.room.class.name) : 'ЦОУД'}`,
         hint: dm(String(m.created_at).slice(0, 10)), href: `/rooms/${m.room_id}`,
       }))
     }),

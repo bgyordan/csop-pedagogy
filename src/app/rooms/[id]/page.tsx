@@ -6,7 +6,7 @@ import { redirect, notFound } from 'next/navigation'
 import { actingFor } from '@/lib/acting'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
-import { isClassRoomActive, isManagerRole, myClassIds } from '@/lib/class-rooms'
+import { isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
 import ClassRoomClient from './ClassRoomClient'
 import { getStudentLinks } from '@/lib/ores-links'
@@ -22,17 +22,30 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   const { data: profile } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
   if (!profile || ['secretary', 'support'].includes(profile.role)) redirect('/dashboard')
 
-  const { data: room } = await supabase.from('class_rooms')
-    .select('id, class_id, academic_year_id, from_date, to_date, reason, closed_at, to_date_before_close, class:classes(name)').eq('id', id).maybeSingle()
+  // „*“ — за да работи и преди SQL файла за ЦОУД стаите (колоната coud_group_id)
+  const { data: room } = await supabase.from('class_rooms').select('*, class:classes(name)').eq('id', id).maybeSingle()
   if (!room) notFound()
+  const coudId: string | null = (room as any).coud_group_id || null
   const isManager = isManagerRole(profile.role)
   const yearId = (room as any).academic_year_id || ''
-  if (!isManager) {
-    const mine = await myClassIds(supabase, profile.id, yearId, (await actingFor(profile.id)).ids)
-    if (!mine.has(room.class_id)) redirect('/rooms')
+  const act = (await actingFor(profile.id)).ids
+  let coudName = ''
+  let canManage = isManager
+  if (coudId) {
+    // стаята на ЦОУД група: учителят ЦОУД на групата (и ръководството)
+    const { data: g } = await supabase.from('coud_groups').select('name, teacher_id').eq('id', coudId).maybeSingle()
+    coudName = (g as any)?.name || ''
+    const mineG = !!g && act.includes((g as any).teacher_id)
+    if (!isManager && !mineG) redirect('/rooms')
+    canManage = isManager || mineG
+  } else {
+    if (!isManager) {
+      const mine = await myClassIds(supabase, profile.id, yearId, act)
+      if (!mine.has(room.class_id)) redirect('/rooms')
+    }
+    const { data: ct } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).in('staff_id', act).limit(1)
+    canManage = isManager || (ct || []).length > 0
   }
-  const { data: ct } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).in('staff_id', (await actingFor(profile.id)).ids).limit(1)
-  const canManage = isManager || (ct || []).length > 0
 
   const { data: mem } = await supabase.from('class_room_members')
     .select('id, student_id, token, revoked_at, student:students(first_name, last_name, status)').eq('room_id', id)
@@ -54,15 +67,20 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   // деца, записани в паралелката след отварянето (за бутона „Добави новите деца“)
   let missing = 0
   if (canManage) {
-    let q = supabase.from('student_enrollments').select('student_id, student:students(status)').eq('class_id', room.class_id)
-    if (yearId) q = q.eq('academic_year_id', yearId)
-    const { data: enr } = await q
     const have = new Set(studentIds)
-    missing = (enr || []).filter((e: any) => e.student?.status === 'active' && !have.has(e.student_id)).length
+    if (coudId) {
+      const { data: ce } = await supabase.from('coud_enrollments').select('student_id, student:students(status)').eq('coud_group_id', coudId)
+      missing = new Set((ce || []).filter((e: any) => e.student?.status === 'active' && !have.has(e.student_id)).map((e: any) => e.student_id)).size
+    } else {
+      let q = supabase.from('student_enrollments').select('student_id, student:students(status)').eq('class_id', room.class_id)
+      if (yearId) q = q.eq('academic_year_id', yearId)
+      const { data: enr } = await q
+      missing = (enr || []).filter((e: any) => e.student?.status === 'active' && !have.has(e.student_id)).length
+    }
   }
 
   // предметите от разписанието на паралелката — подсказки за полето „Предмет/дейност“
-  const { data: scheds } = await supabase.from('class_schedules').select('id').eq('class_id', room.class_id).eq('academic_year_id', yearId)
+  const { data: scheds } = coudId ? { data: [] as any[] } : await supabase.from('class_schedules').select('id').eq('class_id', room.class_id).eq('academic_year_id', yearId)
   const subjects = new Set<string>()
   if ((scheds || []).length) {
     const { data: sl } = await supabase.from('schedule_slots').select('subject:subjects(name)').in('schedule_id', (scheds || []).map((s: any) => s.id))
@@ -70,7 +88,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   }
 
   // постоянният линк за Meet на паралелката (без SQL файла 2026-12-13_class_meet.sql — няма)
-  const { data: cm, error: cmErr } = await supabase.from('classes').select('meet_url').eq('id', room.class_id).maybeSingle()
+  const { data: cm, error: cmErr } = coudId ? { data: null, error: true } : await supabase.from('classes').select('meet_url').eq('id', room.class_id).maybeSingle()
   const classMeet = cmErr ? null : ((cm as any)?.meet_url as string | null) || ''
 
   // дневната програма по разписанието: днес (или от първия ден, ако стаята предстои) и следващите учебни дни
@@ -78,7 +96,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   const live = isClassRoomActive(room as any, today)
   const upcoming = !room.closed_at && room.from_date > today
   let days: { date: string; lessons: Lesson[] }[] = []
-  if ((live || upcoming) && yearId) {
+  if ((live || upcoming) && yearId && !coudId) {   // ЦОУД — без разписание
     const kids = await kidsWithForm(supabase, yearId, members.filter(m => m.active && !m.revokedAt).map(m => m.studentId))
     const dates = await schoolDaysFrom(supabase, upcoming ? room.from_date : today, room.to_date, 4)
     days = await Promise.all(dates.map(async date => ({ date, lessons: await classProgram(supabase, { classId: room.class_id, yearId, date, kids }) })))
@@ -89,13 +107,13 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
       <BackButton fallback="/rooms" />
       <ClassRoomClient
         room={{
-          id: room.id, classId: room.class_id, yearId, className: (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
+          id: room.id, classId: room.class_id, coud: !!coudId, yearId, className: coudId ? coudName : (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
           reason: room.reason, closedAt: room.closed_at, toBeforeClose: (room as any).to_date_before_close || null,
         }}
         live={live}
         upcoming={upcoming}
         today={today} days={days} initialLesson={sp.l || ''} classMeet={classMeet}
-        meId={profile.id} isManager={isManager} canManage={canManage}
+        meId={profile.id} isManager={isManager} canManage={canManage} canLinks={coudId ? isManager : canManage}
         members={members} missing={missing}
         subjects={Array.from(subjects).sort((a, b) => a.localeCompare(b, 'bg'))}
       />

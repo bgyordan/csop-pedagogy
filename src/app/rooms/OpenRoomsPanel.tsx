@@ -3,6 +3,7 @@
 // „Отвори стаи“ — за ръководството: повод, период и паралелките (една, няколко или всички с един клик).
 // Паралелка, която вече има стая, застъпваща ИЗБРАНИЯ период, е заключена — не се отваря втора за същото време.
 // Периодът се проверява веднага (край преди начало, минал край); „Всички“ прескача паралелките без деца.
+// ЦОУД групите — отделен ред; „Всички с деца“ взима и тях (стая на ЦОУД групата, децата влизат със същия линк).
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -15,8 +16,9 @@ import { openClassRooms } from './actions'
 
 const REASONS = ['Грипна ваканция', 'Извънредни обстоятелства', 'Неучебни дни']
 
-export default function OpenRoomsPanel({ classes, rooms, kids }: {
-  classes: { id: string; name: string; outreach_location?: string | null }[]; rooms: { class_id: string; from_date: string; to_date: string }[]; kids: Record<string, number>
+export default function OpenRoomsPanel({ classes, rooms, kids, coud = [], coudKids = {} }: {
+  classes: { id: string; name: string; outreach_location?: string | null }[]; rooms: { class_id: string | null; coud_group_id?: string | null; from_date: string; to_date: string }[]; kids: Record<string, number>
+  coud?: { id: string; name: string }[]; coudKids?: Record<string, number>
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -30,21 +32,25 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
   // заети = има стая, която застъпва избрания период (без крайна дата — поне началния ден)
   const busySet = useMemo(() => {
     const a = from || today, b = to && to >= a ? to : a
-    return new Set(rooms.filter(r => r.from_date <= b && r.to_date >= a).map(r => r.class_id))
+    return new Set(rooms.filter(r => r.from_date <= b && r.to_date >= a).map(r => (r.class_id || r.coud_group_id) as string))
   }, [rooms, from, to, today])
   // „Служебна“ е формална — не се показва; изнесените групи са отделно и не влизат във „Всички с деца“
   const visible = classes.filter(c => c.name !== 'Служебна')
   const main = visible.filter(c => !c.outreach_location)
   const outreach = visible.filter(c => !!c.outreach_location)
   const free = main.filter(c => !busySet.has(c.id) && (kids[c.id] || 0) > 0)
+  const freeCoud = coud.filter(g => !busySet.has(g.id) && (coudKids[g.id] || 0) > 0)
+  const coudIds = new Set(coud.map(g => g.id))
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
 
-  const pickedOk = Array.from(picked).filter(id => !busySet.has(id))
-  const chip = (c: { id: string; name: string; outreach_location?: string | null }) => {
+  const pickedOk = Array.from(picked).filter(id => !busySet.has(id) && !coudIds.has(id))
+  const pickedCoud = Array.from(picked).filter(id => !busySet.has(id) && coudIds.has(id))
+  const nPicked = pickedOk.length + pickedCoud.length
+  const chip = (c: { id: string; name: string; outreach_location?: string | null }, count?: number) => {
     const busy = busySet.has(c.id)
     const on = picked.has(c.id)
-    const n = kids[c.id] || 0
+    const n = count ?? (kids[c.id] || 0)
     const where = outreachShort(c.outreach_location)
     return (
       <button key={c.id} type="button" disabled={busy} onClick={() => toggle(c.id)} aria-pressed={on}
@@ -58,14 +64,15 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
     )
   }
   const toggle = (id: string) => setPicked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
-  const allPicked = free.length > 0 && free.every(c => picked.has(c.id))
+  const allFree = [...free.map(c => c.id), ...freeCoud.map(g => g.id)]
+  const allPicked = allFree.length > 0 && allFree.every(id => picked.has(id))
 
   async function submit() {
     if (!from || !to) { toast('Изберете начална и крайна дата', 'error'); return }
     if (reversed) return
-    if (!pickedOk.length) { toast('Изберете паралелки', 'error'); return }
+    if (!nPicked) { toast('Изберете паралелки', 'error'); return }
     setSaving(true)
-    const r: any = await openClassRooms(pickedOk, from, to, reason)
+    const r: any = await openClassRooms(pickedOk, from, to, reason, pickedCoud)
     setSaving(false)
     if (r?.error) { toast(r.error, 'error'); if (r.opened) router.refresh(); return }
     toast(`Отворени стаи: ${r.opened}${r.skipped ? ` · прескочени (вече отворени): ${r.skipped}` : ''}`)
@@ -86,7 +93,7 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4">
       <div className="flex items-center gap-2 mb-4">
         <DoorOpen size={17} className="text-sky-600" />
-        <h2 className="text-[15px] font-light text-[#0f2240] flex-1">Отвори стаи за паралелки</h2>
+        <h2 className="text-[15px] font-light text-[#0f2240] flex-1">Отвори стаи за паралелки{coud.length ? ' и ЦОУД' : ''}</h2>
         <button type="button" onClick={() => setOpen(false)} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X size={16} /></button>
       </div>
 
@@ -107,8 +114,8 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
       </div>
 
       <div className="flex items-center gap-3 mt-5 mb-2">
-        <span className="text-[12px] text-slate-500">Паралелки — избрани {pickedOk.length}</span>
-        <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(free.map(c => c.id)))}
+        <span className="text-[12px] text-slate-500">Паралелки — избрани {pickedOk.length}{coud.length ? ` · ЦОУД групи — ${pickedCoud.length}` : ''}</span>
+        <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(allFree))}
           className="text-[12px] px-2.5 py-1 rounded-full border border-slate-300 text-slate-700 hover:border-[#0f2240]">
           {allPicked ? 'Махни всички' : 'Всички с деца'}
         </button>
@@ -120,15 +127,21 @@ export default function OpenRoomsPanel({ classes, rooms, kids }: {
           <div className="flex flex-wrap gap-1.5">{outreach.map(c => chip(c))}</div>
         </div>
       )}
+      {coud.length > 0 && (
+        <div className="mt-3">
+          <div className="text-[12px] text-slate-500 mb-1.5">ЦОУД групи — следобед; децата влизат със същия линк</div>
+          <div className="flex flex-wrap gap-1.5">{coud.map(g => chip({ id: g.id, name: g.name }, coudKids[g.id] || 0))}</div>
+        </div>
+      )}
       <p className="text-[11.5px] text-slate-400 mt-2">Числото е броят деца.{busySet.size > 0 ? ' Зелените вече имат стая за този период.' : ''}</p>
 
       <div className="flex flex-wrap items-center gap-3 mt-4">
         <p className="text-[12px] text-slate-500 flex-1 min-w-[240px]">
           Родител, който вече има линка на детето, не получава нов. ОРЕС за едно дете — от досието; заповедта — от „Генератор на заповеди“.
         </p>
-        <button type="button" onClick={submit} disabled={saving || !pickedOk.length || reversed || !to}
+        <button type="button" onClick={submit} disabled={saving || !nPicked || reversed || !to}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
-          {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Отвори {pickedOk.length || ''} {pickedOk.length === 1 ? 'стая' : 'стаи'}
+          {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Отвори {nPicked || ''} {nPicked === 1 ? 'стая' : 'стаи'}
         </button>
       </div>
     </div>
