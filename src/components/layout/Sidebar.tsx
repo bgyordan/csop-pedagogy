@@ -45,6 +45,8 @@ const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard size={16} /> },
   // Моят профил — всичко лично на едно място: данни, класове, оценяване, контролна дейност, проф. портфолио, документи
   { href: '/profile', label: 'Моят профил', icon: <IdCard size={16} />, also: ['/my-files'] },
+  // Онлайн стаи (ОРЕС) — на видно място, не в „За часа“: стаите на паралелките и линковете за родителите
+  { href: '/rooms', label: 'Онлайн стаи', icon: <MonitorSmartphone size={16} />, roles: ['coordinator', 'psychologist', 'speech_therapist', 'rehabilitator', 'class_teacher', 'teacher', 'educator', 'admin', 'zdud', 'director'] },
   // Генератор на заповеди — на видно място за ръководството (иначе е само вътре в „Заповеди“)
   { href: '/orders/generator', label: 'Генератор на заповеди', icon: <FilePen size={16} />, roles: ['admin', 'director', 'zdud'] },
   // ── УПРАВАТА: основните регистри в една група, отворена по подразбиране ──
@@ -118,7 +120,6 @@ const navItems: NavItem[] = [
       { href: '/remelka', label: 'РЕМЕЛКА', icon: <Calculator size={14} />, roles: ['coordinator', 'psychologist', 'speech_therapist', 'rehabilitator', 'class_teacher', 'teacher', 'educator', 'admin', 'zdud', 'director'] },
       { href: '/visual-schedule', label: 'Визуален график', icon: <Images size={14} />, roles: ['class_teacher', 'teacher', 'educator', 'admin', 'zdud', 'director'] },
       // стаите на паралелките (грипна ваканция) — материали за родителите по личен линк
-      { href: '/rooms', label: 'Онлайн стаи', icon: <MonitorSmartphone size={14} />, roles: ['coordinator', 'psychologist', 'speech_therapist', 'rehabilitator', 'class_teacher', 'teacher', 'educator', 'admin', 'zdud', 'director'] },
     ],
   },
   // Моята работа: разписание, ИУП, терапии
