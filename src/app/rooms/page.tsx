@@ -280,9 +280,13 @@ export default async function RoomsPage() {
         </div>
       )}
 
-      {past.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-[15px] text-slate-800 mb-3">Приключили <span className="text-slate-400 tabular-nums">{past.length}</span> <span className="text-[12.5px] text-slate-400 font-light">— преглед, хронология и отчет</span></h2>
+      {/* Приключилите — само за ръководството (хронология, отчет), свити; колегите виждат само текущите и предстоящите */}
+      {isManager && past.length > 0 && (
+        <details className="mt-8 group">
+          <summary className="list-none cursor-pointer text-[15px] text-slate-800 mb-3 select-none">
+            <span className="inline-block w-4 text-slate-400 group-open:rotate-90 transition-transform">›</span>
+            Приключили <span className="text-slate-400 tabular-nums">{past.length}</span> <span className="text-[12.5px] text-slate-400 font-light">— преглед, хронология и отчет</span>
+          </summary>
           <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
             {past.map((r, i) => (
               <Link key={r.id} href={`/rooms/${r.id}`} className={`flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-sky-50/50 ${i % 2 ? 'bg-slate-50/40' : ''}`}>
@@ -294,7 +298,7 @@ export default async function RoomsPage() {
               </Link>
             ))}
           </div>
-        </section>
+        </details>
       )}
     </div>
   )
