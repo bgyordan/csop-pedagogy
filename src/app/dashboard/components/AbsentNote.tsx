@@ -59,7 +59,7 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
   // „до кога“: без „от днес до 15.12“, когато 15.12 е днес
   const until = (r: TodayAbsence) => {
     if (isOpenEnd(r.to)) return r.from === today ? 'от днес' : ''
-    if (r.to === today) return r.from === today ? 'само днес' : 'до днес'
+    if (r.to === today) return 'днес'
     return `до ${dm(r.to)}`
   }
   // малката бележка: най-много 4 реда — първо заместванията, после отсъстващите
@@ -85,7 +85,7 @@ export default function AbsentNote({ rows, today, compact = false }: { rows: Tod
           <div className="mt-1.5 space-y-0.5">
             {preview.map(r => (
               <div key={r.id} className="flex items-baseline gap-3 text-[19px] leading-[24px]">
-                <span className="min-w-0 flex-1 truncate">{r.by ? <Sentence r={r} brief /> : <span className="text-[#0f2240]">{short(r.absent)}</span>}</span>
+                <span className="min-w-0 flex-1 truncate" title={plain(r)}>{r.by ? <Sentence r={r} brief /> : <span className="text-[#0f2240]">{short(r.absent)}</span>}</span>
                 <span className="text-slate-400 text-[17px] tabular-nums shrink-0">{until(r)}</span>
               </div>
             ))}
@@ -169,12 +169,15 @@ function parts(r: TodayAbsence, brief = false): Part[] {
     if (r.by === 'назначен по образец') return [{ t: 'На мястото на ' }, { t: nm(r.absent), ink: true }, { t: ' – назначен по образец' }]
     return [{ t: 'На мястото на ' }, { t: nm(r.absent), ink: true }, { t: ': ' }, { t: r.by, ink: true }]
   }
+  // винаги ЕДИН ред на отсъстващ: показват се само днешните заместници; при повече от двама — „+N“
+  // (целият списък — при посочване с мишката)
   const subs = r.by.split(', ').filter(Boolean)
-  // при двама и повече заместници — съкратени, за да се събере на един ред
-  const who = joinNames(subs.map(n => brief || subs.length > 1 ? short(n) : n))
+  const names = subs.map(n => brief || subs.length > 1 ? short(n) : n)
+  const who = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : joinNames(names)
   return [{ t: who, ink: true }, { t: subs.length > 1 ? ' заместват ' : ' замества ' }, { t: nm(r.absent), ink: true }]
 }
-const plain = (r: TodayAbsence) => parts(r).map(p => p.t).join('')
+// подсказка при посочване — с всички днешни заместници
+const plain = (r: TodayAbsence) => r.by && !r.acting && !r.contract ? `${r.by} → ${r.absent}` : parts(r).map(p => p.t).join('')
 
 function Sentence({ r, brief = false }: { r: TodayAbsence; brief?: boolean }) {
   return <>{parts(r, brief).map((p, i) => <span key={i} className={p.ink ? INK : GREY}>{p.t}</span>)}</>
