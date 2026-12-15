@@ -124,6 +124,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
         upcoming={upcoming}
         today={today} days={days} initialLesson={sp.l || ''} classMeet={classMeet}
         meId={profile.id} isManager={isManager} canManage={canManage} canLinks={coudId ? isManager : canManage}
+        isTherapist={['psychologist', 'speech_therapist', 'rehabilitator'].includes(profile.role)}
         members={members} missing={missing}
         subjects={Array.from(subjects).sort((a, b) => a.localeCompare(b, 'bg'))}
       />

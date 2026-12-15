@@ -61,8 +61,9 @@ const isOut = (p: { publish_at?: string | null }) => !p.publish_at || Date.parse
 const batchOf = (p: Post, all: Post[]) => (p.batch_id ? all.filter(x => x.batch_id === p.batch_id) : [p])
 const when = (d: string) => new Date(d).toLocaleString('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
-export default function ClassRoomClient({ room, live, upcoming, meId, isManager, canManage, canLinks, members, missing, subjects, today, days, initialLesson, classMeet }: {
+export default function ClassRoomClient({ room, live, upcoming, meId, isManager, canManage, canLinks, isTherapist, members, missing, subjects, today, days, initialLesson, classMeet }: {
   room: Room; live: boolean; upcoming: boolean; meId: string; isManager: boolean; canManage: boolean
+  isTherapist?: boolean   // психолог, логопед, рехабилитатор — пише по подразбиране за едно дете
   canLinks?: boolean   // „Нов линк“ / „Спри“ (в стаята на ЦОУД група — само ръководството; по подразбиране = canManage)
   members: Member[]; missing: number; subjects: string[]; today: string; days: Day[]; initialLesson: string
   classMeet: string | null   // null = полето още го няма в базата
@@ -271,7 +272,7 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
           <PlanBoard roomId={room.id} from={room.from} to={room.to} today={today} meId={meId} isManager={isManager} coud={!!room.coud}
             posts={posts || []} onPick={pickFromPlan} kidName={sid => memberByStudent[sid]?.name || null} staffName={id => names[id] || ''} />
           <div ref={composerRef} className="scroll-mt-4">
-            <Composer key="plan" whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
+            <Composer key="plan" isTherapist={!!isTherapist} whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
               days={formDays} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} planReady={planReady}
               editing={editing} onEditDone={() => setEditing(null)} reuse={reuse} onReuseDone={() => setReuse(null)} planMode />
           </div>
@@ -294,7 +295,7 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
           )}
           {canPost && (
             <div ref={composerRef} className="scroll-mt-4">
-              <Composer key="posts" whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
+              <Composer key="posts" isTherapist={!!isTherapist} whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
                 days={formDays} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} planReady={planReady}
                 editing={editing} onEditDone={() => setEditing(null)} reuse={reuse} onReuseDone={() => setReuse(null)} />
             </div>
@@ -428,14 +429,16 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
 // „Покажи на родителя“: веднага · в деня на часа (в началото на деня по режима, иначе 8:30) · друг ден и час.
 // Насрочената стои в лилаво; авторът я поправя (тук), мести или трие, докато не е излязла.
 type When = 'now' | 'day' | 'custom'
-function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet, planReady, editing, onEditDone, reuse, onReuseDone, planMode }: {
-  whole: string; room: Room; roomId: string; meId: string; members: Member[]; subjects: string[]; upcoming: boolean; onDone: () => void
+function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet, planReady, editing, onEditDone, reuse, onReuseDone, planMode }: {
+  isTherapist: boolean; whole: string; room: Room; roomId: string; meId: string; members: Member[]; subjects: string[]; upcoming: boolean; onDone: () => void
   days: Day[]; today: string; lesson: string; setLesson: (k: string) => void; roomMeet: string; planReady: boolean
   editing: Post[] | null; onEditDone: () => void; reuse: Post | null; onReuseDone: () => void; planMode?: boolean
 }) {
   const supabase = createClient()
   const { toast } = useToast()
   const [target, setTarget] = useState('')            // '' = цялата паралелка, иначе student_id
+  // „Само за едно дете“ без избрано дете (терапевтите — по подразбиране; детето се избира)
+  const [kidPick, setKidPick] = useState(isTherapist)
   const [subject, setSubject] = useState('')
   const [topic, setTopic] = useState('')
   const [body, setBody] = useState('')
@@ -450,7 +453,10 @@ function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDo
   const [busy, setBusy] = useState(false)
   const [picker, setPicker] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const kids = members.filter(m => !m.revokedAt)
+  // децата; при терапевта — първо неговите (с които има терапия по графика)
+  const myKidIds = useMemo(() => new Set(days.flatMap(d => d.lessons).filter(l => l.staffId === meId && l.studentId).map(l => l.studentId as string)), [days, meId])
+  const kids = members.filter(m => !m.revokedAt).sort((a, b) => Number(myKidIds.has(b.studentId)) - Number(myKidIds.has(a.studentId)))
+  const kidOn = !!target || kidPick
   const allLessons = useMemo(() => days.flatMap(d => d.lessons), [days])
   const L = useMemo(() => findLesson(allLessons, lesson), [lesson, allLessons])
   const K = useMemo(() => parseLessonKey(lesson), [lesson])
@@ -468,9 +474,9 @@ function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDo
   // избран час → предметът и „за кого“ идват от разписанието; бъдещ час → „в деня на часа“
   useEffect(() => {
     if (!L) return
-    if (!editMode) { setSubject(L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject); setTarget(L.studentId || '') }
+    if (!editMode) { setSubject(L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject); setTarget(L.studentId || ''); setKidPick(!!L.studentId) }
   }, [L]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (wholeDate && !editMode) { setSubject(''); setTarget('') } }, [wholeDate]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wholeDate && !editMode) { setSubject(''); setTarget(''); setKidPick(false) } }, [wholeDate]) // eslint-disable-line react-hooks/exhaustive-deps
   // по подразбиране: за бъдещ ден — „в деня на часа“; за днес — веднага
   useEffect(() => { if (!editMode) setWhen(planReady && dayOk && !!lessonDate && lessonDate > today ? 'day' : 'now') }, [lesson, planReady]) // eslint-disable-line react-hooks/exhaustive-deps
   // поправка на насрочена: попълва формата
@@ -500,6 +506,7 @@ function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDo
   function reset() {
     setBody(''); setLink(''); setTopic(''); setFiles([]); setKept([]); setIsLive(false)
     if (L || wholeDate || editMode) { setSubject(''); setTarget('') }
+    setKidPick(isTherapist)
     setLesson(''); if (fileRef.current) fileRef.current.value = ''
     if (editMode) onEditDone()
     if (reuse) onReuseDone()
@@ -534,6 +541,7 @@ function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDo
     const url = link.trim()
     const liveUrl = isLive ? meet.trim() : ''
     if (isLive && !/^https:\/\//i.test(liveUrl)) { toast('Поставете линка за срещата (започва с https://)', 'error'); return }
+    if (kidOn && !target) { toast('Изберете детето', 'error'); return }
     if (!body.trim() && !url && !files.length && !kept.length && !liveUrl && !topic.trim()) { toast('Напишете тема или указания, добавете линк, файл или линк за среща', 'error'); return }
     if (url && !/^https?:\/\//i.test(url)) { toast('Линкът трябва да започва с http:// или https://', 'error'); return }
     const big = files.find(f => f.size > MAX_MB * 1024 * 1024)
@@ -610,6 +618,7 @@ function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDo
   }
 
   async function pickMaterial(m: any) {
+    if (kidOn && !target) { toast('Изберете детето', 'error'); return }
     const pa = publishAt()
     if (pa.error) { toast(pa.error, 'error'); return }
     const { error } = await supabase.from('class_room_posts').insert({
@@ -662,19 +671,20 @@ function Composer({ whole, room, roomId, meId, members, subjects, upcoming, onDo
         <div className="flex flex-wrap items-center gap-2">
           {/* за кого: плъзгащ превключвател „Цялата паралелка | Едно дете“ */}
           <div className="flex items-center p-1 bg-slate-100 rounded-xl">
-            <button type="button" onClick={() => setTarget('')} disabled={!!L?.studentId}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${!target ? 'bg-white text-[#0f2240] shadow-sm ring-1 ring-slate-200' : 'text-slate-500'}`}>
+            <button type="button" onClick={() => { setTarget(''); setKidPick(false) }} disabled={!!L?.studentId}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${!kidOn ? 'bg-white text-[#0f2240] shadow-sm ring-1 ring-slate-200' : 'text-slate-500'}`}>
               <Users size={13} /> {whole.charAt(0).toUpperCase() + whole.slice(1)}
             </button>
-            <button type="button" onClick={() => setTarget(target || kids[0]?.studentId || '')} disabled={!kids.length || (!!L && !L.studentId)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${target ? 'bg-white text-violet-800 shadow-sm ring-1 ring-violet-200' : 'text-slate-500'}`}>
+            <button type="button" onClick={() => { setKidPick(true); if (!target && !isTherapist) setTarget(kids[0]?.studentId || '') }} disabled={!kids.length || (!!L && !L.studentId)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${kidOn ? 'bg-white text-violet-800 shadow-sm ring-1 ring-violet-200' : 'text-slate-500'}`}>
               <User size={13} /> Само за едно дете
             </button>
           </div>
-          {target && (
-            <select value={target} onChange={e => setTarget(e.target.value)} disabled={!!L?.studentId}
-              className="px-3 py-1.5 border border-violet-200 rounded-xl text-[13px] text-violet-900 bg-violet-50/50 focus:outline-none">
-              {kids.map(k => <option key={k.studentId} value={k.studentId}>{k.name}</option>)}
+          {kidOn && (
+            <select value={target} onChange={e => setTarget(e.target.value)} disabled={!!L?.studentId} aria-label="Детето"
+              className={`px-3 py-1.5 border rounded-xl text-[13px] focus:outline-none ${target ? 'border-violet-200 text-violet-900 bg-violet-50/50' : 'border-amber-300 text-amber-900 bg-amber-50/60'}`}>
+              {!target && <option value="">— изберете детето —</option>}
+              {kids.map(k => <option key={k.studentId} value={k.studentId}>{k.name}{myKidIds.has(k.studentId) ? ' · при мен' : ''}</option>)}
             </select>
           )}
           <input value={subject} onChange={e => setSubject(e.target.value)} list="class-room-subjects" placeholder="Предмет / дейност"
