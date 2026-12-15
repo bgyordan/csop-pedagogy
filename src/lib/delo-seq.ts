@@ -56,7 +56,7 @@ async function insertNumbered(
   const { data: created, error } = await supabase.from(table)
     .insert({ ...row, ...extra, date: dateIso, seq, number: orderNumberText(seq, dateIso) }).select('id, seq, number').single()
   if (error || !created) return { error: error?.message || 'Записът не беше направен' }
-  // базата (2026-12-12_delo_nomera.sql) сама дава следващия свободен номер при сблъсък — взимаме нейния
+  // базата (2026-12-15_delo_povtoren_nomer.sql) сама дава следващия свободен номер при сблъсък — взимаме нейния
   if (typeof created.seq === 'number' && created.seq !== seq) return { id: created.id, seq: created.seq, number: created.number }
   for (let i = 0; i < 5; i++) {
     let q = supabase.from(table).select('id').eq('seq', seq).gte('date', start).lte('date', end)
