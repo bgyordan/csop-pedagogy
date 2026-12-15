@@ -13,6 +13,7 @@ import { todaySofia } from '@/lib/ores'
 import OpenRoomsPanel from './OpenRoomsPanel'
 import { oresLessonsToday, type RoomCoverage, type TodayLesson } from '@/lib/ores-today'
 import { wholeDayKey } from '@/lib/ores-day'
+import MyPlanBoard from '@/components/ores/MyPlanBoard'
 export const dynamic = 'force-dynamic'
 
 const fmt = (d: string) => d.split('-').reverse().join('.')
@@ -87,6 +88,7 @@ export default async function RoomsPage() {
   day.coverage.forEach(c => { cover[c.room.id] = c })
   const oresCover = day.coverage.filter(c => c.room.kind === 'ores')
   // ЦОУД стаите — след паралелките
+  const planRooms = rooms.filter(r => r.class_id && !r.closed_at && r.to_date >= today)
   const active = rooms.filter(r => isClassRoomActive(r, today)).sort((a, b) => (Number(!!a.coud_group_id) - Number(!!b.coud_group_id)) || nameOf(a).localeCompare(nameOf(b), 'bg', { numeric: true }))
   const upcoming = rooms.filter(r => !r.closed_at && r.from_date > today)
   const past = rooms.filter(r => !active.includes(r) && !upcoming.includes(r))
@@ -195,6 +197,9 @@ export default async function RoomsPage() {
           </ul>
         </section>
       )}
+
+      {/* „Моят план“ — всичките ми часове от всички стаи по седмици (терапевти, ИФО, учители в няколко паралелки) */}
+      {planRooms.length > 0 && (!isManager || myLessons.length > 0) && <MyPlanBoard today={today} start={planRooms.map(r => r.from_date).sort()[0]} />}
 
       {active.length > 0 && (
         <section className="mt-8">
