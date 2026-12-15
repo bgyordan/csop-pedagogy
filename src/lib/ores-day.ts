@@ -169,3 +169,60 @@ export const dayLabel = (d: string, today: string) => {
 // Часовете на учителя в деня, които „Целият ден“ би покрил (в стаята на паралелката — общите; в личната — всички)
 export const myDayLessons = (lessons: Lesson[], meId: string, roomKind: 'class' | 'ores') =>
   lessons.filter(l => l.staffId === meId && (roomKind === 'ores' || !l.studentId))
+
+// ── Режим на деня при ОРЕС ──
+// При ОРЕС дневният режим се сменя: часовете стават по-кратки (напр. 30 мин) и започват в друг час.
+// Стаята пази началото на 1. час, продължителността и междучасието; сутрешните часове (1.–7.) се преизчисляват.
+// Празно (dayStart = null) = обичайното разписание. ИФО и ЦОУД остават както са.
+export type Regime = { dayStart: string | null; lessonMin: number | null; breakMin: number | null }
+export const NO_REGIME: Regime = { dayStart: null, lessonMin: null, breakMin: null }
+export const DEFAULT_PUBLISH_TIME = '08:30'
+export const regimeOf = (r: any): Regime => ({
+  dayStart: r?.day_start ? String(r.day_start).slice(0, 5) : null,
+  lessonMin: r?.lesson_min ?? null,
+  breakMin: r?.break_min ?? null,
+})
+const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
+const toMin = (s: string) => { const [h, m] = s.split(':').map(Number); return h * 60 + (m || 0) }
+
+// часът на сутрешен час по режима (или null — обичайният)
+export function regimeSlot(r: Regime | null | undefined, period: number): { time: string; start: number } | null {
+  const p = PERIOD_BY_N[period]
+  if (!r?.dayStart || !p || p.afternoon) return null
+  const len = r.lessonMin || 30
+  const gap = r.breakMin ?? 10
+  const start = toMin(r.dayStart) + (period - 1) * (len + gap)
+  return { time: `${hm(start)}–${hm(start + len)}`, start }
+}
+export const applyRegime = <L extends { period: number; time: string; start: number }>(lessons: L[], r: Regime | null | undefined): L[] =>
+  r?.dayStart ? lessons.map(l => { const s = regimeSlot(r, l.period); return s ? { ...l, ...s } : l }) : lessons
+
+// кога по подразбиране излиза насрочената публикация: в деня на часа, в началото на деня по режима (иначе 8:30)
+export const defaultPublishTime = (r: Regime | null | undefined) => r?.dayStart || DEFAULT_PUBLISH_TIME
+export const regimeText = (r: Regime | null | undefined) =>
+  r?.dayStart ? `от ${r.dayStart.replace(/^0/, '')}, часове по ${r.lessonMin || 30} мин, междучасие ${r.breakMin ?? 10} мин` : 'по обичайното разписание'
+
+// дата + час (София) → ISO момент; и обратно
+export function sofiaToISO(date: string, time: string): string {
+  // часовата разлика на София за тази дата (EET/EEST)
+  const probe = new Date(`${date}T12:00:00Z`)
+  const off = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', hour: '2-digit', hour12: false }).format(probe)) - 12
+  const [h, m] = time.split(':').map(Number)
+  return new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)), h - off, m || 0)).toISOString()
+}
+export function isoToSofia(iso: string): { date: string; time: string } {
+  const d = new Date(iso)
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d)
+  const g = (t: string) => f.find(x => x.type === t)?.value || '00'
+  return { date: `${g('year')}-${g('month')}-${g('day')}`, time: `${g('hour') === '24' ? '00' : g('hour')}:${g('minute')}` }
+}
+// „днес 8:30“ / „утре 8:30“ / „пон 22.12 · 8:30“
+export function whenText(iso: string, today: string): string {
+  const { date, time } = isoToSofia(iso)
+  const t = time.replace(/^0/, '')
+  if (date === today) return `днес ${t}`
+  const tm = new Date(`${today}T12:00:00Z`); tm.setUTCDate(tm.getUTCDate() + 1)
+  if (date === tm.toISOString().slice(0, 10)) return `утре ${t}`
+  const dn = ['нед', 'пон', 'вт', 'ср', 'чет', 'пет', 'съб'][new Date(`${date}T12:00:00Z`).getUTCDay()]
+  return `${dn} ${date.slice(8, 10)}.${date.slice(5, 7)} · ${t}`
+}

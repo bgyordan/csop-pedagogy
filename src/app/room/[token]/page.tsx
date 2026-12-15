@@ -16,13 +16,13 @@ import { parentState, recordLinkOpen, MSG_LABEL, todaySofia, type ParentCtx } fr
 import ParentReply from './ParentReply'
 import AutoRefresh from './AutoRefresh'
 import { Shell, Closed, Upcoming, Ended, Idle } from './Shell'
-import { childProgram, schoolDaysFrom, dayLabel, type Lesson } from '@/lib/ores-day'
+import { applyRegime, childProgram, NO_REGIME, regimeSlot, schoolDaysFrom, dayLabel, type Lesson } from '@/lib/ores-day'
 import { PERIOD_BY_N } from '@/lib/periods'
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Онлайн стая — ЦСОП Варна', robots: { index: false, follow: false }, referrer: 'no-referrer' }
 
 type P = {
-  ref: string; src: 'o' | 'c'; room_id?: string | null; author_id: string | null; subject: string | null; body: string | null; link_url: string | null
+  ref: string; src: 'o' | 'c'; room_id?: string | null; topic?: string | null; publish_at?: string | null; author_id: string | null; subject: string | null; body: string | null; link_url: string | null
   file_path: string | null; file_name: string | null; material_id: string | null; created_at: string
   lesson_date: string | null; period: number | null; live_url: string | null; student_id: string | null
 }
@@ -99,6 +99,9 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   const loadC = async () => {
     if (!roomIds.length) return { data: [] as any[] }
     const q = (cols: string) => db.from('class_room_posts').select(cols).in('room_id', roomIds).is('hidden_at', null).or(`student_id.is.null,student_id.eq.${ctx.studentId}`)
+    // тема и насрочване идват със SQL файла 2026-12-15_ores_plan.sql
+    const r0 = await q(base + ', room_id, subject, student_id' + NEW + ', publish_at, topic')
+    if (!r0.error) return r0
     const r = await q(base + ', room_id, subject, student_id' + NEW)
     return r.error ? await q(base + ', room_id, subject, student_id') : r
   }
@@ -110,17 +113,21 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
     memberIds.length ? db.from('class_room_messages').select('id, post_id, from_parent, author_id, kind, body, created_at').in('member_id', memberIds).order('created_at') : Promise.resolve({ data: [] as any[] }),
   ])
   // в неучебен ден — програмата за следващия учебен ден от периода
+  // режимът на деня при ОРЕС (стаята на паралелката) — часовете по него
+  const regime = ctx.classRooms.find(r => !r.coud)?.regime || NO_REGIME
   let showDate = today
-  let lessons = program
+  let lessons = applyRegime(program, regime)
   if (!program.length && year?.id) {
     const next = (await schoolDaysFrom(db, addDays(today, 1), to || addDays(today, 14), 1))[0]
-    if (next) { showDate = next; lessons = await childProgram(db, { studentId: ctx.studentId, yearId: year.id, date: next }) }
+    if (next) { showDate = next; lessons = applyRegime(await childProgram(db, { studentId: ctx.studentId, yearId: year.id, date: next }), regime) }
   }
   const isToday = showDate === today
 
   const allPosts: P[] = [
     ...((oPosts as any).data || []).map((p: any) => ({ ...p, ref: `o:${p.id}`, src: 'o' as const, student_id: null })),
-    ...((cPosts as any).data || []).map((p: any) => ({ ...p, ref: `c:${p.id}`, src: 'c' as const })),
+    // насроченото родителят не вижда до часа; излязлото се подрежда по часа на излизане
+    ...((cPosts as any).data || []).filter((p: any) => !p.publish_at || Date.parse(p.publish_at) <= Date.now())
+      .map((p: any) => ({ ...p, created_at: p.publish_at && p.publish_at > p.created_at ? p.publish_at : p.created_at, ref: `c:${p.id}`, src: 'c' as const })),
   ]
   // ЦОУД (следобед) — отделно от сутрешните часове
   const coudRooms = new Set(ctx.classRooms.filter(r => r.coud).map(r => r.roomId))
@@ -180,7 +187,11 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   const days = Array.from(new Set(rest.map(dayOf))).sort().reverse()
 
   const nowMin = (() => { const n = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Sofia' })); return n.getHours() * 60 + n.getMinutes() })()
-  const perOf = (n: number | null) => (n ? PERIOD_BY_N[n] : null)
+  const perOf = (n: number | null) => {
+    if (!n || !PERIOD_BY_N[n]) return null
+    const s = regimeSlot(regime, n)
+    return s ? { ...PERIOD_BY_N[n], time: s.time, start: s.start, end: s.start + (regime.lessonMin || 30) } : PERIOD_BY_N[n]
+  }
   const liveWindow = (p: P) => {
     if (!p.live_url || (p.lesson_date || '') !== today) return false
     const per = perOf(p.period)
@@ -246,6 +257,7 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
             {!l && !inDay && p.lesson_date && p.period == null ? <> · за целия ден</> : null}
           </div>
         )}
+        {p.topic && <p className="text-[18px] font-medium text-[#14233D] leading-snug mb-1">{p.topic}</p>}
         {p.body && <p className="text-[16.5px] text-[#14233D] whitespace-pre-line leading-[1.6]"><Linkified text={p.body} /></p>}
         {p.live_url && (over
           ? <p className="mt-2 inline-flex items-center gap-1.5 text-[14px] text-slate-400"><Video size={15} /> Часът на живо приключи</p>

@@ -3,7 +3,7 @@
 //  • за ръководството: покритието по стаи (планирани часове / с публикация / на живо).
 // Клиентът на Supabase се подава отвън (сървърни страници и таблото).
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { classProgram, childProgram, coverLessons, dayInfo, kidsWithForm, lessonKey, type Lesson } from './ores-day'
+import { applyRegime, classProgram, childProgram, coverLessons, dayInfo, kidsWithForm, lessonKey, regimeOf, type Lesson } from './ores-day'
 import { isClassRoomActive } from './class-rooms'
 import { isOresActive } from './ores'
 
@@ -17,7 +17,7 @@ export async function oresLessonsToday(supabase: SupabaseClient, p: { yearId: st
   if (!schoolDay || !p.yearId) return out
 
   const [{ data: rooms }, { data: ores }] = await Promise.all([
-    supabase.from('class_rooms').select('id, class_id, from_date, to_date, closed_at, class:classes(name)').lte('from_date', p.today).gte('to_date', p.today).is('closed_at', null),
+    supabase.from('class_rooms').select('*, class:classes(name)').lte('from_date', p.today).gte('to_date', p.today).is('closed_at', null),
     supabase.from('student_ores').select('id, student_id, from_date, to_date, room_closed_at, student:students(first_name, last_name, status)').lte('from_date', p.today),
   ])
   // стаите на ЦОУД групите (без паралелка) нямат часове по разписание — не влизат тук
@@ -45,7 +45,7 @@ export async function oresLessonsToday(supabase: SupabaseClient, p: { yearId: st
   forms.forEach(k => { formOf[k.studentId] = k.ifo })
 
   const [classPrograms, oresPrograms, cPosts, oPosts] = await Promise.all([
-    Promise.all(activeRooms.map(r => classProgram(supabase, { classId: r.class_id, yearId: p.yearId, date: p.today, kids: (kidsByRoom[r.id] || []).map(id => ({ studentId: id, ifo: !!formOf[id] })) }))),
+    Promise.all(activeRooms.map(async r => applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: p.yearId, date: p.today, kids: (kidsByRoom[r.id] || []).map(id => ({ studentId: id, ifo: !!formOf[id] })) }), regimeOf(r)))),
     Promise.all(activeOres.map(o => childProgram(supabase, { studentId: o.student_id, yearId: p.yearId, date: p.today }))),
     roomIds.length ? supabase.from('class_room_posts').select('room_id, student_id, author_id, lesson_date, period, live_url').in('room_id', roomIds).eq('lesson_date', p.today).is('hidden_at', null) : Promise.resolve({ data: [] as any[] }),
     activeOres.length ? supabase.from('online_room_posts').select('ores_id, author_id, lesson_date, period, live_url').in('ores_id', activeOres.map(o => o.id)).eq('lesson_date', p.today).is('hidden_at', null) : Promise.resolve({ data: [] as any[] }),
