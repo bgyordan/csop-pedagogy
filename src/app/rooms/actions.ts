@@ -14,6 +14,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { isManagerRole } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
+import { applyRegime, classProgram, dayInfo, kidsWithForm, regimeOf } from '@/lib/ores-day'
 
 async function me() {
   const supabase = await createClient()
@@ -38,12 +39,22 @@ async function coudKids(supabase: any, groupId: string) {
 }
 
 // Отваря стаи за паралелки и ЦОУД групи за един и същ период. Заетите (вече има стая, застъпваща периода) се прескачат.
-export async function openClassRooms(classIds: string[], from: string, to: string, reason: string, coudIds: string[] = []) {
+export type RegimeIn = { dayStart: string; lessonMin: number; breakMin: number } | null
+
+const regimeErr = (r: RegimeIn) => !r ? null
+  : !/^\d{1,2}:\d{2}$/.test(r.dayStart) ? 'Невалиден начален час'
+  : !(r.lessonMin >= 10 && r.lessonMin <= 60) ? 'Часът трябва да е между 10 и 60 минути'
+  : !(r.breakMin >= 0 && r.breakMin <= 30) ? 'Междучасието трябва да е между 0 и 30 минути' : null
+const regimeCols = (r: RegimeIn) => (r ? { day_start: r.dayStart, lesson_min: r.lessonMin, break_min: r.breakMin } : {})
+
+export async function openClassRooms(classIds: string[], from: string, to: string, reason: string, coudIds: string[] = [], regime: RegimeIn = null) {
   const { supabase, profile } = await me()
   if (!profile || !isManagerRole(profile.role)) return { error: 'Стаи отваря само ръководството' }
   if (!classIds.length && !coudIds.length) return { error: 'Изберете поне една паралелка или ЦОУД група' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return { error: 'Изберете начална и крайна дата' }
   if (to < from) return { error: 'Крайната дата е преди началната' }
+  const rErr = regimeErr(regime)
+  if (rErr) return { error: rErr }
 
   const { data: year } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
   const [{ data: exC }, { data: exG }] = await Promise.all([
@@ -65,10 +76,15 @@ export async function openClassRooms(classIds: string[], from: string, to: strin
   for (const t of todo) {
     const { data: room, error } = await supabase.from('class_rooms').insert({
       ...(t.class_id ? { class_id: t.class_id } : { coud_group_id: t.coud_group_id }),   // без SQL-а за ЦОУД колоната я няма
+      ...regimeCols(regime),   // режим на деня при ОРЕС (без него — обичайното разписание)
       academic_year_id: year?.id || null, from_date: from, to_date: to,
       reason: reason.trim() || null, created_by: profile.id,
     }).select('id').single()
-    if (error || !room) return { error: 'Грешка при отваряне: ' + (error?.message || '').replace(/.*class_rooms_one_target.*|.*coud_group_id.*/, 'пуснете SQL файла 2026-12-14_coud_rooms.sql'), opened }
+    if (error || !room) {
+      const m = error?.message || ''
+      return { error: 'Грешка при отваряне: ' + (/day_start|lesson_min|break_min/.test(m) ? 'пуснете SQL файла 2026-12-15_ores_plan.sql (режим на деня)'
+        : /class_rooms_one_target|coud_group_id/.test(m) ? 'пуснете SQL файла 2026-12-14_coud_rooms.sql' : m), opened }
+    }
     const kids = t.class_id ? await classKids(supabase, t.class_id, year?.id || null) : await coudKids(supabase, t.coud_group_id!)
     if (kids.length) {
       const { error: e2 } = await supabase.from('class_room_members').insert(kids.map(student_id => ({ room_id: room.id, student_id })))
@@ -112,6 +128,19 @@ export async function reopenClassRoom(roomId: string) {
 }
 
 // Промяна на крайната дата (напр. ваканцията е удължена)
+// Режимът на деня в стаята (null = обичайното разписание) — ръководството
+export async function setRoomRegime(roomId: string, regime: RegimeIn) {
+  const { supabase, profile } = await me()
+  if (!profile || !isManagerRole(profile.role)) return { error: 'Режима задава ръководството' }
+  const rErr = regimeErr(regime)
+  if (rErr) return { error: rErr }
+  const { error } = await supabase.from('class_rooms')
+    .update(regime ? regimeCols(regime) : { day_start: null, lesson_min: null, break_min: null }).eq('id', roomId)
+  if (error) return { error: error.message.includes('day_start') ? 'Пуснете SQL файла 2026-12-15_ores_plan.sql' : error.message }
+  revalidatePath(`/rooms/${roomId}`)
+  return { ok: true }
+}
+
 export async function extendClassRoom(roomId: string, to: string) {
   const { supabase, profile } = await me()
   if (!profile || !isManagerRole(profile.role)) return { error: 'Само ръководството' }
@@ -190,4 +219,33 @@ export async function setClassMeet(classId: string, url: string, path?: string) 
   if (!data?.length) return { error: 'Нямате права да променяте паралелката' }
   if (path) revalidatePath(path)
   return { ok: true }
+}
+
+// ── План: седмицата на стаята (пон–пет) с часовете по разписанието и режима на деня ──
+// ЦОУД стая — дните без часове (публикацията е „за деня“). Неучебните дни идват със school=false.
+export async function getRoomWeek(roomId: string, monday: string) {
+  const { supabase, profile } = await me()
+  if (!profile) return { error: 'Няма достъп' }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(monday)) return { error: 'Невалидна дата' }
+  const { data: room } = await supabase.from('class_rooms').select('*').eq('id', roomId).maybeSingle()
+  if (!room) return { error: 'Стаята не е намерена' }
+  const r: any = room
+  const regime = regimeOf(r)
+  const dates: string[] = []
+  for (let i = 0; i < 5; i++) {
+    const d = new Date(`${monday}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + i)
+    const iso = d.toISOString().slice(0, 10)
+    if (iso >= r.from_date && iso <= r.to_date) dates.push(iso)
+  }
+  const { data: mem } = await supabase.from('class_room_members').select('student_id, revoked_at').eq('room_id', roomId)
+  const ids = ((mem || []) as any[]).filter(m => !m.revoked_at).map(m => m.student_id as string)
+  const kids = !r.coud_group_id && r.academic_year_id ? await kidsWithForm(supabase, r.academic_year_id, ids) : []
+  const days = await Promise.all(dates.map(async date => {
+    const { schoolDay } = await dayInfo(supabase, date)
+    const lessons = schoolDay && !r.coud_group_id && r.academic_year_id
+      ? applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: r.academic_year_id, date, kids }), regime)
+      : []
+    return { date, school: schoolDay, lessons }
+  }))
+  return { ok: true, days }
 }

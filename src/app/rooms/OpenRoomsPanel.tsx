@@ -13,6 +13,7 @@ import { useToast } from '@/components/ui/Toast'
 import DateInput from '@/components/ui/DateInput'
 import { todaySofia } from '@/lib/ores'
 import { openClassRooms } from './actions'
+import RegimeFields, { REGIME_DEFAULT, regimeToInput, type RegimeValue } from '@/components/ores/RegimeFields'
 
 const REASONS = ['Грипна ваканция', 'Извънредни обстоятелства', 'Неучебни дни']
 
@@ -27,6 +28,7 @@ export default function OpenRoomsPanel({ classes, rooms, kids, coud = [], coudKi
   const [reason, setReason] = useState('Грипна ваканция')
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState('')
+  const [regime, setRegime] = useState<RegimeValue>(REGIME_DEFAULT)
   const reversed = !!from && !!to && to < from
   const pastEnd = !!to && !reversed && to < today
   // заети = има стая, която застъпва избрания период (без крайна дата — поне началния ден)
@@ -72,7 +74,7 @@ export default function OpenRoomsPanel({ classes, rooms, kids, coud = [], coudKi
     if (reversed) return
     if (!nPicked) { toast('Изберете паралелки', 'error'); return }
     setSaving(true)
-    const r: any = await openClassRooms(pickedOk, from, to, reason, pickedCoud)
+    const r: any = await openClassRooms(pickedOk, from, to, reason, pickedCoud, regimeToInput(regime))
     setSaving(false)
     if (r?.error) { toast(r.error, 'error'); if (r.opened) router.refresh(); return }
     toast(`Отворени стаи: ${r.opened}${r.skipped ? ` · прескочени (вече отворени): ${r.skipped}` : ''}`)
@@ -111,6 +113,11 @@ export default function OpenRoomsPanel({ classes, rooms, kids, coud = [], coudKi
           <button key={r} type="button" onClick={() => setReason(r)}
             className={`px-2.5 py-1 rounded-full text-[12px] border ${reason === r ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-200 text-slate-500 hover:border-slate-300'}`}>{r}</button>
         ))}
+      </div>
+
+      <div className="mt-4">
+        <div className="text-[12px] text-slate-500 mb-1.5">Дневен режим — часовете, които виждат колегите и родителите (може да се смени и после, в стаята)</div>
+        <RegimeFields value={regime} onChange={setRegime} />
       </div>
 
       <div className="flex items-center gap-3 mt-5 mb-2">

@@ -10,7 +10,7 @@ import { isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds } from '@/
 import { todaySofia } from '@/lib/ores'
 import ClassRoomClient from './ClassRoomClient'
 import { getStudentLinks } from '@/lib/ores-links'
-import { classProgram, kidsWithForm, schoolDaysFrom, type Lesson } from '@/lib/ores-day'
+import { applyRegime, classProgram, kidsWithForm, regimeOf, schoolDaysFrom, type Lesson } from '@/lib/ores-day'
 export const dynamic = 'force-dynamic'
 
 export default async function ClassRoomPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ l?: string }> }) {
@@ -99,7 +99,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   if ((live || upcoming) && yearId && !coudId) {   // ЦОУД — без разписание
     const kids = await kidsWithForm(supabase, yearId, members.filter(m => m.active && !m.revokedAt).map(m => m.studentId))
     const dates = await schoolDaysFrom(supabase, upcoming ? room.from_date : today, room.to_date, 4)
-    days = await Promise.all(dates.map(async date => ({ date, lessons: await classProgram(supabase, { classId: room.class_id, yearId, date, kids }) })))
+    days = await Promise.all(dates.map(async date => ({ date, lessons: applyRegime(await classProgram(supabase, { classId: room.class_id, yearId, date, kids }), regimeOf(room)) })))
   }
 
   return (
@@ -107,7 +107,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
       <BackButton fallback="/rooms" />
       <ClassRoomClient
         room={{
-          id: room.id, classId: room.class_id, coud: !!coudId, yearId, className: coudId ? coudName : (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
+          id: room.id, classId: room.class_id, coud: !!coudId, regime: regimeOf(room), regimeReady: 'day_start' in (room as any), yearId, className: coudId ? coudName : (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
           reason: room.reason, closedAt: room.closed_at, toBeforeClose: (room as any).to_date_before_close || null,
         }}
         live={live}

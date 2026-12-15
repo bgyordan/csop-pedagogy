@@ -1,6 +1,7 @@
 // Общо за страницата на родителя: личният линк → детето → всичко, което е отворено за него днес.
 // ЕДИН линк на дете (student_links.token). Старите линкове от стаите (class_room_members.token,
 // student_ores.room_token) продължават да работят, докато не се даде нов линк („Нов линк“ ги спира).
+import { regimeOf, type Regime } from '@/lib/ores-day'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -18,7 +19,7 @@ export function todaySofia() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })   // YYYY-MM-DD
 }
 
-export type ParentRoom = { roomId: string; memberId: string; from_date: string; to_date: string; reason: string | null; className: string; coud: boolean }
+export type ParentRoom = { roomId: string; memberId: string; from_date: string; to_date: string; reason: string | null; className: string; coud: boolean; regime: Regime }
 export type ParentOres = { id: string; from_date: string; to_date: string | null }
 export type ParentCtx = { studentId: string; firstName: string; classRooms: ParentRoom[]; ores: ParentOres | null }
 
@@ -64,16 +65,16 @@ export async function parentState(db: SupabaseClient, token: string): Promise<Pa
   // стаите на детето — на паралелката и на ЦОУД групата (без SQL файла за ЦОУД — само на паралелката)
   const memQ = (cols: string) => db.from('class_room_members').select(cols).eq('student_id', studentId).is('revoked_at', null)
   const [memR, { data: ores }] = await Promise.all([
-    memQ('id, room_id, revoked_at, room:class_rooms(from_date, to_date, reason, closed_at, coud_group_id, class:classes(name), coud:coud_groups(name))'),
+    memQ('id, room_id, revoked_at, room:class_rooms(*, class:classes(name), coud:coud_groups(name))'),
     db.from('student_ores').select('id, from_date, to_date, room_closed_at').eq('student_id', studentId),
   ])
   const { data: mem } = memR.error
-    ? await memQ('id, room_id, revoked_at, room:class_rooms(from_date, to_date, reason, closed_at, class:classes(name))')
+    ? await memQ('id, room_id, revoked_at, room:class_rooms(*, class:classes(name))')
     : memR
   const rooms = ((mem || []) as any[]).filter(m => m.room)
   const classRooms: ParentRoom[] = rooms
     .filter(m => !m.room.closed_at && m.room.from_date <= today && m.room.to_date >= today)
-    .map(m => ({ roomId: m.room_id, memberId: m.id, from_date: m.room.from_date, to_date: m.room.to_date, reason: m.room.reason || null, className: m.room.coud_group_id ? (m.room.coud?.name || '') : (m.room.class?.name || ''), coud: !!m.room.coud_group_id }))
+    .map(m => ({ roomId: m.room_id, memberId: m.id, from_date: m.room.from_date, to_date: m.room.to_date, reason: m.room.reason || null, className: m.room.coud_group_id ? (m.room.coud?.name || '') : (m.room.class?.name || ''), coud: !!m.room.coud_group_id, regime: regimeOf(m.room) }))
   const o = (ores || []).find((x: any) => !x.room_closed_at && x.from_date <= today && (!x.to_date || x.to_date >= today))
   if (classRooms.length || o) {
     return { kind: 'open', ctx: { studentId, firstName: st.first_name, classRooms, ores: o ? { id: o.id, from_date: o.from_date, to_date: o.to_date } : null } }
