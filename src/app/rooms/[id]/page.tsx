@@ -106,6 +106,9 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   if ((live || upcoming) && yearId && !coudId) {   // ЦОУД — без разписание
     const kids = await kidsWithForm(supabase, yearId, members.filter(m => m.active && !m.revokedAt).map(m => m.studentId))
     const dates = await schoolDaysFrom(supabase, upcoming ? room.from_date : today, room.to_date, 4)
+    // дошли от „Моят план“ / „План“ за по-далечен ден — и този ден, за да се намери часът (дете, предмет)
+    const want = (sp.l || '').split('|')[0]
+    if (/^\d{4}-\d{2}-\d{2}$/.test(want) && !dates.includes(want) && want >= room.from_date && want <= room.to_date) dates.push(want)
     days = await Promise.all(dates.map(async date => ({ date, lessons: applyRegime(await classProgram(supabase, { classId: room.class_id, yearId, date, kids }), regimeOf(room)) })))
   }
 

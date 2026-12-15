@@ -88,6 +88,8 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
   const [lesson, setLesson] = useState(initialLesson)          // към кой час е новата публикация
   const composerRef = useRef<HTMLDivElement>(null)
   const pickLesson = (k: string) => { setLesson(k); setTimeout(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
+  // отворено за конкретен час (от „Моите часове днес“ / „Моят план“) — право към формата
+  useEffect(() => { if (initialLesson) setTimeout(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const pickFromPlan = (k: string, wd: WeekDay[]) => { setWeekDays(wd); setEditing(null); pickLesson(k) }
   // дните за формата: близките (по разписание) + седмицата от „План“
   const formDays = useMemo(() => {

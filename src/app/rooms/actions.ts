@@ -12,9 +12,10 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { isManagerRole } from '@/lib/class-rooms'
+import { isManagerRole, myClassIds } from '@/lib/class-rooms'
+import { actingFor } from '@/lib/acting'
 import { todaySofia } from '@/lib/ores'
-import { applyRegime, classProgram, dayInfo, kidsWithForm, regimeOf } from '@/lib/ores-day'
+import { applyRegime, classProgram, coverLessons, dayInfo, kidsWithForm, lessonKey, regimeOf } from '@/lib/ores-day'
 
 async function me() {
   const supabase = await createClient()
@@ -248,4 +249,76 @@ export async function getRoomWeek(roomId: string, monday: string) {
     return { date, school: schoolDay, lessons }
   }))
   return { ok: true, days }
+}
+
+// ── „Моят план“: седмицата на колегата от ВСИЧКИ стаи наведнъж (терапевти, ИФО, учители в няколко паралелки) ──
+// Само неговите часове; за всеки — стаята, детето (ако е лично) и състоянието: празно / насрочено / публикувано.
+export type MyPlanCell = {
+  roomId: string; roomName: string; date: string; key: string; label: string; time: string; start: number
+  subject: string; childName: string | null; kind: string; status: 'none' | 'scheduled' | 'published'; at: string | null; topic: string | null
+}
+export async function getMyWeek(monday: string) {
+  const { supabase, profile } = await me()
+  if (!profile) return { error: 'Няма достъп' }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(monday)) return { error: 'Невалидна дата' }
+  const friday = (() => { const d = new Date(`${monday}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 4); return d.toISOString().slice(0, 10) })()
+  const act = (await actingFor(profile.id)).ids
+  const { data: year } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
+  const yearId = year?.id || ''
+  const mine = await myClassIds(supabase, profile.id, yearId, act)
+  // стаите на паралелките, отворени (или предстоящи) през седмицата
+  const { data: rooms } = await supabase.from('class_rooms').select('*, class:classes(name)')
+    .is('closed_at', null).lte('from_date', friday).gte('to_date', monday)
+  const list = ((rooms || []) as any[]).filter(r => r.class_id && mine.has(r.class_id))
+  if (!list.length) return { ok: true, cells: [] as MyPlanCell[] }
+
+  const roomIds = list.map(r => r.id)
+  const [{ data: mem }, postsR] = await Promise.all([
+    supabase.from('class_room_members').select('room_id, student_id, revoked_at, student:students(first_name, last_name)').in('room_id', roomIds),
+    supabase.from('class_room_posts').select('room_id, author_id, student_id, lesson_date, period, live_url, hidden_at, publish_at, topic')
+      .in('room_id', roomIds).gte('lesson_date', monday).lte('lesson_date', friday),
+  ])
+  // без SQL файла за плана — без насрочване (всичко е „публикувано“)
+  const posts = postsR.error
+    ? ((await supabase.from('class_room_posts').select('room_id, author_id, student_id, lesson_date, period, live_url, hidden_at')
+        .in('room_id', roomIds).gte('lesson_date', monday).lte('lesson_date', friday)).data || [])
+    : (postsR.data || [])
+  const kidName: Record<string, string> = {}
+  const kidsByRoom: Record<string, string[]> = {}
+  ;((mem || []) as any[]).forEach(m => {
+    if (m.student) kidName[m.student_id] = `${m.student.first_name} ${m.student.last_name}`
+    if (!m.revoked_at) (kidsByRoom[m.room_id] ||= []).push(m.student_id)
+  })
+  const allKids = Array.from(new Set(Object.values(kidsByRoom).flat()))
+  const forms = yearId ? await kidsWithForm(supabase, yearId, allKids) : []
+  const ifo = new Set(forms.filter(k => k.ifo).map(k => k.studentId))
+
+  const dates: string[] = []
+  for (let i = 0; i < 5; i++) { const d = new Date(`${monday}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + i); dates.push(d.toISOString().slice(0, 10)) }
+  const info = await Promise.all(dates.map(d => dayInfo(supabase, d)))
+  const now = Date.now()
+  const cells: MyPlanCell[] = []
+  await Promise.all(list.map(async r => {
+    const regime = regimeOf(r)
+    const kids = (kidsByRoom[r.id] || []).map(id => ({ studentId: id, ifo: ifo.has(id) }))
+    const roomPosts = (posts as any[]).filter(p => p.room_id === r.id)
+    await Promise.all(dates.map(async (date, i) => {
+      if (!info[i].schoolDay || date < r.from_date || date > r.to_date) return
+      const lessons = applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: r.academic_year_id || yearId, date, kids }), regime)
+      const cov = coverLessons(lessons, roomPosts)
+      lessons.filter(l => l.staffId && act.includes(l.staffId)).forEach(l => {
+        const c = cov.get(l)!
+        const ps = [...c.own, ...c.day] as any[]
+        const sched = ps.length > 0 && ps.every(p => p.publish_at && Date.parse(p.publish_at) > now)
+        cells.push({
+          roomId: r.id, roomName: r.class?.name || '', date, key: lessonKey(l), label: l.label, time: l.time, start: l.start,
+          subject: l.subject, childName: l.studentId ? kidName[l.studentId] || null : null, kind: l.kind,
+          status: !ps.length ? 'none' : sched ? 'scheduled' : 'published',
+          at: sched ? ps.map(p => p.publish_at).sort()[0] : null, topic: ps.find(p => p.topic)?.topic || null,
+        })
+      })
+    }))
+  }))
+  cells.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start || a.roomName.localeCompare(b.roomName, 'bg', { numeric: true }))
+  return { ok: true, cells, from: list.map(r => r.from_date).sort()[0] as string, to: list.map(r => r.to_date).sort().pop() as string }
 }
