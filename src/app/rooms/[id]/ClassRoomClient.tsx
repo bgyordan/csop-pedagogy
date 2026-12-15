@@ -47,7 +47,7 @@ const LABEL: Record<string, string> = { ...MSG_LABEL, done: 'Направихм�
 const perLabel = (n: number | null, date?: string | null) => { if (n == null) return date ? 'целия ден' : ''; const p = PERIOD_BY_N[n]; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
 
 type Room = { id: string; classId: string; coud?: boolean; regime?: Regime; regimeReady?: boolean; yearId: string; className: string; from: string; to: string; reason: string | null; closedAt: string | null; toBeforeClose: string | null }
-type Member = { id: string; studentId: string; token: string; revokedAt: string | null; link: string | null; linkRevoked: boolean; firstName: string; name: string; active: boolean; guardians: { name: string; relation: string; phone: string | null }[] }
+type Member = { id: string; studentId: string; ifo?: boolean; token: string; revokedAt: string | null; link: string | null; linkRevoked: boolean; firstName: string; name: string; active: boolean; guardians: { name: string; relation: string; phone: string | null }[] }
 type Post = { id: string; student_id: string | null; author_id: string | null; subject: string | null; body: string | null; link_url: string | null; file_path: string | null; file_name: string | null; material_id: string | null; created_at: string; hidden_at: string | null; hidden_by: string | null; lesson_date: string | null; period: number | null; live_url: string | null
   publish_at?: string | null; topic?: string | null; batch_id?: string | null }
 type Day = { date: string; lessons: Lesson[] }
@@ -150,7 +150,7 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
   // към кого е публикацията → кои линкове се броят за „видели“
   const targetsOf = useCallback((p: Post) => p.student_id
     ? (memberByStudent[p.student_id] && !memberByStudent[p.student_id].revokedAt ? [memberByStudent[p.student_id].id] : [])
-    : linkMembers.map(m => m.id), [memberByStudent, linkMembers])
+    : linkMembers.filter(m => !m.ifo).map(m => m.id), [memberByStudent, linkMembers])   // ИФО родителите не виждат общото за паралелката
 
   async function act(fn: () => Promise<any>, ok: string) {
     setBusy(true)

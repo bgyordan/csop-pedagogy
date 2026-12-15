@@ -123,10 +123,18 @@ export default async function RoomPage({ params }: { params: Promise<{ token: st
   }
   const isToday = showDate === today
 
+  // формата на детето (ИФО или дневна) за годината
+  const { data: enrF } = year?.id
+    ? await db.from('student_enrollments').select('education_form').eq('academic_year_id', year.id).eq('student_id', ctx.studentId).maybeSingle()
+    : { data: null }
+  const isIfo = (enrF as any)?.education_form === 'ifo'
+  const coudRoomIds = new Set(ctx.classRooms.filter(r => r.coud).map(r => r.roomId))
   const allPosts: P[] = [
     ...((oPosts as any).data || []).map((p: any) => ({ ...p, ref: `o:${p.id}`, src: 'o' as const, student_id: null })),
-    // насроченото родителят не вижда до часа; излязлото се подрежда по часа на излизане
+    // насроченото родителят не вижда до часа; излязлото се подрежда по часа на излизане.
+    // ИФО дете: от стаята на паралелката — само публикациите за него (общите за паралелката не са за него); ЦОУД — както е
     ...((cPosts as any).data || []).filter((p: any) => !p.publish_at || Date.parse(p.publish_at) <= Date.now())
+      .filter((p: any) => !isIfo || !!p.student_id || coudRoomIds.has(p.room_id))
       .map((p: any) => ({ ...p, created_at: p.publish_at && p.publish_at > p.created_at ? p.publish_at : p.created_at, ref: `c:${p.id}`, src: 'c' as const })),
   ]
   // ЦОУД (следобед) — отделно от сутрешните часове
