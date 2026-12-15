@@ -57,7 +57,14 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   ;(guardians || []).forEach((g: any) => { (gBy[g.student_id] = gBy[g.student_id] || []).push({ name: g.full_name, relation: g.relation, phone: g.phone }) })
   // единственият линк на всяко дете (null = SQL-ът за ОРЕС v2 още не е пуснат → старите линкове по стая)
   const links = await getStudentLinks(supabase, studentIds)
+  // ИФО децата (в стаята на паралелката): общите публикации за паралелката не са за тях — не се броят във „видели“
+  const ifoSet = new Set<string>()
+  if (!coudId && yearId && studentIds.length) {
+    const { data: ef } = await supabase.from('student_enrollments').select('student_id, education_form').eq('academic_year_id', yearId).in('student_id', studentIds)
+    ;(ef || []).forEach((e: any) => { if (e.education_form === 'ifo') ifoSet.add(e.student_id) })
+  }
   const members = (mem || []).map((m: any) => ({
+    ifo: ifoSet.has(m.student_id),
     id: m.id as string, studentId: m.student_id as string, token: m.token as string, revokedAt: m.revoked_at as string | null,
     link: links?.[m.student_id]?.token || null, linkRevoked: !!links?.[m.student_id]?.revoked,
     firstName: m.student?.first_name || '', name: `${m.student?.first_name || ''} ${m.student?.last_name || ''}`.trim(),
