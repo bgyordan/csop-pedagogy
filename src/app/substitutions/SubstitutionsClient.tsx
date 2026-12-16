@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { Search, Plus, X, Loader2, Check, ArrowRight, CalendarClock, UserX, Pencil, Trash2, ChevronDown, ChevronLeft, ChevronRight, Download, ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, FileText, Lock } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { cn } from '@/lib/utils'
-import { saveLeavePeriods, generateSubstitution, generatePartOrder, attachPartToMainOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
+import { saveLeavePeriods, generateSubstitution, prepareReissue, generatePartOrder, attachPartToMainOrder, reassignCoverage, markNoCover, undoNoCover, assignGapDays, getCoverDuties, getAssignments, saveAssignments, checkSubstituteOverlap, deleteSubstitution, getAbsentHours, getKtParts, saveKtParts, getSubstitutionOrder, type RegistryOrder } from './actions'
 import RegistryOrderPick from './RegistryOrderPick'
 import KtPartsEditor, { ktPartsError } from '@/components/KtPartsEditor'
 import type { KtPart } from '@/lib/kt'
@@ -319,7 +319,15 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pf, pt, pExtra])
   // при издадена заповед редакцията не се опростява — заповедта си остава
-  const editIssued = !!editId && !!(rows.find(x => x.id === editId)?.hasOrder || rows.find(x => x.id === editId)?.manualNumber)
+  const issuedRow = editId ? rows.find(x => x.id === editId) : null
+  const issuedRaw = !!editId && !!(issuedRow?.hasOrder || (issuedRow as any)?.manualNumber)
+  // Заповед, която още не е влязла в сила (заместването започва след днес) → по избор се отключва
+  // и се преиздава със СЪЩИЯ номер и дата. Без отпуск на периоди и без отделни заповеди за заместник на заместника.
+  const canReissue = issuedRaw && !!issuedRow?.hasOrder && !(issuedRow as any)?.manualNumber
+    && !!issuedRow && issuedRow.dateFrom > sofiaTodayIso() && !issuedRow.group && !(issuedRow.partOrders || []).length
+  const [reissue, setReissue] = useState(false)
+  const reissuing = reissue && canReissue
+  const editIssued = issuedRaw && !reissuing
   const eHoliday = !!editId && holidayOnly && !editIssued
   // редакция на колега, чиято длъжност не се замества (логопед, психолог, помощник) и няма заместник →
   // само отсъствие: без заместник, лекторски и заповед (както при „Ново отсъствие“)
@@ -807,6 +815,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   }
   function startEdit(r: SubRow) {
     setEditId(r.id)
+    setReissue(false)
     setDayMap({}); setSchoolDays([])
     loadAssigns(r.id)
     setEAbsent(absentIdByRow[r.id] || '')
@@ -871,6 +880,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     // „по образец“: смяната на назначения е сериозна — изрично потвърждение
     if (editRow?.contract && editRow.substituteId && eSub && eSub !== editRow.substituteId
       && !await confirmDialog(`Смени ${editRow.substituteName} с ${nameById(eSub)} като назначен на мястото на ${editRow.absentName}?\nАко ${editRow.substituteName} само отсъства за няколко дни — въведете отсъствие на нея/него в общия списък, без да сменяте този запис.`)) return
+    if (reissuing && (eSkip || eContract)) { toast('Новият период/колега не се замества със заповед — изтрийте заместването (номерът се освобождава като резервиран).', 'error'); return }
     const useMulti = multiOpen && !eSkip && !eContract
     const gapRuns = useMulti ? await confirmGaps(rows.find(x => x.id === editId)?.gapOk || []) : []
     if (gapRuns === false) return
@@ -920,7 +930,19 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     }
     // часовете, в които отсъстващият сам замества колеги (при редакция — заповедите се издават под реда на титуляря)
     const dutyRes = duties.length ? await applyDuties(eAbsent, false) : null
+    // преиздаване: същият номер и дата, нов текст → изтегля се новата заповед
+    let reissueMsg = ''
+    if (reissuing) {
+      const pr: any = await prepareReissue(editId)
+      const gr: any = pr?.error ? pr : await generateSubstitution(editId, eBsch ? true : eOverNorm, true)
+      if (gr?.error) reissueMsg = `Записано, но заповедта не се преиздаде: ${gr.error}`
+      else {
+        try { await generateSubstitutionOrder(gr.data) } catch { /* noop */ }
+        reissueMsg = `Заповед № ${gr.data?.orderNumber || ''} е преиздадена със същия номер — подпишете и качете новото копие`
+      }
+    }
     if (dutyRes?.errs.length) toast(dutyRes.errs.join(' · '), 'error')
+    else if (reissueMsg) toast(reissueMsg, reissueMsg.startsWith('Записано, но') ? 'error' : undefined)
     else toast(eExtra.length ? `Записано — ${eExtra.length + 1} периода, един заместник, една заповед` : 'Записът е обновен')
     router.refresh()   // части/конфликти (заместник на заместника) се смятат на сървъра
     closeEdit(); setESaving(false)
@@ -1559,11 +1581,23 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
               <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-2"><Pencil size={15} style={{ color: '#0f2240' }} /> Редакция на заместване</h3>
               <button onClick={closeEdit} className="p-1 rounded-lg text-slate-400 hover:text-slate-600"><X size={18} /></button>
             </div>
-            {editIssued && (() => { const er = rows.find(x => x.id === editId); const o = er ? orderRef(er) : null; return (
-              <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 text-xs text-emerald-900">
-                <Lock size={14} className="mt-0.5 shrink-0 text-emerald-700" />
-                <span>Заповед {o ? `№ ${o.full}` : ''} е издадена — отсъстващият, периодът, заместникът и видът заместване са заключени (издадена заповед не се пипа).
-                  За удължаване — <b className="font-medium">ново отсъствие</b>; за друг заместник за част от дните — „Поема“ от реда (нова заповед). Тук се сменят членът от КТ и данните за заповедта.</span>
+            {issuedRaw && (() => { const o = issuedRow ? orderRef(issuedRow) : null; return (
+              <div className={`px-3 py-2.5 rounded-xl border text-xs space-y-2 ${reissuing ? 'border-amber-200 bg-amber-50/60 text-amber-900' : 'border-emerald-200 bg-emerald-50/60 text-emerald-900'}`}>
+                <div className="flex items-start gap-2">
+                  {reissuing ? <Pencil size={14} className="mt-0.5 shrink-0 text-amber-700" /> : <Lock size={14} className="mt-0.5 shrink-0 text-emerald-700" />}
+                  {reissuing
+                    ? <span>Заповед {o ? `№ ${o.full}` : ''} още не е влязла в сила — променете каквото трябва и „Запази“. Заповедта се изтегля отново със <b className="font-medium">същия номер и дата</b>; качено подписано копие се маха — качете новото.</span>
+                    : <span>Заповед {o ? `№ ${o.full}` : ''} е издадена — отсъстващият, периодът, заместникът и видът заместване са заключени (издадена заповед не се пипа).
+                      За удължаване — <b className="font-medium">ново отсъствие</b>; за друг заместник за част от дните — „Поема“ от реда (нова заповед). Тук се сменят членът от КТ и данните за заповедта.</span>}
+                </div>
+                {canReissue && (
+                  <button type="button" onClick={() => setReissue(v => !v)} className="ml-6 inline-flex items-center gap-2 cursor-pointer select-none">
+                    <span className={`relative inline-block w-9 h-5 rounded-full transition-colors ${reissue ? 'bg-amber-500' : 'bg-slate-300'}`}>
+                      <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${reissue ? 'translate-x-4' : ''}`} />
+                    </span>
+                    <span className="text-[12px] text-slate-700">Промени и преиздай със същия номер</span>
+                  </button>
+                )}
               </div>
             ) })()}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
