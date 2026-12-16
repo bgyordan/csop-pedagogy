@@ -4,7 +4,7 @@ import { getLecturerOverview, getReviewDetail } from './review-actions'
 import { getMonthlyDeclarationFor } from '../substitutions/actions'
 import { loadLecturerOrders, orderText } from '@/lib/lecturer-orders'
 import { loadLecturerRates, effectiveRates } from '@/lib/lecturer-rates'
-import { loadCheckCuts, overCutKey } from '@/lib/lecturer-check-cuts'
+import { loadCheckCuts, loadOverRemoved, overCutKey } from '@/lib/lecturer-check-cuts'
 
 // „Отчитане лекторски“ — контролният лист по хартиените декларации.
 // Самата декларация е на хартия; тук се пазят само отметките: получена → ОК / несъответствие → изплатена.
@@ -20,6 +20,7 @@ export type CheckRow = {
   overPlanned: number; overDeclared: number; subBudget: number; subNp: number
   /** колко от часовете над норматив са ИФО (декларирани, ако има декларация; иначе по график) */
   overIfo: number
+  overHasDecl?: boolean   // подал е декларация (и с 0 часа — не се връщаме към графика)
   /** застъпвания — по ден („01.10: ИФО 1–3 (…) ↔ заместване ЦОУД №1: ЦОУД 1–3 (…)“) */
   clashes: string[]
   /** колко часа са платени два пъти */
@@ -54,7 +55,7 @@ export async function getCheckMonth(month: { from: string; to: string }, over: {
   ;(subRes.data || []).forEach((r: any) => { if (r.np + r.budget > 0) { const x = row(r); x.subBudget = r.budget; x.subNp = r.np; x.clashes = r.clashes || []; x.clashHours = r.clashHours || 0 } })
   if (over) (overRes.data || []).forEach((r: any) => {
     if (r.planned + r.declared > 0) {
-      const x = row(r); x.overPlanned = r.planned; x.overDeclared = r.declared; x.overIfo = r.declared ? r.ifoDeclared : r.ifoPlanned
+      const x = row(r); x.overPlanned = r.planned; x.overDeclared = r.declared; x.overHasDecl = !!r.hasDecl; x.overIfo = r.hasDecl ? r.ifoDeclared : r.ifoPlanned
       if (!x.clashes.length) { x.clashes = r.clashes || []; x.clashHours = r.clashHours || 0 }   // същите (един и същ преглед)
     }
   })
@@ -111,7 +112,7 @@ export async function getCellDetail(staffId: string, kind: CheckKind, from: stri
   const map: Record<string, DetailLine> = {}
   ;(d.over as any[]).forEach(s => s.dates.forEach((x: any) => {
     // още няма подадена декларация → редовете са графикът (не се задраскват); задраскват се дните в отсъствие и махнатите
-    const mark = x.absent ? 'absent' : x.cut ? 'cut' : !hasDecl || x.declared ? 'declared' : 'missing'
+    const mark = x.absent ? 'absent' : x.cut ? 'cut' : x.removed ? 'removed' : !hasDecl || x.declared ? 'declared' : 'missing'
     const key = `${x.date}|${s.holder}|${s.subject}|${mark}`
     const m = (map[key] = map[key] || { date: x.date.split('-').reverse().join('.'), cls: s.holder, subject: s.subject, hours: 0, mark, keys: [], day: x.date })
     m.hours++
@@ -213,12 +214,14 @@ export async function getOverDeclPreview(staffId: string, from: string, to: stri
   const fromDecl = Object.keys(declared).length > 0
   // махнатите при проверката не влизат и в разпечатката от деловодството
   const cut = (await loadCheckCuts(supabase, from, to, [staffId])).over[staffId] || new Set<string>()
+  // и махнатите от самия колега („Редакция“) — както в неговата декларация
+  const removed = (await loadOverRemoved(supabase, from, to, [staffId]))[staffId] || new Set<string>()
 
   const items = (slots || []).flatMap((s: any) => {
     const dates = (fromDecl
       ? (declared[s.id] || [])
       : (cal || []).filter((c: any) => c.day_of_week === s.day && c.date >= s.date_from && c.date <= s.date_to && !isAbsent(c.date)).map((c: any) => c.date)
-    ).filter((d: string) => !cut.has(overCutKey(s.id, d)))
+    ).filter((d: string) => !cut.has(overCutKey(s.id, d)) && !removed.has(overCutKey(s.id, d)))
     return dates.map((iso: string) => ({ iso, period: s.period, subject: s.subject?.name || '', holderType: s.holder_type || '', holderLabel: s.holder_label || '', validFrom: s.date_from, validTo: s.date_to }))
   })
   if (!items.length) return { error: 'Няма часове над норматив за този период' }
@@ -261,7 +264,7 @@ export async function getDeclOverview(from: string, to: string): Promise<{ error
     const x = row(r.staffId, r.name, r.position)
     if (r.subNp > 0) x.hours.np = r.subNp
     if (r.subBudget > 0) x.hours.budget = r.subBudget
-    const ov = (r.overDeclared || r.overPlanned) - (r.overIfo || 0)
+    const ov = (r.overHasDecl ? r.overDeclared : r.overPlanned) - (r.overIfo || 0)
     if (ov > 0) x.hours.over = ov
     if (r.overIfo > 0) x.hours.ifo = r.overIfo
     x.clashes = r.clashHours || 0

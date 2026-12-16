@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getSubstitutionHoursByStaff } from '../substitutions/actions'
 import { findClashes, type ClashItem } from '@/lib/lecturer-clash'
-import { loadCheckCuts, overCutKey } from '@/lib/lecturer-check-cuts'
+import { loadCheckCuts, loadOverRemoved, overCutKey } from '@/lib/lecturer-check-cuts'
 
 // Потвърждава декларация (submitted -> verified)
 export async function verifyDeclaration(declId: string) {
@@ -87,7 +87,9 @@ export async function getLecturerOverview(first: string, last: string) {
   const slotById: Record<string, any> = Object.fromEntries((slots || []).map((s: any) => [s.id, s]))
   const plannedDates: Record<string, string[]> = {}   // slotId → дати по график (без отсъствията и махнатите при проверката)
   const cutOver = (await loadCheckCuts(supabase, first, last)).over
-  const isCut = (staffId: string, slotId: string, d: string) => !!cutOver[staffId]?.has(overCutKey(slotId, d))
+  // и махнатите от самия колега („Редакция“) — не са взети, не се броят
+  const removedOver = await loadOverRemoved(supabase, first, last)
+  const isCut = (staffId: string, slotId: string, d: string) => !!cutOver[staffId]?.has(overCutKey(slotId, d)) || !!removedOver[staffId]?.has(overCutKey(slotId, d))
   ;(slots || []).forEach((s: any) => {
     const ds = days.filter(c => c.day_of_week === s.day && c.date >= s.date_from && c.date <= s.date_to && !isAbsent(s.staff_id, c.date) && !isCut(s.staff_id, s.id, c.date)).map(c => c.date)
     plannedDates[s.id] = ds
@@ -178,6 +180,8 @@ export async function getReviewDetail(staffId: string, first: string, last: stri
 
   // махнатите при проверката (деловодството)
   const cutSet = (await loadCheckCuts(supabase, first, last, [staffId])).over[staffId] || new Set<string>()
+  // махнатите от самия колега („Редакция“)
+  const removedSet = (await loadOverRemoved(supabase, first, last, [staffId]))[staffId] || new Set<string>()
   // декларираните дати по час от заповедта
   const { data: decls } = await supabase.from('lecturer_declarations')
     .select('entries').eq('staff_id', staffId).lte('period_from', last).gte('period_to', first)
@@ -195,7 +199,7 @@ export async function getReviewDetail(staffId: string, first: string, last: stri
     const dec = declared[s.id] || new Set<string>()
     return {
       slotId: s.id, day: s.day, period: s.period, subject: s.subject?.name || '', holder: s.holder_label || '',
-      dates: inRange.map(c => ({ date: c.date, absent: isAbsent(c.date), declared: dec.has(c.date), cut: cutSet.has(overCutKey(s.id, c.date)) })),
+      dates: inRange.map(c => ({ date: c.date, absent: isAbsent(c.date), declared: dec.has(c.date), cut: cutSet.has(overCutKey(s.id, c.date)), removed: removedSet.has(overCutKey(s.id, c.date)) })),
     }
   }).filter(x => x.dates.length > 0)
 
