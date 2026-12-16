@@ -698,6 +698,38 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
     },
   }
 }
+// ── ПРЕИЗДАВАНЕ НА ИЗДАДЕНА ЗАПОВЕД ──
+// По избор от редакцията (и при вече започнало заместване) → след нея заповедта се изтегля отново със СЪЩИЯ номер и дата
+// (generateSubstitution вижда, че е издадена, и не взима нов номер). Тук: записът в регистъра следва новото
+// (заглавие, описание), старото подписано копие се маха, а новото разпределение по дни се връзва към заповедта.
+export async function prepareReissue(substitutionId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Не сте влезли' }
+  const denied = await denyUnlessRole(supabase, SUBS_ROLES)
+  if (denied) return { error: denied }
+  const { data: sub } = await supabase.from('substitutions')
+    .select(`date_from, date_to, substitution_order_id, manual_order_number,
+      absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name),
+      sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`)
+    .eq('id', substitutionId).single()
+  if (!sub) return { error: 'Заместването не е намерено' }
+  // ръчен номер (деловодството) → в регистъра на JORDAN няма запис; Word излиза пак с ръчния номер
+  if (!sub.substitution_order_id) return (sub as any).manual_order_number ? { success: true } : { error: 'Заместването няма издадена заповед' }
+  const nm = (p: any) => (p ? `${p.first_name} ${p.last_name}` : '')
+  const d = (iso: string) => iso.split('-').reverse().join('.')
+  const { error } = await supabase.from('orders').update({
+    title: `Заповед за заместване на ${nm(sub.absent)}`,
+    description: `Заместник: ${nm(sub.sub)}, период ${d(sub.date_from)}–${d(sub.date_to)} (преиздадена)`,
+    file_url: null, file_name: null,
+  }).eq('id', sub.substitution_order_id)
+  if (error) return { error: 'Регистърът не се обнови: ' + error.message }
+  await supabase.from('substitution_assignments').update({ order_id: sub.substitution_order_id }).eq('substitution_id', substitutionId).is('order_id', null)
+  revalidatePath('/substitutions')
+  revalidatePath('/orders')
+  return { success: true }
+}
+
 // ── ЗАМЕСТНИК НА ЗАМЕСТНИКА ──
 // Заместникът се разболява/отсъства по време на заместване: дните му в това заместване минават към друг човек.
 // Заместването си остава на титуляря (неговият член от КТ, НП, заповед за отпуск) — сменя се само кой поема дните.
