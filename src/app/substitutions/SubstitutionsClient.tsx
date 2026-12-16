@@ -321,10 +321,9 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
   // при издадена заповед редакцията не се опростява — заповедта си остава
   const issuedRow = editId ? rows.find(x => x.id === editId) : null
   const issuedRaw = !!editId && !!(issuedRow?.hasOrder || (issuedRow as any)?.manualNumber)
-  // Заповед, която още не е влязла в сила (заместването започва след днес) → по избор се отключва
-  // и се преиздава със СЪЩИЯ номер и дата. Без отпуск на периоди и без отделни заповеди за заместник на заместника.
-  const canReissue = issuedRaw && !!issuedRow?.hasOrder && !(issuedRow as any)?.manualNumber
-    && !!issuedRow && issuedRow.dateFrom > sofiaTodayIso() && !issuedRow.group && !(issuedRow.partOrders || []).length
+  // Издадена заповед → по избор се отключва и се преиздава със СЪЩИЯ номер и дата (и при вече започнало заместване —
+  // деловодството решава). Само без отделни заповеди за заместник на заместника (те са към старото разпределение).
+  const canReissue = issuedRaw && !!issuedRow && !(issuedRow.partOrders || []).length
   const [reissue, setReissue] = useState(false)
   const reissuing = reissue && canReissue
   const editIssued = issuedRaw && !reissuing
@@ -1586,7 +1585,7 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
                 <div className="flex items-start gap-2">
                   {reissuing ? <Pencil size={14} className="mt-0.5 shrink-0 text-amber-700" /> : <Lock size={14} className="mt-0.5 shrink-0 text-emerald-700" />}
                   {reissuing
-                    ? <span>Заповед {o ? `№ ${o.full}` : ''} още не е влязла в сила — променете каквото трябва и „Запази“. Заповедта се изтегля отново със <b className="font-medium">същия номер и дата</b>; качено подписано копие се маха — качете новото.</span>
+                    ? <span>Преиздаване на заповед {o ? `№ ${o.full}` : ''} — променете каквото трябва и „Запази“. Заповедта се изтегля отново със <b className="font-medium">същия номер и дата</b>; качено подписано копие се маха — качете новото.</span>
                     : <span>Заповед {o ? `№ ${o.full}` : ''} е издадена — отсъстващият, периодът, заместникът и видът заместване са заключени (издадена заповед не се пипа).
                       За удължаване — <b className="font-medium">ново отсъствие</b>; за друг заместник за част от дните — „Поема“ от реда (нова заповед). Тук се сменят членът от КТ и данните за заповедта.</span>}
                 </div>

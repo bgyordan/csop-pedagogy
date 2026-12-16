@@ -698,8 +698,8 @@ export async function generateSubstitution(substitutionId: string, overNorm: boo
     },
   }
 }
-// ── ПРЕИЗДАВАНЕ НА ЗАПОВЕД, КОЯТО ОЩЕ НЕ Е В СИЛА ──
-// Заместването започва след днес → след редакцията заповедта се изтегля отново със СЪЩИЯ номер и дата
+// ── ПРЕИЗДАВАНЕ НА ИЗДАДЕНА ЗАПОВЕД ──
+// По избор от редакцията (и при вече започнало заместване) → след нея заповедта се изтегля отново със СЪЩИЯ номер и дата
 // (generateSubstitution вижда, че е издадена, и не взима нов номер). Тук: записът в регистъра следва новото
 // (заглавие, описание), старото подписано копие се маха, а новото разпределение по дни се връзва към заповедта.
 export async function prepareReissue(substitutionId: string) {
@@ -709,12 +709,13 @@ export async function prepareReissue(substitutionId: string) {
   const denied = await denyUnlessRole(supabase, SUBS_ROLES)
   if (denied) return { error: denied }
   const { data: sub } = await supabase.from('substitutions')
-    .select(`date_from, date_to, substitution_order_id,
+    .select(`date_from, date_to, substitution_order_id, manual_order_number,
       absent:staff_profiles!substitutions_absent_staff_id_fkey(first_name, last_name),
       sub:staff_profiles!substitutions_substitute_staff_id_fkey(first_name, last_name)`)
     .eq('id', substitutionId).single()
-  if (!sub?.substitution_order_id) return { error: 'Заместването няма издадена заповед' }
-  if (sub.date_from <= sofiaToday()) return { error: 'Заповедта вече е в сила — преиздава се само заповед за бъдещ период' }
+  if (!sub) return { error: 'Заместването не е намерено' }
+  // ръчен номер (деловодството) → в регистъра на JORDAN няма запис; Word излиза пак с ръчния номер
+  if (!sub.substitution_order_id) return (sub as any).manual_order_number ? { success: true } : { error: 'Заместването няма издадена заповед' }
   const nm = (p: any) => (p ? `${p.first_name} ${p.last_name}` : '')
   const d = (iso: string) => iso.split('-').reverse().join('.')
   const { error } = await supabase.from('orders').update({
