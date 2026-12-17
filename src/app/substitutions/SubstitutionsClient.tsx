@@ -455,16 +455,38 @@ export default function SubstitutionsClient({ rows: initial, staff, years = [], 
     return () => { off = true; clearTimeout(tm) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ovKey])
-  const overlapBox = overlap && (
+  // „Знам“: застъпването със собствените часове е съзнателно (съвместяване, напр. вътрешно заместване) —
+  // помни се за заместването и не се показва като предупреждение. Двойно платен час („вече замества“) няма „Знам“.
+  const [overlapAck, setOverlapAck] = useState<Record<string, boolean>>({})
+  const ackKey = editId || ('new|' + ovKey)   // ново отсъствие: „Знам“ важи за тези хора и дати
+  const overlapDouble = !!overlap?.conflicts.some(c => c.includes('вече замества'))
+  const overlapKnown = !overlapDouble && (overlapAck[ackKey] ?? (editId ? !!rows.find(x => x.id === editId)?.overlapOk : false))
+  async function ackOverlap(v: boolean) {
+    setOverlapAck(p => ({ ...p, [ackKey]: v }))
+    if (!editId) return
+    const { error } = await supabase.from('substitutions').update({ overlap_ok: v }).eq('id', editId)
+    if (error) toast('„Знам“ важи само сега — за да се помни, пуснете SQL файла 2026-12-17_substitution_overlap_ok.sql', 'error')
+    else setRows(prev => prev.map(r => r.id === editId ? { ...r, overlapOk: v } : r))
+  }
+  const overlapBox = overlap && (overlapKnown ? (
+    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-[12px]">
+      <Check size={13} className="text-emerald-600 shrink-0" />
+      <span className="flex-1">Застъпване със собствените часове на заместника ({overlap.total} {overlap.total === 1 ? 'ден' : 'дни'}) — известно, съвместяване.</span>
+      <button type="button" onClick={() => ackOverlap(false)} className="text-slate-400 hover:text-[#0f2240] underline decoration-dotted">покажи</button>
+    </div>
+  ) : (
     <div className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px] space-y-0.5">
       <div className="font-medium">Заместникът има свои часове или друго заместване по същото време ({overlap.total} {overlap.total === 1 ? 'ден' : 'дни'}):</div>
       {overlap.conflicts.map((c, i) => <div key={i}>· {c}</div>)}
       {overlap.total > overlap.conflicts.length && <div>· … и още {overlap.total - overlap.conflicts.length}</div>}
       {overlap.conflicts.some(c => c.includes('вече замества'))
         ? <div className="text-amber-900 font-medium pt-0.5">Две замествания в един и същ час не може да се платят и двете — сменете заместника или часовете.</div>
-        : <div className="text-amber-700/80 pt-0.5">Може да е нормално (замества до обяд, после си води часовете) — провери и реши.</div>}
+        : <div className="flex items-center gap-3 pt-0.5">
+            <span className="text-amber-700/80 flex-1">Може да е нормално (замества до обяд, после си води часовете; при вътрешно заместване — съвместяване) — провери и реши.</span>
+            <button type="button" onClick={() => ackOverlap(true)} className="shrink-0 px-3 py-1 rounded-lg border border-amber-300 bg-white text-amber-900 font-medium hover:bg-amber-100">Знам</button>
+          </div>}
     </div>
-  )
+  ))
 
   // заместникът вече замества друг колега в същия час → един час, платен два пъти; само след изрично потвърждение
   async function confirmDoublePay() {

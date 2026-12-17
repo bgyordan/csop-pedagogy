@@ -33,6 +33,7 @@ export interface SubRow {
   createdAt?: string | null
   /** заместване „по споразумение“ (доп. споразумение до завръщане) — без лекторски и заповед */
   contract?: boolean
+  overlapOk?: boolean   // застъпването със собствените часове на заместника е потвърдено „Знам“ (съвместяване)
   /** № / дата на споразумението */
   contractNote?: string | null
   // няколко заместника — периоди по заместник (празно = един заместник)
@@ -260,10 +261,11 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
   // (и със записан заместник, ако заповедта още не е издадена — заповед за неучебни дни е без нито един час).
   // Тук се броят и учебните дни на всеки период (за колоната „Период“).
   const finite = rows.filter(r => !isOpenEnd(r.dateTo))
+  const calDays: { date: string; is_school_day: boolean }[] = []
   if (finite.length) {
     const lo = finite.reduce((m, r) => r.dateFrom < m ? r.dateFrom : m, finite[0].dateFrom)
     const hi = finite.reduce((m, r) => r.dateTo > m ? r.dateTo : m, finite[0].dateTo)
-    const days: { date: string; is_school_day: boolean }[] = []
+    const days = calDays
     for (let off = 0; ; off += 1000) {
       const { data: cal } = await supabase.from('academic_calendar_days').select('date, is_school_day')
         .gte('date', lo).lte('date', hi).order('date').range(off, off + 999)
@@ -277,6 +279,26 @@ export default async function SubstitutionsPage({ searchParams }: { searchParams
       if (!r.hasOrder && !r.manualNumber) r.noSchoolDays = inR.length > 0 && school === 0
     })
   }
+
+  // „Заместникът отсъства“ — само в УЧЕБНИ дни: ако и заместникът е в отпуск в неучебни дни
+  // (напр. 29–31.12, коледна ваканция), няма часове за поемане → не е проблем и не вади реда в „Без заместник“.
+  // Дни, за които календарът мълчи (стара година), остават както са.
+  if (calDays.length) {
+    const cal = new Map(calDays.map(d => [d.date, d.is_school_day]))
+    rows.forEach(r => {
+      r.conflicts = r.conflicts.flatMap(c => {
+        const ds: string[] = []
+        for (let d = c.from; d <= c.to; d = dayAfter(d)) ds.push(d)
+        if (ds.some(d => !cal.has(d))) return [c]
+        const school = ds.filter(d => cal.get(d))
+        return school.length ? [{ ...c, from: school[0], to: school[school.length - 1] }] : []
+      })
+    })
+  }
+
+  // потвърдено „Знам“ застъпване със собствените часове (преди SQL файла 2026-12-17 — няма такива)
+  const okRes = await supabase.from('substitutions').select('id').eq('overlap_ok', true)
+  if (!okRes.error) { const ok = new Set((okRes.data || []).map((x: any) => x.id)); rows.forEach(r => { if (ok.has(r.id)) r.overlapOk = true }) }
 
   // Дни без заместник — само при разпределение по дни (един заместник покрива целия период),
   // с крайна дата и в текущата учебна година (часовете се четат от текущото разписание)
