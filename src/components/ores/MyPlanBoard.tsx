@@ -39,7 +39,7 @@ export default function MyPlanBoard({ today, start }: { today: string; start?: s
   const ready = cells.filter(c => c.status !== 'none').length
 
   return (
-    <section className="mt-6 bg-white rounded-2xl border border-slate-200 shadow-sm" aria-label="Моят план">
+    <section id="my-plan" className="mt-6 scroll-mt-4 bg-white rounded-2xl border border-slate-200 shadow-sm" aria-label="Моят план">
       <div className="flex flex-wrap items-center gap-2 px-5 pt-4 pb-3 border-b border-slate-100">
         <CalendarRange size={17} className="text-violet-600" />
         <h2 className="text-[15px] text-[#0f2240]">Моят план</h2>

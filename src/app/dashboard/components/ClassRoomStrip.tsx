@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { actingFor, coversFor } from '@/lib/acting'
-import { Users, ArrowRight } from 'lucide-react'
+import { Users, ArrowRight, CalendarRange } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { classLabel, coudLabel, isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds, sofiaDayStartISO } from '@/lib/class-rooms'
 import { todaySofia } from '@/lib/ores'
@@ -18,8 +18,9 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   // „*“ — и стаите на ЦОУД групите (coud_group_id), ако SQL-ът за тях е пуснат
   const { data: rooms, error } = await supabase.from('class_rooms')
     .select('*, class:classes(name)').lte('from_date', today).gte('to_date', today).is('closed_at', null)
-  if (error || !rooms?.length) return null
   const manager = isManagerRole(profile.role)
+  // днес няма отворени стаи — но може да предстоят (до 14 дни): подкана да се подготви предварително
+  if (error || !rooms?.length) return error ? null : <UpcomingInvite profile={profile} currentYearId={currentYearId} today={today} manager={manager} />
   let list = (rooms as any[]).filter(r => isClassRoomActive(r, today))
   if (!manager) {
     const act = (await actingFor(profile.id)).ids
@@ -91,5 +92,70 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
         })}
       </div>
     </div>
+  )
+}
+
+// ── Предстоящо онлайн обучение: подкана към „Моят план“ (и към линковете за класните) ──
+const DAYS = ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота']
+const dmy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
+const dayWord = (iso: string, today: string) => {
+  const t = new Date(`${today}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + 1)
+  if (iso === t.toISOString().slice(0, 10)) return `утре, ${dmy(iso)}`
+  return `${DAYS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${dmy(iso)}`
+}
+
+async function UpcomingInvite({ profile, currentYearId, today, manager }: { profile: { id: string; role: string }; currentYearId: string; today: string; manager: boolean }) {
+  const supabase = await createClient()
+  const horizon = (() => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 14); return d.toISOString().slice(0, 10) })()
+  const { data: up, error } = await supabase.from('class_rooms').select('*').gt('from_date', today).lte('from_date', horizon).is('closed_at', null)
+  if (error || !up?.length) return null
+  let list = up as any[]
+  let isClassTeacher = false
+  if (!manager) {
+    const act = (await actingFor(profile.id)).ids
+    const from = list.map(r => r.from_date).sort()[0]
+    const to = list.map(r => r.to_date).sort().pop()
+    const covers = await coversFor(act, from, to)
+    const [mine, myCoud, { data: ct }] = await Promise.all([
+      myClassIds(supabase, profile.id, currentYearId, [...act, ...covers.map(c => c.absentId)]),
+      myCoudGroupIds(supabase, currentYearId, act),
+      supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', currentYearId),
+    ])
+    list = list.filter(r => (r.class_id ? mine.has(r.class_id) : myCoud.has(r.coud_group_id)))
+    const myCt = new Set(((ct || []) as any[]).map(x => x.class_id))
+    isClassTeacher = list.some(r => r.class_id && myCt.has(r.class_id)) || list.some(r => r.coud_group_id && myCoud.has(r.coud_group_id))
+  }
+  if (!list.length) return null
+  const from = list.map(r => r.from_date).sort()[0]
+  const to = list.map(r => r.to_date).sort().pop() as string
+  return (
+    <section aria-label="Предстоящо онлайн обучение"
+      className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-sky-50 px-5 py-4 shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="w-11 h-11 rounded-2xl bg-white ring-1 ring-violet-200 flex items-center justify-center shrink-0">
+          <CalendarRange size={20} className="text-violet-600" />
+        </div>
+        <div className="flex-1 min-w-[240px]">
+          <div className="text-[15.5px] text-[#0f2240]">
+            Онлайн обучение от <span className="text-violet-800">{dayWord(from, today)}</span>{to !== from ? <> до {dayWord(to, today)}</> : null}
+          </div>
+          <p className="text-[13px] text-slate-600 mt-0.5">
+            {manager
+              ? `Стаите са отворени (${list.length}). Колегите вече могат да подготвят и насрочват материали — родителите ги виждат в деня на часа.`
+              : 'Подгответе материалите предварително — с „Насрочи“ родителите ги виждат в деня на часа. Терапевти и ИФО — всяко дете поотделно, в „Моят план“.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {isClassTeacher && (
+            <Link href="/rooms/links" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white ring-1 ring-violet-200 text-[13px] text-violet-800 hover:ring-violet-400">
+              <Users size={14} /> Линкове за родителите
+            </Link>
+          )}
+          <Link href="/rooms#my-plan" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-[13.5px] hover:opacity-90" style={{ backgroundColor: '#5b4bd1' }}>
+            {manager ? 'Към онлайн стаите' : 'Подготви в „Моят план“'} <ArrowRight size={14} />
+          </Link>
+        </div>
+      </div>
+    </section>
   )
 }
