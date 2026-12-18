@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { actingFor } from '@/lib/acting'
+import { actingFor, coversFor } from '@/lib/acting'
 import { Users, ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { classLabel, coudLabel, isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds, sofiaDayStartISO } from '@/lib/class-rooms'
@@ -23,7 +23,8 @@ export default async function ClassRoomStrip({ profile, currentYearId }: { profi
   let list = (rooms as any[]).filter(r => isClassRoomActive(r, today))
   if (!manager) {
     const act = (await actingFor(profile.id)).ids
-    const [mine, myCoud] = await Promise.all([myClassIds(supabase, profile.id, currentYearId, act), myCoudGroupIds(supabase, currentYearId, act)])
+    const covers = await coversFor(act, today, today)   // днешните ми обикновени замествания — и стаите на отсъстващия
+    const [mine, myCoud] = await Promise.all([myClassIds(supabase, profile.id, currentYearId, [...act, ...covers.map(c => c.absentId)]), myCoudGroupIds(supabase, currentYearId, act)])
     list = list.filter(r => (r.class_id ? mine.has(r.class_id) : myCoud.has(r.coud_group_id)))
   }
   if (!list.length) return null

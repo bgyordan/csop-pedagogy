@@ -3,7 +3,8 @@
 // и правата — кой може да пише (всички педагогически), кой управлява линковете (класният и ръководството).
 
 import { redirect, notFound } from 'next/navigation'
-import { actingFor } from '@/lib/acting'
+import { actingFor, coversFor } from '@/lib/acting'
+import { asMine } from '@/lib/covers'
 import { createClient } from '@/lib/supabase/server'
 import { BackButton } from '@/components/ui/BackButton'
 import { isClassRoomActive, isManagerRole, myClassIds, myCoudGroupIds } from '@/lib/class-rooms'
@@ -29,6 +30,8 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   const isManager = isManagerRole(profile.role)
   const yearId = (room as any).academic_year_id || ''
   const act = (await actingFor(profile.id)).ids
+  // обикновените ми замествания в периода на стаята — часовете на отсъстващия стават мои за тези дни
+  const covers = await coversFor(act, (room as any).from_date, (room as any).to_date)
   let coudName = ''
   let canManage = isManager
   if (coudId) {
@@ -40,7 +43,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
     canManage = isManager || mineG
   } else {
     if (!isManager) {
-      const mine = await myClassIds(supabase, profile.id, yearId, act)
+      const mine = await myClassIds(supabase, profile.id, yearId, [...act, ...covers.map(c => c.absentId)])
       if (!mine.has(room.class_id)) redirect('/rooms')
     }
     const { data: ct } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).in('staff_id', act).limit(1)
@@ -109,7 +112,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
     // дошли от „Моят план“ / „План“ за по-далечен ден — и този ден, за да се намери часът (дете, предмет)
     const want = (sp.l || '').split('|')[0]
     if (/^\d{4}-\d{2}-\d{2}$/.test(want) && !dates.includes(want) && want >= room.from_date && want <= room.to_date) dates.push(want)
-    days = await Promise.all(dates.map(async date => ({ date, lessons: applyRegime(await classProgram(supabase, { classId: room.class_id, yearId, date, kids }), regimeOf(room)) })))
+    days = await Promise.all(dates.map(async date => ({ date, lessons: asMine(applyRegime(await classProgram(supabase, { classId: room.class_id, yearId, date, kids }), regimeOf(room)), covers, profile.id) })))
   }
 
   return (

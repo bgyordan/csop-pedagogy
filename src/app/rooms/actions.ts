@@ -13,7 +13,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { isManagerRole, myClassIds } from '@/lib/class-rooms'
-import { actingFor } from '@/lib/acting'
+import { actingFor, coversFor } from '@/lib/acting'
+import { asMine, coverMatch } from '@/lib/covers'
 import { todaySofia } from '@/lib/ores'
 import { applyRegime, classProgram, coverLessons, dayInfo, kidsWithForm, lessonKey, regimeOf } from '@/lib/ores-day'
 
@@ -241,10 +242,12 @@ export async function getRoomWeek(roomId: string, monday: string) {
   const { data: mem } = await supabase.from('class_room_members').select('student_id, revoked_at').eq('room_id', roomId)
   const ids = ((mem || []) as any[]).filter(m => !m.revoked_at).map(m => m.student_id as string)
   const kids = !r.coud_group_id && r.academic_year_id ? await kidsWithForm(supabase, r.academic_year_id, ids) : []
+  // обикновените ми замествания през седмицата — часовете на отсъстващия като мои
+  const covers = dates.length ? await coversFor((await actingFor(profile.id)).ids, dates[0], dates[dates.length - 1]) : []
   const days = await Promise.all(dates.map(async date => {
     const { schoolDay } = await dayInfo(supabase, date)
     const lessons = schoolDay && !r.coud_group_id && r.academic_year_id
-      ? applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: r.academic_year_id, date, kids }), regime)
+      ? asMine(applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: r.academic_year_id, date, kids }), regime), covers, profile.id)
       : []
     return { date, school: schoolDay, lessons }
   }))
@@ -256,6 +259,7 @@ export async function getRoomWeek(roomId: string, monday: string) {
 export type MyPlanCell = {
   roomId: string; roomName: string; date: string; key: string; label: string; time: string; start: number
   subject: string; childName: string | null; kind: string; status: 'none' | 'scheduled' | 'published'; at: string | null; topic: string | null
+  coverFor?: string | null   // заместване за … (обикновено заместване)
 }
 export async function getMyWeek(monday: string) {
   const { supabase, profile } = await me()
@@ -265,7 +269,8 @@ export async function getMyWeek(monday: string) {
   const act = (await actingFor(profile.id)).ids
   const { data: year } = await supabase.from('academic_years').select('id').eq('is_current', true).single()
   const yearId = year?.id || ''
-  const mine = await myClassIds(supabase, profile.id, yearId, act)
+  const covers = await coversFor(act, monday, friday)
+  const mine = await myClassIds(supabase, profile.id, yearId, [...act, ...covers.map(c => c.absentId)])
   // стаите на паралелките, отворени (или предстоящи) през седмицата
   const { data: rooms } = await supabase.from('class_rooms').select('*, class:classes(name)')
     .is('closed_at', null).lte('from_date', friday).gte('to_date', monday)
@@ -304,9 +309,12 @@ export async function getMyWeek(monday: string) {
     const roomPosts = (posts as any[]).filter(p => p.room_id === r.id)
     await Promise.all(dates.map(async (date, i) => {
       if (!info[i].schoolDay || date < r.from_date || date > r.to_date) return
-      const lessons = applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: r.academic_year_id || yearId, date, kids }), regime)
+      const raw = applyRegime(await classProgram(supabase, { classId: r.class_id, yearId: r.academic_year_id || yearId, date, kids }), regime)
+      const lessons = asMine(raw, covers, profile.id)
       const cov = coverLessons(lessons, roomPosts)
-      lessons.filter(l => l.staffId && act.includes(l.staffId)).forEach(l => {
+      lessons.filter(l => l.staffId && (act.includes(l.staffId) || l.staffId === profile.id)).forEach(l => {
+        const orig = raw[lessons.indexOf(l)]
+        const coverFor = orig && orig.staffId !== l.staffId ? coverMatch(covers, orig.staffId, date, l.period)?.absentName || null : null
         const c = cov.get(l)!
         const ps = [...c.own, ...c.day] as any[]
         const sched = ps.length > 0 && ps.every(p => p.publish_at && Date.parse(p.publish_at) > now)
@@ -314,7 +322,7 @@ export async function getMyWeek(monday: string) {
           roomId: r.id, roomName: r.class?.name || '', date, key: lessonKey(l), label: l.label, time: l.time, start: l.start,
           subject: l.subject, childName: l.studentId ? kidName[l.studentId] || null : null, kind: l.kind,
           status: !ps.length ? 'none' : sched ? 'scheduled' : 'published',
-          at: sched ? ps.map(p => p.publish_at).sort()[0] : null, topic: ps.find(p => p.topic)?.topic || null,
+          at: sched ? ps.map(p => p.publish_at).sort()[0] : null, topic: ps.find(p => p.topic)?.topic || null, coverFor,
         })
       })
     }))

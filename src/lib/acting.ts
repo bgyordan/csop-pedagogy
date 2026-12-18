@@ -71,3 +71,28 @@ const span = (from: string, to: string) => to >= '2099-01-01' ? `от ${dm(from)
 export const actingNote = (a: Acting) => a.titulars.length
   ? `По образец на мястото на ${a.titulars.map(t => `${t.name} (${span(t.from, t.to)})`).join(', ')}: за периода графикът и децата на титуляря са ваши.`
   : ''
+
+// ── Обикновени замествания (cover_type = null) на колегата за периода — за онлайн стаите ──
+// „По образец“ (contract) вече е в actingFor; тук — заместването на отделни дни / часове.
+export async function coversFor(staffIds: string[], from: string, to: string): Promise<import('./covers').Cover[]> {
+  if (!staffIds.length) return []
+  const db = createAdminClient()
+  const [single, multi] = await Promise.all([
+    db.from('substitutions').select('absent_staff_id, date_from, date_to, cover_type')
+      .in('substitute_staff_id', staffIds).lte('date_from', to).gte('date_to', from),
+    db.from('substitution_assignments').select('date_from, date_to, periods, sub:substitutions(absent_staff_id, cover_type)')
+      .in('substitute_staff_id', staffIds).lte('date_from', to).gte('date_to', from),
+  ])
+  const out: import('./covers').Cover[] = []
+  ;((single.data || []) as any[]).filter(r => r.cover_type !== 'contract' && r.absent_staff_id)
+    .forEach(r => out.push({ absentId: r.absent_staff_id, absentName: '', from: r.date_from, to: r.date_to, periods: null }))
+  ;((multi.data || []) as any[]).filter(r => r.sub?.absent_staff_id && r.sub.cover_type !== 'contract')
+    .forEach(r => out.push({ absentId: r.sub.absent_staff_id, absentName: '', from: r.date_from, to: r.date_to, periods: r.periods?.length ? r.periods : null }))
+  const mine = out.filter(c => !staffIds.includes(c.absentId))
+  if (mine.length) {
+    const { data: ppl } = await db.from('staff_profiles').select('id, first_name, last_name').in('id', Array.from(new Set(mine.map(c => c.absentId))))
+    const nm: Record<string, string> = Object.fromEntries((ppl || []).map((p: any) => [p.id, `${p.first_name} ${p.last_name}`]))
+    mine.forEach(c => { c.absentName = nm[c.absentId] || 'колега' })
+  }
+  return mine
+}
