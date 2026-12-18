@@ -81,6 +81,7 @@ export default function MyPlanBoard({ today, start }: { today: string; start?: s
                               <span className="ml-auto shrink-0 tabular-nums opacity-75">{c.time.split('–')[0]}</span>
                             </div>
                             <div className="text-[11px] opacity-75 truncate">{c.childName ? `${c.subject} · ` : ''}{classLabel(c.roomName)}</div>
+                            {c.coverFor && <div className="text-[11px] text-violet-700 truncate">заместване за {c.coverFor}</div>}
                             {c.topic && <div className="text-[11.5px] truncate mt-0.5">{c.topic}</div>}
                             <div className="flex items-center gap-1 text-[11px] mt-0.5 opacity-80">
                               {c.status === 'none' ? <><Plus size={11} /> {past ? 'няма' : 'подготви'}</>

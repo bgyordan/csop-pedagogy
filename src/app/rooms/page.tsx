@@ -4,7 +4,7 @@
 // Отворена стая = материали за цялата паралелка + личен линк за родителя на всяко дете (виж /rooms/[id]).
 
 import Link from 'next/link'
-import { actingFor } from '@/lib/acting'
+import { actingFor, coversFor } from '@/lib/acting'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { MonitorSmartphone, ArrowRight, CircleAlert, MessageCircle, Eye, FileText, Video, Clock, Sun, Link2 } from 'lucide-react'
@@ -12,7 +12,8 @@ import { classLabel, coudLabel, isClassRoomActive, isManagerRole, myClassIds, my
 import { todaySofia } from '@/lib/ores'
 import OpenRoomsPanel from './OpenRoomsPanel'
 import { oresLessonsToday, type RoomCoverage, type TodayLesson } from '@/lib/ores-today'
-import { wholeDayKey } from '@/lib/ores-day'
+import { lessonKey, wholeDayKey } from '@/lib/ores-day'
+import { coverMatch } from '@/lib/covers'
 import MyPlanBoard from '@/components/ores/MyPlanBoard'
 export const dynamic = 'force-dynamic'
 
@@ -70,15 +71,26 @@ export default async function RoomsPage() {
   const { data: ctRows } = isManager ? { data: [] as any[] } : await supabase.from('class_teacher_assignments').select('class_id').in('staff_id', act).eq('academic_year_id', year?.id || '').limit(1)
   const myCoud = isManager ? new Set<string>() : await myCoudGroupIds(supabase, year?.id || '', act)
   const showLinks = isManager || (ctRows || []).length > 0 || myCoud.size > 0
+  // обикновени замествания (днес и следващия месец): паралелките и часовете на отсъстващия — за дните на заместването
+  const today0 = todaySofia()
+  const plus30 = (() => { const d = new Date(`${today0}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 30); return d.toISOString().slice(0, 10) })()
+  const covers = await coversFor(act, today0, plus30)
   let mine: Set<string> | null = null
   if (!isManager) {
-    mine = await myClassIds(supabase, profile.id, year?.id || '', act)
+    mine = await myClassIds(supabase, profile.id, year?.id || '', [...act, ...covers.map(c => c.absentId)])
     rooms = rooms.filter(r => (r.class_id ? mine!.has(r.class_id) : myCoud.has(r.coud_group_id)))
   }
   const today = todaySofia()
   // часовете днес по разписанието във всички отворени стаи (за колегата — само в неговите паралелки + личните ОРЕС стаи)
   const day = await oresLessonsToday(supabase, { yearId: year?.id || '', today, classFilter: mine })
-  const myLessons = day.lessons.filter(l => l.staffId && act.includes(l.staffId))
+  // моите часове днес — и тези на отсъстващия, когото замествам днес (като мои, с „заместване за …“)
+  const myLessons = day.lessons.flatMap(l => {
+    if (l.staffId && act.includes(l.staffId)) return [{ ...l, coverFor: '' }]
+    const c = l.room.kind === 'class' ? coverMatch(covers, l.staffId, l.date, l.period) : null
+    if (!c) return []
+    const m = { ...l, staffId: profile.id }
+    return [{ ...m, coverFor: c.absentName, href: `/rooms/${l.room.id}?l=${encodeURIComponent(lessonKey(m))}` }]
+  })
   // стаи, в които колегата има поне 2 общи часа днес и още нищо не е публикувал — предложение „за целия ден“
   const wholeDayRooms = Array.from(new Map(myLessons.filter(l => l.room.kind === 'class' && !l.studentId).map(l => [l.room.id, l])).values())
     .map(l => ({ l, list: myLessons.filter(x => x.room.id === l.room.id && !x.studentId) }))
@@ -184,7 +196,7 @@ export default async function RoomsPage() {
                 </div>
                 <div className="min-w-[180px] flex-1">
                   <div className="text-[14px] text-slate-800">{l.subject}</div>
-                  <div className="text-[12.5px] text-slate-500">{l.room.kind === 'class' ? classLabel(l.room.name) : `Лична стая · ${l.room.name}`}{l.room.kind === 'class' && l.childName ? ` · ${l.childName}` : ''}</div>
+                  <div className="text-[12.5px] text-slate-500">{l.room.kind === 'class' ? classLabel(l.room.name) : `Лична стая · ${l.room.name}`}{l.room.kind === 'class' && l.childName ? ` · ${l.childName}` : ''}{l.coverFor ? <span className="text-violet-700"> · заместване за {l.coverFor}</span> : null}</div>
                 </div>
                 {l.posted
                   ? <span className={`inline-flex items-center gap-1 text-[12.5px] px-2 py-0.5 rounded-full ${l.live ? 'bg-emerald-50 text-emerald-800' : 'bg-sky-50 text-sky-800'}`}>{l.live ? <><Video size={12} /> на живо</> : l.wholeDay ? <><Sun size={12} /> за целия ден</> : <><FileText size={12} /> публикувано</>}</span>
