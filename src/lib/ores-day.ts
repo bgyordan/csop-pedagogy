@@ -199,6 +199,8 @@ export const applyRegime = <L extends { period: number; time: string; start: num
 
 // кога по подразбиране излиза насрочената публикация: в деня на часа, в началото на деня по режима (иначе 8:30)
 export const defaultPublishTime = (r: Regime | null | undefined) => r?.dayStart || DEFAULT_PUBLISH_TIME
+// ЦОУД (следобед) — насроченото „в деня“ излиза, когато започва ЦОУД
+export const COUD_PUBLISH_TIME = '12:30'
 export const regimeText = (r: Regime | null | undefined) =>
   r?.dayStart ? `от ${r.dayStart.replace(/^0/, '')}, часове по ${r.lessonMin || 30} мин, междучасие ${r.breakMin ?? 10} мин` : 'по обичайното разписание'
 

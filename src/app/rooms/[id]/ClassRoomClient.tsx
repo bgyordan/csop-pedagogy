@@ -28,7 +28,7 @@ import { LibraryPicker } from '@/app/students/[id]/room/OnlineRoomTab'
 import { MSG_LABEL, seenBy } from '@/lib/class-rooms'
 import { generateClassRoomChronology } from '@/lib/docx-class-room'
 import { closeClassRoom, reopenClassRoom, extendClassRoom, deleteEmptyRoom, syncMembers, stopLink, newLink, setStudentLink, setClassMeet, setRoomRegime } from '../actions'
-import { findLesson, lessonKey, parseLessonKey, WHOLE_DAY, myDayLessons, wholeDayKey, type Lesson, type Regime, defaultPublishTime, isoToSofia, regimeText, sofiaToISO, whenText } from '@/lib/ores-day'
+import { findLesson, lessonKey, parseLessonKey, WHOLE_DAY, myDayLessons, wholeDayKey, type Lesson, type Regime, defaultPublishTime, COUD_PUBLISH_TIME, isoToSofia, regimeText, sofiaToISO, whenText } from '@/lib/ores-day'
 import PlanBoard, { type WeekDay } from '@/components/ores/PlanBoard'
 import RegimeFields, { regimeFromRoom, regimeToInput } from '@/components/ores/RegimeFields'
 import { roomLabel } from '@/lib/class-rooms'
@@ -449,7 +449,7 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
   const [kept, setKept] = useState<Post[]>([])          // при поправка: файловете, които остават
   const [when, setWhen] = useState<When>('now')
   const [cDate, setCDate] = useState(today)
-  const [cTime, setCTime] = useState(defaultPublishTime(room.regime))
+  const [cTime, setCTime] = useState(room.coud ? COUD_PUBLISH_TIME : defaultPublishTime(room.regime))
   const [busy, setBusy] = useState(false)
   const [picker, setPicker] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -466,7 +466,7 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
   // датата и часът на публикацията — от разписанието или направо от ключа (при поправка на по-далечен час)
   const lessonDate = L?.date || K?.date || null
   const lessonPeriod = L?.period ?? (K && K.period !== WHOLE_DAY ? K.period : null)
-  const pubTime = defaultPublishTime(room.regime)
+  const pubTime = room.coud ? COUD_PUBLISH_TIME : defaultPublishTime(room.regime)   // ЦОУД — от 12:30
   const dayISO = lessonDate ? sofiaToISO(lessonDate, pubTime) : null
   const dayOk = !!dayISO && Date.parse(dayISO) > Date.now()
   const editMode = !!editing
