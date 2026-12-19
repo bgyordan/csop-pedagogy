@@ -19,7 +19,7 @@ export type LinkKid = {
   sentAt: string | null; sentBy: string; openedAt: string | null; openCount: number
   guardians: { name: string; relation: string; phone: string | null }[]
 }
-export type LinkClass = { id: string; name: string; outreach: boolean; coud?: boolean; canLinks?: boolean; kids: LinkKid[] }
+export type LinkClass = { id: string; name: string; outreach: boolean; coud?: boolean; canLinks?: boolean; teacher?: string; kids: LinkKid[] }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit' })
 
@@ -52,7 +52,12 @@ export default function LinksClient({ classes, single, canMark }: { classes: Lin
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <button type="button" onClick={() => setOpen(p => ({ ...p, [c.id]: !p[c.id] }))} aria-expanded={isOpen}
                 className="w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-slate-50/60">
-                <span className="text-[15px] text-[#0f2240] flex-1 min-w-[160px]">{c.coud ? c.name : classLabel(c.name)}</span>
+                <span className="flex-1 min-w-[160px]">
+                  <span className="block text-[15px] text-[#0f2240]">{c.coud ? c.name : classLabel(c.name)}</span>
+                  {!c.coud && (c.teacher
+                    ? <span className="block text-[12.5px] text-slate-600">класен: {c.teacher}</span>
+                    : <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-[12px] text-amber-800">без класен</span>)}
+                </span>
                 <span className="text-[12.5px] text-slate-500 tabular-nums">{c.kids.length} деца</span>
                 <span className={`text-[12.5px] px-2 py-0.5 rounded-full tabular-nums ${done ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>изпратени {s}/{c.kids.length}</span>
                 <span className="text-[12.5px] text-slate-500 tabular-nums">отворили {o}</span>

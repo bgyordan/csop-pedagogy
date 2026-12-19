@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Search, Link2, CalendarCheck, MessageCircle, ArrowRight, Clock, X, DoorOpen, MapPin, Moon, GraduationCap } from 'lucide-react'
+import { Search, Link2, CalendarCheck, MessageCircle, ArrowRight, Clock, X, DoorOpen, MapPin, Moon, GraduationCap, Eye } from 'lucide-react'
 import type { Campaign, CampaignRow } from './campaign'
 
 const MONTHS = ['януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември']
@@ -21,7 +21,7 @@ const span = (a: string, b: string) => a === b ? `${Number(a.slice(8))} ${MONTHS
 const dow = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay()
 
 type Kind = 'all' | 'class' | 'outreach' | 'coud'
-type Only = 'todo' | 'questions' | 'links' | null
+type Only = 'todo' | 'questions' | 'links' | 'absent' | 'noteacher' | null
 
 export default function CampaignBoard({ c, today }: { c: Campaign; today: string }) {
   const [kind, setKind] = useState<Kind>('all')
@@ -34,16 +34,17 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
     const s = q.trim().toLowerCase()
     return rows.filter(r =>
       (kind === 'all' || (kind === 'coud' ? r.kind === 'coud' : kind === 'outreach' ? !!r.outreach : r.kind === 'class' && !r.outreach))
-      && (!only || (only === 'todo' ? notReady(r) : only === 'questions' ? r.unread > 0 : r.sent < r.kids))
+      && (!only || (only === 'todo' ? notReady(r) : only === 'questions' ? r.unread > 0 : only === 'absent' ? r.kids > 0 && r.today === 0 : only === 'noteacher' ? !r.teacher : r.sent < r.kids))
       && (!s || r.name.toLowerCase().includes(s) || r.short.toLowerCase().includes(s) || (r.teacher || '').toLowerCase().includes(s)))
   }, [rows, kind, only, q]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const nClass = rows.filter(r => r.kind === 'class' && !r.outreach).length
   const nOut = rows.filter(r => !!r.outreach).length
   const nCoud = rows.filter(r => r.kind === 'coud').length
-  const kids = rows.reduce((s, r) => s + r.kids, 0)
-  const sent = rows.reduce((s, r) => s + r.sent, 0)
-  const opened = rows.reduce((s, r) => s + r.opened, 0)
+  // родителите — по деца (детето в паралелка и в ЦОУД се брои веднъж)
+  const { kids, sent, opened, today: inToday, now: inNow } = c.uniq
+  const nAbsent = rows.filter(r => r.kids > 0 && r.today === 0).length
+  const nNoTeacher = rows.filter(r => !r.teacher).length
   const planned = rows.reduce((s, r) => s + (r.planned || 0), 0)
   const covered = rows.reduce((s, r) => s + (r.planned != null ? Math.min(r.covered, r.planned) : 0), 0)
   const unread = rows.reduce((s, r) => s + r.unread, 0)
@@ -79,11 +80,13 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
             </Link>
           </div>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-slate-200">
+        <div className="grid grid-cols-2 lg:grid-cols-5 divide-x divide-y lg:divide-y-0 divide-slate-200">
           <Stat icon={<DoorOpen size={16} />} label="Стаи" value={String(rows.length)}
             sub={[nClass && `${nClass} паралелки`, nOut && `${nOut} изнесени`, nCoud && `${nCoud} ЦОУД`].filter(Boolean).join(' · ')} />
           <Stat icon={<Link2 size={16} />} label="Линкове" value={`${sent}/${kids}`} bar={kids ? sent / kids : 0} tone="violet"
             sub={`изпратени · отворени ${opened}`} />
+          <Stat icon={<Eye size={16} />} label="Родители днес" value={c.started ? `${inToday}/${kids}` : '—'} bar={c.started && kids ? inToday / kids : undefined} tone="green"
+            sub={c.started ? (inNow ? `сега в стаите: ${inNow}` : 'сега никой') : 'от първия ден'} live={c.started && inNow > 0} />
           <Stat icon={<CalendarCheck size={16} />} label="Подготвено" value={planned ? `${covered}/${planned}` : '—'} bar={planned ? covered / planned : 0} tone={planned && covered === planned ? 'green' : 'amber'}
             sub={planned ? `часа за ${dayShort} · ${Math.round((covered / planned) * 100)}%` : `няма часове · ${dayShort}`} />
           <Stat icon={<MessageCircle size={16} />} label="Въпроси" value={String(unread)} sub={unread ? `от родители · ${nQ} ${nQ === 1 ? 'стая' : 'стаи'}` : 'няма нови'} alert={unread > 0} />
@@ -125,6 +128,8 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
           <Toggle on={only === 'todo'} onClick={() => setOnly(only === 'todo' ? null : 'todo')} n={nTodo} tone="amber">Неподготвени</Toggle>
           <Toggle on={only === 'questions'} onClick={() => setOnly(only === 'questions' ? null : 'questions')} n={nQ} tone="green">С въпроси</Toggle>
           <Toggle on={only === 'links'} onClick={() => setOnly(only === 'links' ? null : 'links')} n={nLinks} tone="violet">Неизпратени линкове</Toggle>
+          {c.started && <Toggle on={only === 'absent'} onClick={() => setOnly(only === 'absent' ? null : 'absent')} n={nAbsent} tone="amber">Без влезли днес</Toggle>}
+          {nNoTeacher > 0 && <Toggle on={only === 'noteacher'} onClick={() => setOnly(only === 'noteacher' ? null : 'noteacher')} n={nNoTeacher} tone="amber">Без класен</Toggle>}
         </div>
       </div>
 
@@ -143,6 +148,7 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
                   <th className="px-3 py-2.5 font-normal text-right w-16">Деца</th>
                   <th className="px-4 py-2.5 font-normal w-[17%] whitespace-nowrap">Линкове · изпр. / отв.</th>
                   <th className="px-4 py-2.5 font-normal w-[19%] whitespace-nowrap">Подготвено · {dayShort}</th>
+                  <th className="px-3 py-2.5 font-normal w-[11%] whitespace-nowrap">Родители днес</th>
                   <th className="px-3 py-2.5 font-normal w-20 text-center">Въпроси</th>
                   <th className="w-10" />
                 </tr>
@@ -152,7 +158,7 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
                   const g = groupOf(r)
                   const head = kind === 'all' && (i === 0 || groupOf(list[i - 1]) !== g)
                   return (
-                    <Row key={r.id} r={r} start={c.from} head={head ? `${GROUP[g].t} · ${list.filter(x => groupOf(x) === g).length}` : null} />
+                    <Row key={r.id} r={r} start={c.from} started={c.started} head={head ? `${GROUP[g].t} · ${list.filter(x => groupOf(x) === g).length}` : null} />
                   )
                 })}
               </tbody>
@@ -171,12 +177,13 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
                       <RoomBadge r={r} />
                       <div className="min-w-0 flex-1">
                         <div className="text-[15px] text-[#0f2240] truncate">{r.name}</div>
-                        <div className="text-[12.5px] text-slate-600 truncate">{r.teacher || 'без класен'}{r.outreach ? ` · ${r.outreach}` : ''}</div>
+                        <div className={`text-[12.5px] truncate ${r.teacher ? 'text-slate-600' : 'text-amber-700'}`}>{r.teacher || (r.kind === 'coud' ? 'без учител' : 'без класен')}{r.outreach ? ` · ${r.outreach}` : ''}</div>
                       </div>
                       {r.unread > 0 && <span className="shrink-0 inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-full bg-emerald-600 text-white"><MessageCircle size={12} /> {r.unread}</span>}
                       <ArrowRight size={16} className="shrink-0 text-slate-400" />
                     </div>
                     <div className="mt-2.5 grid grid-cols-2 gap-3">
+                      {c.started && <Meter label={`Днес ${r.today}/${r.kids}`} v={r.kids ? r.today / r.kids : 0} tone="green" note={r.now ? `сега ${r.now}` : undefined} />}
                       <Meter label={`Линкове ${r.sent}/${r.kids}`} v={r.kids ? r.sent / r.kids : 0} tone="violet" note={`отворени ${r.opened}`} />
                       {r.planned != null
                         ? <Meter label={r.planned ? `Подготвено ${Math.min(r.covered, r.planned)}/${r.planned}` : 'Няма часове'} v={r.planned ? Math.min(r.covered, r.planned) / r.planned : 0} tone={r.planned && r.covered >= r.planned ? 'green' : 'amber'} />
@@ -193,13 +200,13 @@ export default function CampaignBoard({ c, today }: { c: Campaign; today: string
   )
 }
 
-function Row({ r, head, start }: { r: CampaignRow; head: string | null; start: string }) {
+function Row({ r, head, start, started }: { r: CampaignRow; head: string | null; start: string; started: boolean }) {
   const cov = r.planned != null ? Math.min(r.covered, r.planned) : 0
   return (
     <>
       {head && (
         <tr className="bg-slate-50/70 border-b border-slate-200">
-          <td colSpan={7} className="px-4 py-1.5 text-[12px] text-slate-500">{head}</td>
+          <td colSpan={8} className="px-4 py-1.5 text-[12px] text-slate-500">{head}</td>
         </tr>
       )}
       <tr className="group border-b border-slate-200 last:border-b-0 hover:bg-sky-50/50 transition-colors">
@@ -213,13 +220,18 @@ function Row({ r, head, start }: { r: CampaignRow; head: string | null; start: s
             </span>
           </Link>
         </td>
-        <td className="px-4 py-2.5 text-slate-700">{r.teacher || <span className="text-slate-400">—</span>}</td>
+        <td className="px-4 py-2.5 text-slate-700">{r.teacher ? <TeacherName t={r.teacher} /> : <span className="inline-flex px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-[12px] text-amber-800">{r.kind === 'coud' ? 'без учител' : 'без класен'}</span>}</td>
         <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">{r.kids}</td>
         <td className="px-4 py-2.5"><Meter label={`${r.sent}/${r.kids}`} v={r.kids ? r.sent / r.kids : 0} tone="violet" note={`отв. ${r.opened}`} /></td>
         <td className="px-4 py-2.5">
           {r.planned != null
             ? r.planned ? <Meter label={`${cov}/${r.planned}${r.live ? ` · на живо ${r.live}` : ''}`} v={cov / r.planned} tone={cov >= r.planned ? 'green' : 'amber'} /> : <span className="text-slate-400 text-[12.5px]">няма часове</span>
             : r.kind === 'coud' ? <span className={`text-[12.5px] ${r.covered ? 'text-emerald-700' : 'text-amber-700'}`}>{r.covered ? `${r.covered} ${r.covered === 1 ? 'материал' : 'материала'}` : 'няма материал'}</span>
+            : <span className="text-slate-400 text-[12.5px]">—</span>}
+        </td>
+        <td className="px-3 py-2.5">
+          {started
+            ? <Meter label={`${r.today}/${r.kids}`} v={r.kids ? r.today / r.kids : 0} tone="green" note={r.now ? `сега ${r.now}` : undefined} />
             : <span className="text-slate-400 text-[12.5px]">—</span>}
         </td>
         <td className="px-3 py-2.5 text-center">
@@ -243,6 +255,23 @@ function RoomBadge({ r }: { r: CampaignRow }) {
   )
 }
 
+// „Иванова (по образец за Петрова)“ → името, под него дребно „по образец за Петрова“ (и при няколко класни)
+function TeacherName({ t }: { t: string }) {
+  return (
+    <span className="block leading-tight">
+      {t.split(', ').map((x, i) => {
+        const m = x.match(/^(.*) \(по образец за (.*)\)$/)
+        return (
+          <span key={i} className="block">
+            <span className="text-slate-800">{m ? m[1] : x}</span>
+            {m && <span className="block text-[11.5px] text-violet-700">по образец за {m[2]}</span>}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
 function Meter({ label, v, tone, note }: { label: string; v: number; tone: 'violet' | 'green' | 'amber'; note?: string }) {
   const bar = tone === 'violet' ? 'bg-violet-500' : tone === 'green' ? 'bg-emerald-500' : 'bg-amber-500'
   return (
@@ -255,7 +284,7 @@ function Meter({ label, v, tone, note }: { label: string; v: number; tone: 'viol
   )
 }
 
-function Stat({ icon, label, value, sub, bar, tone, alert }: { icon: React.ReactNode; label: string; value: string; sub?: string; bar?: number; tone?: 'violet' | 'green' | 'amber'; alert?: boolean }) {
+function Stat({ icon, label, value, sub, bar, tone, alert, live }: { icon: React.ReactNode; label: string; value: string; sub?: string; bar?: number; tone?: 'violet' | 'green' | 'amber'; alert?: boolean; live?: boolean }) {
   return (
     <div className="px-5 py-4 min-w-0">
       <div className="flex items-center gap-1.5 text-[12.5px] text-slate-600"><span className="text-slate-400">{icon}</span><span className="truncate">{label}</span></div>
@@ -265,7 +294,10 @@ function Stat({ icon, label, value, sub, bar, tone, alert }: { icon: React.React
           <div className={`h-full rounded-full ${tone === 'violet' ? 'bg-violet-500' : tone === 'green' ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${Math.round(Math.max(0, Math.min(1, bar)) * 100)}%` }} />
         </div>
       )}
-      {sub && <div className="mt-1.5 text-[12px] text-slate-500 leading-snug">{sub}</div>}
+      {sub && <div className={`mt-1.5 text-[12px] leading-snug flex items-center gap-1.5 ${live ? 'text-emerald-700' : 'text-slate-500'}`}>
+        {live && <span className="relative flex w-2 h-2"><span className="absolute inset-0 rounded-full bg-emerald-400 opacity-60 animate-ping" /><span className="relative w-2 h-2 rounded-full bg-emerald-500" /></span>}
+        {sub}
+      </div>}
     </div>
   )
 }
