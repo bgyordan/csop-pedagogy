@@ -21,6 +21,7 @@ import InstallHint from './InstallHint'
 import { Shell, Closed, Upcoming, Ended, Idle } from './Shell'
 import { applyRegime, childProgram, dayInfo, NO_REGIME, regimeSlot, schoolDaysFrom, type Lesson } from '@/lib/ores-day'
 import { PERIOD_BY_N } from '@/lib/periods'
+import { periodDef } from '@/lib/ores-day'
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
@@ -228,9 +229,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     return Array.from(g.values())
   }
   const perOf = (n: number | null) => {
-    if (!n || !PERIOD_BY_N[n]) return null
+    const d = periodDef(n)   // и ГМ (час 0) при терапевтите
+    if (n == null || !d) return null
     const s = regimeSlot(regime, n)
-    return s ? { ...PERIOD_BY_N[n], time: s.time, start: s.start, end: s.start + (regime.lessonMin || 30) } : PERIOD_BY_N[n]
+    return s ? { ...d, time: s.time, start: s.start, end: s.start + (regime.lessonMin || 30) } : d
   }
   const cards: Card[] = [
     ...groupOf(wholeDay).map((g, i) => ({ id: `d${i}`, sort: -1, time: null, subject: 'За целия ден', teacher: authorOf(g[0]), posts: g, whole: true })),
