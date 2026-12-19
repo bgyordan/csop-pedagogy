@@ -481,3 +481,13 @@ html[data-theme="dark"] .skel::after { background: linear-gradient(90deg, transp
     color: rgb(219 230 245) !important;
   }
 }
+
+/* Онлайн стаи — листът „Подготви“: отдолу на телефон, отдясно на компютър */
+@keyframes sheetUp { from { transform: translateY(100%) } to { transform: none } }
+@keyframes sheetLeft { from { transform: translateX(100%) } to { transform: none } }
+@keyframes popScale { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.08); opacity: 1 } 100% { transform: none } }
+.sheet-in { animation: sheetUp .28s cubic-bezier(.2,.8,.2,1) both }
+@media (min-width: 768px) { .sheet-in { animation-name: sheetLeft } }
+.pop-in { animation: popScale .35s ease-out both }
+.fade-in { animation: fadeIn .2s ease-out both }
+.no-scrollbar { scrollbar-width: none } .no-scrollbar::-webkit-scrollbar { display: none }

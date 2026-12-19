@@ -16,7 +16,7 @@ import { isManagerRole, myClassIds } from '@/lib/class-rooms'
 import { actingFor, coversFor } from '@/lib/acting'
 import { asMine, coverMatch } from '@/lib/covers'
 import { todaySofia } from '@/lib/ores'
-import { applyRegime, classProgram, coverLessons, dayInfo, kidsWithForm, lessonKey, regimeOf } from '@/lib/ores-day'
+import { applyRegime, classProgram, coverLessons, dayInfo, defaultPublishTime, kidsWithForm, lessonKey, regimeOf, sofiaToISO } from '@/lib/ores-day'
 
 async function me() {
   const supabase = await createClient()
@@ -260,6 +260,8 @@ export type MyPlanCell = {
   roomId: string; roomName: string; date: string; key: string; label: string; time: string; start: number
   subject: string; childName: string | null; kind: string; status: 'none' | 'scheduled' | 'published'; at: string | null; topic: string | null
   coverFor?: string | null   // заместване за … (обикновено заместване)
+  studentId?: string | null  // личен час (терапия / ИФО) — само за родителя на това дете
+  dayAt?: string | null      // „в деня на часа“ — кога излиза насроченото (по режима на стаята)
 }
 export async function getMyWeek(monday: string) {
   const { supabase, profile } = await me()
@@ -323,6 +325,7 @@ export async function getMyWeek(monday: string) {
           subject: l.subject, childName: l.studentId ? kidName[l.studentId] || null : null, kind: l.kind,
           status: !ps.length ? 'none' : sched ? 'scheduled' : 'published',
           at: sched ? ps.map(p => p.publish_at).sort()[0] : null, topic: ps.find(p => p.topic)?.topic || null, coverFor,
+          studentId: l.studentId || null, dayAt: sofiaToISO(date, defaultPublishTime(regime)),
         })
       })
     }))

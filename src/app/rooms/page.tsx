@@ -14,7 +14,7 @@ import OpenRoomsPanel from './OpenRoomsPanel'
 import { oresLessonsToday, type RoomCoverage, type TodayLesson } from '@/lib/ores-today'
 import { lessonKey, wholeDayKey } from '@/lib/ores-day'
 import { coverMatch } from '@/lib/covers'
-import MyPlanBoard from '@/components/ores/MyPlanBoard'
+import MyDay from '@/components/ores/MyDay'
 export const dynamic = 'force-dynamic'
 
 const fmt = (d: string) => d.split('-').reverse().join('.')
@@ -100,7 +100,6 @@ export default async function RoomsPage() {
   day.coverage.forEach(c => { cover[c.room.id] = c })
   const oresCover = day.coverage.filter(c => c.room.kind === 'ores')
   // ЦОУД стаите — след паралелките
-  const planRooms = rooms.filter(r => r.class_id && !r.closed_at && r.to_date >= today)
   const active = rooms.filter(r => isClassRoomActive(r, today)).sort((a, b) => (Number(!!a.coud_group_id) - Number(!!b.coud_group_id)) || nameOf(a).localeCompare(nameOf(b), 'bg', { numeric: true }))
   const upcoming = rooms.filter(r => !r.closed_at && r.from_date > today)
   const past = rooms.filter(r => !active.includes(r) && !upcoming.includes(r))
@@ -131,6 +130,12 @@ export default async function RoomsPage() {
   }
   const weekday = day.schoolDay
   const quiet = active.filter(r => weekday && stats[r.id].postsToday === 0 && !cover[r.id]?.covered)
+  // „Моят ден“ — за всеки с часове в отворени (или предстоящи) стаи на паралелките
+  const planRooms = rooms.filter(r => r.class_id && !r.closed_at && r.to_date >= today)
+  const showMyDay = planRooms.length > 0 && (!isManager || myLessons.length > 0)
+  const questions = active.filter(r => stats[r.id].unread > 0).map(r => ({ roomId: r.id, name: nameOf(r), unread: stats[r.id].unread }))
+  // „Моят ден“ покрива часовете в стаите на паралелките; отделно остават само личните ОРЕС стаи
+  const listLessons = showMyDay ? myLessons.filter(l => l.room.kind !== 'class') : myLessons
 
   // за „Отвори стаи“: стаите, които още важат (за застъпване по период), и броят деца по паралелка
   const openRooms = (roomsRaw || []).filter((r: any) => !r.closed_at && r.to_date >= today).map((r: any) => ({ class_id: r.class_id, coud_group_id: r.coud_group_id || null, from_date: r.from_date, to_date: r.to_date }))
@@ -153,15 +158,32 @@ export default async function RoomsPage() {
   )
 
   return (
-    <div className="p-4 md:p-8 max-w-6xl">
-      <div className="mb-6">
-        <h1 className="text-xl md:text-2xl font-light text-[#0f2240] flex items-center gap-2"><MonitorSmartphone size={22} className="text-sky-600" /> Онлайн стаи</h1>
-        <p className="text-sm text-slate-500 mt-1 max-w-3xl font-light">
-          Една стая за паралелката за целия период. Часовете идват от седмичното разписание — всеки може да е с материал или на живо; класният може да публикува веднъж за целия ден. Родителят има един личен линк за всичко.
-        </p>
+    <div className="p-4 md:p-8 pb-28 md:pb-10 max-w-6xl">
+      <div className={showMyDay ? 'mb-3' : 'mb-6'}>
+        <h1 className="text-[13px] md:text-sm text-slate-500 flex items-center gap-1.5"><MonitorSmartphone size={16} className="text-sky-600" /> Онлайн стаи</h1>
+        {!showMyDay && (
+          <p className="text-sm text-slate-500 mt-1 max-w-3xl font-light">
+            Една стая за паралелката за целия период. Часовете идват от седмичното разписание. Родителят има един личен линк за всичко.
+          </p>
+        )}
       </div>
 
-      {showLinks && (
+      {showMyDay && <MyDay today={today} start={planRooms.map(r => r.from_date).sort()[0]} meId={profile.id} questions={questions} showLinks={showLinks} />}
+
+      {wholeDayRooms.length > 0 && (
+        <div className="mt-4">
+            {wholeDayRooms.map(({ l, list }) => (
+              <Link key={l.room.id} href={`/rooms/${l.room.id}?l=${encodeURIComponent(wholeDayKey(l.date, l.staffId!))}`}
+                className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 rounded-2xl border border-sky-200 bg-sky-50/60 text-[13.5px] text-slate-700 hover:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
+                <Sun size={16} className="text-sky-700" />
+                <span className="flex-1 min-w-[220px]">Цял ден сте с {classLabel(l.room.name).toLowerCase()} — {list.length} часа. Една публикация за целия ден ги покрива всичките.</span>
+                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-[12.5px]" style={{ backgroundColor: '#0f2240' }}>Публикувай за целия ден <ArrowRight size={12} /></span>
+              </Link>
+            ))}
+        </div>
+      )}
+
+      {showLinks && !showMyDay && (
         <Link href="/rooms/links"
           className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 rounded-2xl border border-violet-200 bg-violet-50/50 text-[13.5px] text-slate-700 hover:border-violet-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
           <Link2 size={16} className="text-violet-700" />
@@ -170,25 +192,17 @@ export default async function RoomsPage() {
         </Link>
       )}
 
-      {isManager && <OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass}
-        coud={coudReady ? ((coudGroups || []) as any[]).map(g => ({ id: g.id, name: coudLabel(g.name) })) : []} coudKids={kidsByCoud} />}
+      {isManager && <div className={showMyDay ? 'mt-8' : ''}><OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass}
+        coud={coudReady ? ((coudGroups || []) as any[]).map(g => ({ id: g.id, name: coudLabel(g.name) })) : []} coudKids={kidsByCoud} /></div>}
 
-      {myLessons.length > 0 && (
+      {listLessons.length > 0 && (
         <section className="mt-6" aria-labelledby="my-today">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3">
-            <h2 id="my-today" className="text-[15px] text-slate-800">Моите часове днес</h2>
-            <span className="text-[12.5px] text-slate-500">покрити {myLessons.filter(l => l.posted).length} от {myLessons.length}</span>
+            <h2 id="my-today" className="text-[15px] text-slate-800">{showMyDay ? 'Лични стаи — днес' : 'Моите часове днес'}</h2>
+            <span className="text-[12.5px] text-slate-500">покрити {listLessons.filter(l => l.posted).length} от {listLessons.length}</span>
           </div>
-          {wholeDayRooms.map(({ l, list }) => (
-            <Link key={l.room.id} href={`/rooms/${l.room.id}?l=${encodeURIComponent(wholeDayKey(l.date, l.staffId!))}`}
-              className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 rounded-2xl border border-sky-200 bg-sky-50/60 text-[13.5px] text-slate-700 hover:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-              <Sun size={16} className="text-sky-700" />
-              <span className="flex-1 min-w-[220px]">Цял ден сте с {classLabel(l.room.name).toLowerCase()} — {list.length} часа. Една публикация за целия ден ги покрива всичките.</span>
-              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-[12.5px]" style={{ backgroundColor: '#0f2240' }}>Публикувай за целия ден <ArrowRight size={12} /></span>
-            </Link>
-          ))}
           <ul className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden shadow-sm">
-            {myLessons.map(l => (
+            {listLessons.map(l => (
               <li key={`${l.room.id}-${l.period}-${l.studentId || ''}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
                 <div className="w-24 shrink-0">
                   <div className="text-[13.5px] text-slate-800 tabular-nums">{l.time.split('–')[0]}</div>
@@ -210,13 +224,10 @@ export default async function RoomsPage() {
         </section>
       )}
 
-      {/* „Моят план“ — всичките ми часове от всички стаи по седмици (терапевти, ИФО, учители в няколко паралелки) */}
-      {planRooms.length > 0 && (!isManager || myLessons.length > 0) && <MyPlanBoard today={today} start={planRooms.map(r => r.from_date).sort()[0]} />}
-
       {active.length > 0 && (
-        <section className="mt-8">
+        <section id="rooms" className="mt-10 scroll-mt-20">
           <div className="flex flex-wrap items-center gap-3 mb-3">
-            <h2 className="text-[15px] text-slate-800">Отворени сега <span className="text-slate-400 tabular-nums">{active.length}</span></h2>
+            <h2 className="text-[15px] text-slate-800">{isManager ? 'Отворени сега' : 'Моите стаи'} <span className="text-slate-400 tabular-nums">{active.length}</span></h2>
             {isManager && quiet.length > 0 && (
               <span className="inline-flex items-center gap-1.5 text-[12px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                 <CircleAlert size={13} /> Без публикация за днес: {quiet.map(r => nameOf(r)).join(', ')}

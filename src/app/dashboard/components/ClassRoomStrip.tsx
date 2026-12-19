@@ -142,7 +142,7 @@ async function UpcomingInvite({ profile, currentYearId, today, manager }: { prof
           <p className="text-[13px] text-slate-600 mt-0.5">
             {manager
               ? `Стаите са отворени (${list.length}). Колегите вече могат да подготвят и насрочват материали — родителите ги виждат в деня на часа.`
-              : 'Подгответе материалите предварително — с „Насрочи“ родителите ги виждат в деня на часа. Терапевти и ИФО — всяко дете поотделно, в „Моят план“.'}
+              : 'Подгответе материалите предварително — с „Насрочи“ родителите ги виждат в деня на часа. Всеки час се подготвя от „Моят ден“ — терапевти и ИФО за всяко дете поотделно.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -151,8 +151,8 @@ async function UpcomingInvite({ profile, currentYearId, today, manager }: { prof
               <Users size={14} /> Линкове за родителите
             </Link>
           )}
-          <Link href="/rooms#my-plan" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-[13.5px] hover:opacity-90" style={{ backgroundColor: '#5b4bd1' }}>
-            {manager ? 'Към онлайн стаите' : 'Подготви в „Моят план“'} <ArrowRight size={14} />
+          <Link href="/rooms#my-day" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-[13.5px] hover:opacity-90" style={{ backgroundColor: '#5b4bd1' }}>
+            {manager ? 'Към онлайн стаите' : 'Подготви в „Моят ден“'} <ArrowRight size={14} />
           </Link>
         </div>
       </div>
