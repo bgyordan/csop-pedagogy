@@ -195,6 +195,12 @@ const toMin = (s: string) => { const [h, m] = s.split(':').map(Number); return h
 
 // часът на сутрешен час по режима (или null — обичайният)
 export function regimeSlot(r: Regime | null | undefined, period: number): { time: string; start: number } | null {
+  if (r?.dayStart && period === GM_PERIOD) {
+    // ГМ — както в обичайния ден: след 2-ри час, преди 3-ти (при 8:30 / 20 / 10 → 9:20–9:30)
+    const len = r.lessonMin || 30, gap = r.breakMin ?? 10
+    const start = toMin(r.dayStart) + 2 * len + gap
+    return { time: `${hm(start)}–${hm(start + (gap || 10))}`, start }
+  }
   const p = PERIOD_BY_N[period]
   if (!r?.dayStart || !p || p.afternoon) return null
   const len = r.lessonMin || 30
