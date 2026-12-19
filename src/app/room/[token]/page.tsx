@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
 }
 
 type P = {
-  ref: string; src: 'o' | 'c'; room_id?: string | null; topic?: string | null; publish_at?: string | null; batch_id?: string | null
+  ref: string; src: 'o' | 'c'; pending?: boolean; room_id?: string | null; topic?: string | null; publish_at?: string | null; batch_id?: string | null
   author_id: string | null; subject: string | null; body: string | null; link_url: string | null
   file_path: string | null; file_name: string | null; material_id: string | null; created_at: string
   lesson_date: string | null; period: number | null; live_url: string | null; student_id: string | null
@@ -94,7 +94,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // „Виж като родител“ от стаята — същата страница, но нищо не се записва и бутоните не изпращат
   const preview = pv === '1'
   const db = createAdminClient()
-  const state = await parentState(db, token)
+  const state = await parentState(db, token, { preview })
   if (!state) return <Closed />
   if (!preview) await recordLinkOpen(db, token)
   if (state.kind === 'idle') return <Idle firstName={state.firstName} />
@@ -144,9 +144,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     ...((oPosts as any).data || []).map((p: any) => ({ ...p, ref: `o:${p.id}`, src: 'o' as const, student_id: null })),
     // насроченото родителят не вижда до часа; излязлото се подрежда по часа на излизане.
     // ИФО дете: от стаята на паралелката — само публикациите за него (общите за паралелката не са за него); ЦОУД — както е
-    ...((cPosts as any).data || []).filter((p: any) => !p.publish_at || Date.parse(p.publish_at) <= Date.now())
+    // в прегледа — и насроченото (с бележка кога излиза), за да види учителят подготвеното
+    ...((cPosts as any).data || []).filter((p: any) => preview || !p.publish_at || Date.parse(p.publish_at) <= Date.now())
       .filter((p: any) => !isIfo || !!p.student_id || coudRooms.has(p.room_id))
-      .map((p: any) => ({ ...p, created_at: p.publish_at && p.publish_at > p.created_at ? p.publish_at : p.created_at, ref: `c:${p.id}`, src: 'c' as const })),
+      .map((p: any) => ({ ...p, pending: !!p.publish_at && Date.parse(p.publish_at) > Date.now(), created_at: p.publish_at && p.publish_at > p.created_at ? p.publish_at : p.created_at, ref: `c:${p.id}`, src: 'c' as const })),
   ]
   const isCoud = (p: P) => p.src === 'c' && !!p.room_id && coudRooms.has(p.room_id)
   const coudGroup = ctx.classRooms.find(r => r.coud)?.className || ''
@@ -381,6 +382,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <span className="truncate">{c.whole ? <><span className="text-[#174F86]">За целия ден</span> · {c.teacher}</> : meta}</span>
           {now && <span className="ml-auto shrink-0 text-[12px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800">сега</span>}
         </div>
+        {c.posts.some(p => p.pending) && (
+          <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-violet-300 bg-violet-50 text-[12.5px] text-violet-800">
+            <Clock size={13} /> Насрочено — родителят ще го види {when(c.posts.find(p => p.pending)!.publish_at!)}
+          </div>
+        )}
         {!title && c.subject && !c.whole && <h3 className="text-[19px] font-medium text-[#14233D] leading-snug">{c.subject}</h3>}
         {body}
       </article>
@@ -398,6 +404,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       {preview && (
         <div className="mb-4 -mt-1 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13.5px] text-amber-900">
           Преглед като родител — така вижда страницата родителят на {ctx.firstName}. Нищо не се записва, бутоните не изпращат.
+          {(() => { const f = [...ctx.classRooms.map(r => r.from_date), ctx.ores?.from_date].filter(Boolean).sort()[0] as string | undefined; return f && f > today ? ` Стаята още не е отворена — родителят ще вижда това от ${fmt(f)}.` : '' })()}
+          {allPosts.some(p => p.pending) ? ' Насроченото е показано с бележка — родителят го вижда чак тогава.' : ''}
         </div>
       )}
       {/* детето */}

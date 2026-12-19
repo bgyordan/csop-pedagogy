@@ -55,7 +55,8 @@ export type ParentState =
   | { kind: 'ended'; firstName: string; to: string }
   | { kind: 'idle'; firstName: string }
 
-export async function parentState(db: SupabaseClient, token: string): Promise<ParentState | null> {
+// preview — „Виж като родител“ от стаята: предстоящата стая се показва, все едно вече е отворена
+export async function parentState(db: SupabaseClient, token: string, opts: { preview?: boolean } = {}): Promise<ParentState | null> {
   const studentId = await studentOfToken(db, token)
   if (!studentId) return null
   const { data: st } = await db.from('students').select('first_name, status').eq('id', studentId).maybeSingle()
@@ -73,9 +74,9 @@ export async function parentState(db: SupabaseClient, token: string): Promise<Pa
     : memR
   const rooms = ((mem || []) as any[]).filter(m => m.room)
   const classRooms: ParentRoom[] = rooms
-    .filter(m => !m.room.closed_at && m.room.from_date <= today && m.room.to_date >= today)
+    .filter(m => !m.room.closed_at && (m.room.from_date <= today || opts.preview) && m.room.to_date >= today)
     .map(m => ({ roomId: m.room_id, memberId: m.id, from_date: m.room.from_date, to_date: m.room.to_date, reason: m.room.reason || null, className: m.room.coud_group_id ? (m.room.coud?.name || '') : (m.room.class?.name || ''), coud: !!m.room.coud_group_id, regime: regimeOf(m.room) }))
-  const o = (ores || []).find((x: any) => !x.room_closed_at && x.from_date <= today && (!x.to_date || x.to_date >= today))
+  const o = (ores || []).find((x: any) => !x.room_closed_at && (x.from_date <= today || opts.preview) && (!x.to_date || x.to_date >= today))
   if (classRooms.length || o) {
     return { kind: 'open', ctx: { studentId, firstName: st.first_name, classRooms, ores: o ? { id: o.id, from_date: o.from_date, to_date: o.to_date } : null } }
   }
