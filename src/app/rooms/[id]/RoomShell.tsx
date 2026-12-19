@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   MoreHorizontal, Eye, Video, Clock, Plus, CircleCheck, MessageCircle, Sun, User, Users, ChevronDown, X, ExternalLink, Pencil,
-  CalendarDays, Inbox as InboxIcon,
+  CalendarDays, Inbox as InboxIcon, ChevronUp, Paperclip, TriangleAlert,
 } from 'lucide-react'
 import { coverLessons, isoToSofia, lessonKey, regimeText, type Lesson, type Regime } from '@/lib/ores-day'
 import { seenBy } from '@/lib/class-rooms'
@@ -160,6 +160,7 @@ export function DayStream({ days, today, day, onDay, posts, msgs, visits, member
   coud: boolean
 }) {
   const [showOthers, setShowOthers] = useState(false)
+  const [openKey, setOpenKey] = useState<string | null>(null)   // „Виж“ — материалът на часа, отворен на място
   const d = days.find(x => x.date === day) || days[0]
   const kidName = (sid: string | null) => (sid ? members.find(m => m.studentId === sid)?.name || '' : '')
   if (coud || !d) return null
@@ -229,7 +230,8 @@ export function DayStream({ days, today, day, onDay, posts, msgs, visits, member
               : status === 'sched' ? 'border-violet-300 bg-violet-50/60' : status === 'day' ? 'border-sky-300 bg-white' : 'border-slate-300 bg-white'
             const title = [l.subject, l.studentId ? kidName(l.studentId) : ''].filter(Boolean).join(' · ')
             return (
-              <li key={lessonKey(l)} className={`rounded-2xl border px-3.5 md:px-4 py-3 flex items-center gap-3 md:gap-4 ${box}`}>
+              <li key={lessonKey(l)} className={`rounded-2xl border ${box} ${openKey === lessonKey(l) ? 'ring-4 ring-violet-100' : ''}`}>
+                <div className="px-3.5 md:px-4 py-3 flex items-center gap-3 md:gap-4">
                 <div className="shrink-0 w-12 text-right">
                   <div className="text-[15px] text-[#0f2240] tabular-nums leading-none">{l.time.split('–')[0]}</div>
                   <div className="text-[11px] text-slate-500 mt-1">{l.label}</div>
@@ -246,7 +248,15 @@ export function DayStream({ days, today, day, onDay, posts, msgs, visits, member
                   {s && (
                     <div className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-slate-600">
                       {status === 'sched'
-                        ? <span className="inline-flex items-center gap-1 text-violet-800"><Clock size={12} /> излиза {isoToSofia(head!.publish_at!).date === d.date ? '' : `${dm(isoToSofia(head!.publish_at!).date)} `}{isoToSofia(head!.publish_at!).time.replace(/^0/, '')}</span>
+                        ? (() => {
+                            const w = isoToSofia(head!.publish_at!)
+                            const [hh, mm] = w.time.split(':').map(Number)
+                            // излиза след началото на часа (по режима) — родителите ще го видят късно
+                            const late = w.date > d.date || (w.date === d.date && hh * 60 + mm > l.start)
+                            return late
+                              ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-900"><TriangleAlert size={12} /> излиза {w.date === d.date ? '' : `${dm(w.date)} `}{w.time.replace(/^0/, '')} — след часа ({l.time.split('–')[0]})</span>
+                              : <span className="inline-flex items-center gap-1 text-violet-800"><Clock size={12} /> излиза {w.date === d.date ? '' : `${dm(w.date)} `}{w.time.replace(/^0/, '')}</span>
+                          })()
                         : <>
                             <span className="inline-flex items-center gap-1"><Eye size={12} /> видели {s.seen}/{s.of}</span>
                             <span className={`inline-flex items-center gap-1 ${s.done ? 'text-emerald-700' : ''}`}><CircleCheck size={12} /> направили {s.done}</span>
@@ -261,10 +271,41 @@ export function DayStream({ days, today, day, onDay, posts, msgs, visits, member
                   {status === 'none' && (mine && canPost
                     ? <button type="button" onClick={() => onPrepare(lessonKey(l))} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-violet-600 text-white text-[12.5px] hover:bg-violet-700 transition-colors"><Plus size={14} /> Подготви</button>
                     : <span className="text-[12px] text-amber-700">чака материал</span>)}
-                  {head && status !== 'none' && (sched && head.author_id === meId && canPost
-                    ? <button type="button" onClick={() => onEdit(head)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-violet-300 bg-white text-[12.5px] text-violet-800 hover:border-violet-500"><Pencil size={13} /> Промени</button>
-                    : <button type="button" onClick={() => onOpenPost(head.id)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-[12.5px] text-slate-700 hover:border-slate-500">Отвори</button>)}
+                  {head && status !== 'none' && (
+                    <button type="button" onClick={() => setOpenKey(k0 => (k0 === lessonKey(l) ? null : lessonKey(l)))} aria-expanded={openKey === lessonKey(l)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-[12.5px] transition-colors ${openKey === lessonKey(l) ? 'border-[#0f2240] bg-[#0f2240] text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-slate-500'}`}>
+                      {openKey === lessonKey(l) ? <>Скрий <ChevronUp size={14} /></> : <>Виж <ChevronDown size={14} /></>}
+                    </button>
+                  )}
                 </div>
+                </div>
+                {/* материалът на часа — на място, без скачане надолу */}
+                {openKey === lessonKey(l) && list.length > 0 && (
+                  <div className="mx-3.5 md:mx-4 mb-3.5 rounded-xl border border-slate-300 bg-white px-4 py-3.5 fade-in">
+                    {list.map((p, i) => (
+                      <div key={p.id} className={i ? 'mt-2.5 pt-2.5 border-t border-slate-200' : ''}>
+                        {p.topic && <div className="text-[15px] text-[#0f2240] leading-snug">{p.topic}</div>}
+                        {p.body && <p className="mt-1 text-[14px] text-slate-800 whitespace-pre-line leading-relaxed">{p.body}</p>}
+                        {(p.link_url || p.file_name || p.live_url) && (
+                          <div className="mt-2 flex flex-wrap gap-2 text-[12.5px]">
+                            {p.link_url && <a href={p.link_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-300 bg-sky-50 text-sky-800 hover:border-sky-500 max-w-full"><ExternalLink size={12} /> <span className="truncate max-w-[260px]">{p.link_url.replace(/^https?:\/\/(www\.)?/, '')}</span></a>}
+                            {p.file_name && <button type="button" onClick={() => onOpenPost(p.id)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 hover:border-slate-500 max-w-full"><Paperclip size={12} /> <span className="truncate max-w-[220px]">{p.file_name}</span></button>}
+                            {p.live_url && <a href={p.live_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800"><Video size={12} /> на живо</a>}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    <div className="mt-3 pt-3 border-t border-slate-200 flex flex-wrap items-center gap-2">
+                      {sched && head!.author_id === meId && canPost && (
+                        <button type="button" onClick={() => onEdit(head!)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 text-white text-[12.5px] hover:bg-violet-700"><Pencil size={13} /> Промени</button>
+                      )}
+                      <button type="button" onClick={() => onOpenPost(head!.id)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-[12.5px] text-slate-700 hover:border-slate-500">
+                        Към лентата ↓ <span className="text-slate-500">файлове, кой е видял, разговори</span>
+                      </button>
+                      {sched && head!.author_id !== meId && <span className="text-[12px] text-slate-500">Промяна — само от {l.staffName}.</span>}
+                    </div>
+                  </div>
+                )}
               </li>
             )
           })}
