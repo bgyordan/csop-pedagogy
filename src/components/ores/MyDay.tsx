@@ -244,6 +244,7 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
 
       {open && (
         <PrepareSheet cell={open} meId={meId} today={today} next={nextAfter(open)}
+          others={todo.filter(x => !(x.roomId === open.roomId && x.key === open.key))}
           onClose={() => setOpen(null)} onNext={c => setOpen(c)}
           onSaved={() => {
             // часът става „подготвен“ веднага; седмицата се презарежда тихо

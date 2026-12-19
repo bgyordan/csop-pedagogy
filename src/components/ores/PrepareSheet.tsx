@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { X, Paperclip, Link2, Loader2, Clock, Send, ArrowRight, CircleCheck, ChevronDown, User, Users, ExternalLink } from 'lucide-react'
+import { X, Paperclip, Link2, Loader2, Clock, Send, ArrowRight, CircleCheck, ChevronDown, User, Users, ExternalLink, Copy, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/components/ui/Toast'
 import DateInput from '@/components/ui/DateInput'
@@ -28,9 +28,12 @@ export const dayName = (iso: string, today: string, long = false) => {
 }
 const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
 
-export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved, onNext }: {
+const cellKey = (c: MyPlanCell) => `${c.roomId}|${c.key}`
+
+export default function PrepareSheet({ cell, meId, today, next, others = [], onClose, onSaved, onNext }: {
   cell: MyPlanCell; meId: string; today: string
   next: MyPlanCell | null                 // следващият неподготвен час (за „Подготви следващия“)
+  others?: MyPlanCell[]                   // другите ми неподготвени часове — „Същото и за други мои часове“
   onClose: () => void; onSaved: () => void; onNext: (c: MyPlanCell) => void
 }) {
   const supabase = createClient()
@@ -47,13 +50,17 @@ export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved
   const [cTime, setCTime] = useState(cell.dayAt ? isoToSofia(cell.dayAt).time : '08:30')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
+  const [also, setAlso] = useState<Set<string>>(new Set())   // „Същото и за…“ — избраните други часове
+  const [alsoOpen, setAlsoOpen] = useState(false)
+  const [allSubj, setAllSubj] = useState(false)
+  const [savedN, setSavedN] = useState(1)
   const fileRef = useRef<HTMLInputElement>(null)
   const topicRef = useRef<HTMLInputElement>(null)
   const prepared = cell.status !== 'none'
 
   // нов час → чиста форма
   useEffect(() => {
-    setTopic(''); setBody(''); setLink(''); setFiles([]); setMore(false); setDone(false)
+    setTopic(''); setBody(''); setLink(''); setFiles([]); setMore(false); setDone(false); setAlso(new Set()); setAlsoOpen(false); setAllSubj(false)
     setWhen(dayOk && cell.date > today ? 'day' : 'now'); setCDate(cell.date)
     if (!prepared) setTimeout(() => topicRef.current?.focus(), 250)
   }, [cell.key, cell.roomId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -86,8 +93,8 @@ export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved
     if (pa.error) { toast(pa.error, 'error'); return }
     if (!k) { toast('Часът не е разпознат — отворете го в стаята', 'error'); return }
     setBusy(true)
-    // файловете първо (при грешка — нищо не остава качено)
-    const up: { path: string; name: string }[] = []
+    // файловете първо — за този час (при грешка — нищо не остава качено)
+    const up: { path: string; name: string; file: File }[] = []
     for (const f of files) {
       const ext = (f.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
       const path = `class/${cell.roomId}/${crypto.randomUUID()}.${ext}`
@@ -96,38 +103,72 @@ export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved
         if (up.length) await supabase.storage.from('online-room').remove(up.map(x => x.path))
         setBusy(false); toast(`Грешка при качване на „${f.name}“: ` + r.error.message, 'error'); return
       }
-      up.push({ path, name: f.name })
+      up.push({ path, name: f.name, file: f })
     }
-    const batch = up.length > 1 ? crypto.randomUUID() : null
-    const common = {
-      room_id: cell.roomId, author_id: meId, subject: cell.subject || null, student_id: cell.studentId || null,
-      lesson_date: k.date, period: k.period, topic: topic.trim() || null, publish_at: pa.at, ...(batch ? { batch_id: batch } : {}),
-    }
-    const rows = (up.length ? up : [null]).map((f, i) => ({
-      ...common, body: i === 0 ? body.trim() || null : null, link_url: i === 0 ? url || null : null,
-      file_path: f?.path || null, file_name: f?.name || null,
-    }))
-    let error: { message: string } | null = null
-    // отзад напред — публикацията с указанията излиза най-отгоре
-    for (let i = rows.length - 1; i >= 0 && !error; i--) {
-      error = (await supabase.from('class_room_posts').insert(rows[i])).error
-      if (error) {
-        const left = rows.slice(0, i + 1).map(r => r.file_path).filter(Boolean) as string[]
-        if (left.length) await supabase.storage.from('online-room').remove(left)
+    // кога излиза: „в деня“ — всеки час в своя ден; иначе — едно и също за всички
+    const atFor = (c: MyPlanCell) => (when === 'day' ? (c.dayAt && Date.parse(c.dayAt) > Date.now() ? c.dayAt : null) : pa.at)
+    // една подготовка в един час (указания + файловете под тях); файловете за другите часове — копие в тяхната стая
+    async function saveOne(c: MyPlanCell, files0: { path: string; name: string }[]): Promise<string | null> {
+      const kk = parseLessonKey(c.key)
+      if (!kk) return 'часът не е разпознат'
+      let fl = files0
+      if (c.roomId !== cell.roomId || c !== cell) {
+        fl = []
+        for (const u of up) {
+          const ext = (u.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
+          const path = `class/${c.roomId}/${crypto.randomUUID()}.${ext}`
+          const cp = await supabase.storage.from('online-room').copy(u.path, path)
+          if (cp.error) {
+            const r = await supabase.storage.from('online-room').upload(path, u.file, { contentType: u.file.type || undefined })
+            if (r.error) return `файлът „${u.name}“ не се качи`
+          }
+          fl.push({ path, name: u.name })
+        }
       }
+      const batch = fl.length > 1 ? crypto.randomUUID() : null
+      const common = {
+        room_id: c.roomId, author_id: meId, subject: c.subject || null, student_id: c.studentId || null,
+        lesson_date: kk.date, period: kk.period, topic: topic.trim() || null, publish_at: atFor(c), ...(batch ? { batch_id: batch } : {}),
+      }
+      const rows = (fl.length ? fl : [null]).map((f, i) => ({
+        ...common, body: i === 0 ? body.trim() || null : null, link_url: i === 0 ? url || null : null,
+        file_path: f?.path || null, file_name: f?.name || null,
+      }))
+      // отзад напред — публикацията с указанията излиза най-отгоре
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const { error } = await supabase.from('class_room_posts').insert(rows[i])
+        if (error) {
+          const left = rows.slice(0, i + 1).map(r => r.file_path).filter(Boolean) as string[]
+          if (left.length) await supabase.storage.from('online-room').remove(left)
+          return /publish_at|topic|batch_id/.test(error.message) ? 'пуснете SQL файла 2026-12-15_ores_plan.sql' : error.message
+        }
+      }
+      return null
+    }
+    const err0 = await saveOne(cell, up)
+    if (err0) { setBusy(false); toast('Грешка: ' + err0, 'error'); return }
+    const targets = others.filter(c => also.has(cellKey(c)))
+    let ok = 1
+    const fails: string[] = []
+    for (const c of targets) {
+      const e = await saveOne(c, [])
+      if (e) fails.push(`${classLabel(c.roomName)} ${c.time.split('–')[0]}`); else ok++
     }
     setBusy(false)
-    if (error) {
-      toast('Грешка: ' + (/publish_at|topic|batch_id/.test(error.message) ? 'пуснете SQL файла 2026-12-15_ores_plan.sql' : error.message), 'error')
-      return
-    }
-    toast(pa.at ? `Насрочено — родителите ще го видят ${whenText(pa.at, today)}` : cell.studentId ? 'Публикувано — вижда го само родителят на детето' : 'Публикувано')
+    setSavedN(ok)
+    if (fails.length) toast(`Записано в ${ok} часа. Не се записа за: ${fails.join(', ')}`, 'error')
+    else toast(targets.length ? `${pa.at || when === 'day' ? 'Насрочено' : 'Публикувано'} в ${ok} часа` : pa.at ? `Насрочено — родителите ще го видят ${whenText(pa.at, today)}` : cell.studentId ? 'Публикувано — вижда го само родителят на детето' : 'Публикувано')
     onSaved()
     setDone(true)
   }
 
   const pa = publishAt()
   const sched = !!pa.at
+  // „Същото и за…“: първо часовете по същия предмет; останалите — при „покажи и другите предмети“
+  const sameSubj = others.filter(c => c.subject === cell.subject)
+  const cands = allSubj ? [...sameSubj, ...others.filter(c => c.subject !== cell.subject)] : sameSubj
+  const candDays = Array.from(new Set(cands.map(c => c.date))).sort()
+  const toggleAlso = (c: MyPlanCell) => setAlso(s0 => { const n = new Set(s0); const k0 = cellKey(c); n.has(k0) ? n.delete(k0) : n.add(k0); return n })
   const who = cell.studentId ? (cell.childName || 'едно дете') : classLabel(cell.roomName)
   const pubTime = cell.dayAt ? isoToSofia(cell.dayAt).time.replace(/^0/, '') : '8:30'
   const roomHref = `/rooms/${cell.roomId}?l=${encodeURIComponent(cell.key)}`
@@ -162,8 +203,8 @@ export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved
           // готово → следващият
           <div className="flex-1 overflow-y-auto px-5 py-8 text-center">
             <div className="mx-auto w-14 h-14 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-600 flex items-center justify-center pop-in"><CircleCheck size={30} /></div>
-            <p className="mt-3 text-[16px] text-[#0f2240]">Часът е подготвен</p>
-            {next ? (
+            <p className="mt-3 text-[16px] text-[#0f2240]">{savedN > 1 ? `Подготвени ${savedN} часа` : 'Часът е подготвен'}</p>
+            {next && !also.has(cellKey(next)) ? (
               <>
                 <p className="mt-6 text-[12.5px] text-slate-500">Следващ неподготвен час</p>
                 <button type="button" onClick={() => onNext(next)}
@@ -241,6 +282,56 @@ export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved
                   </Link>
                 </div>
               )}
+              {others.length > 0 && (
+                <div className={`rounded-2xl border ${also.size ? 'border-violet-400 bg-violet-50/40' : 'border-slate-300 bg-white'}`}>
+                  <button type="button" onClick={() => setAlsoOpen(o => !o)} aria-expanded={alsoOpen}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-3 text-left">
+                    <Copy size={16} className={also.size ? 'text-violet-700' : 'text-slate-500'} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14px] text-slate-900">Същото и за други мои часове</span>
+                      <span className="block text-[12px] text-slate-500">
+                        {also.size ? `избрани ${also.size} — всеки излиза в своя ден` : sameSubj.length ? `${sameSubj.length} неподготвени по ${cell.subject}` : 'други неподготвени часове'}
+                      </span>
+                    </span>
+                    <ChevronDown size={16} className={`text-slate-400 transition-transform ${alsoOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {alsoOpen && (
+                    <div className="px-3.5 pb-3 border-t border-slate-200">
+                      <div className="flex flex-wrap items-center gap-2 pt-2.5 pb-1.5">
+                        {sameSubj.length > 0 && (
+                          <button type="button" onClick={() => setAlso(new Set(sameSubj.map(cellKey)))}
+                            className="px-3 py-1.5 rounded-xl border border-violet-300 bg-white text-[12.5px] text-violet-800 hover:border-violet-500">Всички по {cell.subject} ({sameSubj.length})</button>
+                        )}
+                        {also.size > 0 && <button type="button" onClick={() => setAlso(new Set())} className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-[12.5px] text-slate-700 hover:border-slate-500">Изчисти</button>}
+                        {others.length > sameSubj.length && (
+                          <button type="button" onClick={() => setAllSubj(v => !v)} className="ml-auto text-[12.5px] text-slate-600 underline underline-offset-2">
+                            {allSubj ? 'само по същия предмет' : 'покажи и другите предмети'}
+                          </button>
+                        )}
+                      </div>
+                      {!cands.length ? <p className="text-[12.5px] text-slate-500 py-2">Нямате други неподготвени часове по {cell.subject} тази седмица.</p> : candDays.map(d => (
+                        <div key={d} className="mt-2">
+                          <div className="text-[12px] text-slate-500 mb-1">{dayName(d, today, true)} {dm(d)}</div>
+                          <div className="rounded-xl border border-slate-300 bg-white divide-y divide-slate-200 overflow-hidden">
+                            {cands.filter(c => c.date === d).map(c => {
+                              const on = also.has(cellKey(c))
+                              return (
+                                <button key={cellKey(c)} type="button" role="checkbox" aria-checked={on} onClick={() => toggleAlso(c)}
+                                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-left text-[13.5px] ${on ? 'bg-violet-50' : 'hover:bg-slate-50'}`}>
+                                  <span className={`shrink-0 w-5 h-5 rounded-md border flex items-center justify-center ${on ? 'bg-violet-600 border-violet-600 text-white' : 'border-slate-400 bg-white'}`}>{on && <Check size={13} />}</span>
+                                  <span className="w-11 tabular-nums text-slate-700">{c.time.split('–')[0]}</span>
+                                  <span className="flex-1 min-w-0 truncate text-slate-900">{c.childName ? `${c.childName} · ` : ''}{classLabel(c.roomName)}</span>
+                                  {c.subject !== cell.subject && <span className="shrink-0 text-[11.5px] text-slate-500 truncate max-w-[40%]">{c.subject}</span>}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             {/* долу: кога + бутонът */}
             <div className="px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50">
@@ -266,7 +357,9 @@ export default function PrepareSheet({ cell, meId, today, next, onClose, onSaved
                 className={`mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-[15px] hover:opacity-95 active:scale-[0.99] transition disabled:opacity-60 ${sched ? 'bg-violet-600' : ''}`}
                 style={sched ? undefined : { backgroundColor: '#0f2240' }}>
                 {busy ? <Loader2 size={17} className="animate-spin" /> : sched ? <Clock size={17} /> : <Send size={17} />}
-                {sched ? `Насрочи · ${whenText(pa.at!, today)}` : 'Публикувай сега'}
+                {also.size
+                  ? (when === 'now' ? `Публикувай в ${also.size + 1} часа` : when === 'day' ? `Насрочи ${also.size + 1} часа · ${pubTime} в деня на всеки` : `Насрочи ${also.size + 1} часа · ${whenText(pa.at!, today)}`)
+                  : sched ? `Насрочи · ${whenText(pa.at!, today)}` : 'Публикувай сега'}
               </button>
             </div>
           </>
