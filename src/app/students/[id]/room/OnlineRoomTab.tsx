@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { createPortal } from 'react-dom'
 import { createClient } from '@/lib/supabase/client'
 import { Loader2, Send, Link2, Paperclip, Copy, Check, MonitorSmartphone, X, ExternalLink, EyeOff, Eye, FileDown, Play, MessageCircle, CircleCheck, Square, RotateCcw, Library, Search, Trash2, Video, PlayCircle, Sun, FileSpreadsheet } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
@@ -610,25 +611,33 @@ export function LibraryPicker({ onPick, onClose }: { onPick: (m: any) => Promise
     })()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = (list || []).filter(m => !q || `${m.title} ${m.description || ''}`.toLowerCase().includes(q.toLowerCase()))
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto" onClick={onClose}>
-      <div className="max-w-xl mx-auto my-0 md:my-10 bg-white md:rounded-3xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center gap-3 px-6 py-3.5 border-b border-slate-200">
+  // Esc затваря
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+  // Прозорецът отива направо в <body> — над панела за публикуване, на целия екран (иначе остава смачкан вътре в панела)
+  if (typeof document === 'undefined') return null
+  return createPortal(
+    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm overflow-y-auto fade-in" onClick={onClose} role="dialog" aria-modal="true" aria-label="Добави от библиотеката">
+      <div className="max-w-xl mx-auto mt-0 md:my-12 bg-white md:rounded-3xl border border-slate-300 shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center gap-3 px-6 py-3.5 border-b border-slate-300">
           <Library size={17} className="text-emerald-700" />
           <h2 className="text-base font-medium text-[#0f2240] flex-1">Добави от библиотеката</h2>
-          <button type="button" onClick={onClose} className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Затвори" className="p-2 rounded-xl border border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-50"><X size={17} /></button>
         </div>
         <div className="px-6 py-4 space-y-3">
-          <div className="flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-xl focus-within:border-[#0f2240]">
-            <Search size={14} className="text-slate-400" />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Търси материал…" className="flex-1 min-w-0 text-[14px] focus:outline-none" />
+          <div className="flex items-center gap-2 px-3 py-2.5 bg-white border border-slate-300 rounded-xl hover:border-slate-400 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-100">
+            <Search size={15} className="text-slate-400" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Търси материал…" autoFocus className="flex-1 min-w-0 text-[14px] bg-transparent focus:outline-none" />
           </div>
           {list === null ? <div className="flex justify-center py-6 text-slate-400"><Loader2 className="animate-spin" size={18} /></div>
             : shown.length === 0 ? <p className="text-[13px] text-slate-400 py-4 text-center">Няма материали, които може да се дават на родители.</p>
-            : <div className="max-h-[50vh] overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+            : <div className="max-h-[55vh] overflow-y-auto divide-y divide-slate-200 border border-slate-300 rounded-xl">
                 {shown.map(m => (
                   <button key={m.id} type="button" disabled={!!busy} onClick={async () => { setBusy(m.id); await onPick(m); setBusy(null) }}
-                    className="w-full text-left px-4 py-2.5 hover:bg-slate-50 disabled:opacity-50 flex items-center gap-2">
+                    className="w-full text-left px-4 py-3 hover:bg-emerald-50/60 disabled:opacity-50 flex items-center gap-2">
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] text-slate-800 truncate">{m.title}</span>
                       {m.description && <span className="block text-[12px] text-slate-500 truncate">{m.description}</span>}
@@ -637,10 +646,11 @@ export function LibraryPicker({ onPick, onClose }: { onPick: (m: any) => Promise
                   </button>
                 ))}
               </div>}
-          <p className="text-[11.5px] text-slate-400">Показват се само материалите, които може да се дават на родители.</p>
+          <p className="text-[12px] text-slate-500">Показват се само материалите, които може да се дават на родители.</p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
