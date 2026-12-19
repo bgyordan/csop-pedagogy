@@ -88,18 +88,20 @@ async function recordVisits(db: ReturnType<typeof createAdminClient>, ctx: Paren
   }
 }
 
-export default async function RoomPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ d?: string }> }) {
+export default async function RoomPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ d?: string; preview?: string }> }) {
   const { token } = await params
-  const { d: askedDay } = await searchParams
+  const { d: askedDay, preview: pv } = await searchParams
+  // „Виж като родител“ от стаята — същата страница, но нищо не се записва и бутоните не изпращат
+  const preview = pv === '1'
   const db = createAdminClient()
   const state = await parentState(db, token)
   if (!state) return <Closed />
-  await recordLinkOpen(db, token)
+  if (!preview) await recordLinkOpen(db, token)
   if (state.kind === 'idle') return <Idle firstName={state.firstName} />
   if (state.kind === 'upcoming') return <Upcoming firstName={state.firstName} from={state.from} />
   if (state.kind === 'ended') return <Ended firstName={state.firstName} to={state.to} />
   const ctx = state.ctx
-  await recordVisits(db, ctx)
+  if (!preview) await recordVisits(db, ctx)
 
   const today = todaySofia()
   const to = [ctx.ores?.to_date, ...ctx.classRooms.map(r => r.to_date)].filter(Boolean).sort().pop() as string | undefined
@@ -352,7 +354,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             ))}
           </div>
         )}
-        <CardActions token={token} postRef={head.ref} done={done} thread={talk} teacher={c.teacher} title={title || c.subject || ''} soft={lives.length > 0} />
+        <CardActions token={token} postRef={head.ref} done={done} thread={talk} teacher={c.teacher} title={title || c.subject || ''} soft={lives.length > 0} preview={preview} />
       </>
     )
 
@@ -385,6 +387,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     )
   }
 
+  const dayHref = (d: string) => { const q = [d === today ? '' : `d=${d}`, preview ? 'preview=1' : ''].filter(Boolean).join('&'); return `/room/${token}${q ? `?${q}` : ''}` }
   const initial = (ctx.firstName || '?').trim().charAt(0).toUpperCase()
   const pct = allCards.length ? doneN / allCards.length : 0
   const R = 20, C = 2 * Math.PI * R
@@ -392,6 +395,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   return (
     <Shell>
       <AutoRefresh />
+      {preview && (
+        <div className="mb-4 -mt-1 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13.5px] text-amber-900">
+          Преглед като родител — така вижда страницата родителят на {ctx.firstName}. Нищо не се записва, бутоните не изпращат.
+        </div>
+      )}
       {/* детето */}
       <div className="flex items-center gap-3.5">
         <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#EEEDFE] to-[#DCE9F8] text-[#3C3489] flex items-center justify-center text-[24px] font-light ring-4 ring-white shadow-sm" aria-hidden>{initial}</div>
@@ -401,7 +409,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
       </div>
 
-      <InstallHint token={token} firstName={ctx.firstName} />
+      {!preview && <InstallHint token={token} firstName={ctx.firstName} />}
 
       {/* дните */}
       {dayList.length > 1 && (
@@ -409,7 +417,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           {dayList.map(d => {
             const sel = d === showDate
             return (
-              <Link key={d} href={d === today ? `/room/${token}` : `/room/${token}?d=${d}`} scroll={false} aria-current={sel ? 'date' : undefined}
+              <Link key={d} href={dayHref(d)} scroll={false} aria-current={sel ? 'date' : undefined}
                 className={`shrink-0 px-4 py-2 rounded-2xl text-[14.5px] transition-colors ${sel ? 'bg-[#0F2240] text-white shadow-md' : 'bg-white text-slate-600 ring-1 ring-[#D5DEE8] hover:ring-slate-300'}`}>
                 {chipLabel(d, today)} <span className={`tabular-nums ${sel ? 'text-white/70' : 'text-slate-400'}`}>{d.slice(8)}.{d.slice(5, 7)}</span>
               </Link>

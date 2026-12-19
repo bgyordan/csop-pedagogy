@@ -20,7 +20,7 @@ import { createClient } from '@/lib/supabase/client'
 import {
   Loader2, Send, Link2, Paperclip, Copy, Check, MonitorSmartphone, X, ExternalLink, EyeOff, Eye, FileDown, MessageCircle,
   CircleCheck, Square, RotateCcw, Library, Trash2, Users, User, QrCode, Ban, RefreshCw, UserPlus, Phone, CalendarDays,
-  Video, FileSpreadsheet, PlayCircle, Sun, CalendarRange, Clock, Pencil, Repeat2, Settings2,
+  Video, FileSpreadsheet, PlayCircle, Sun, CalendarRange, Clock, Pencil, Repeat2, Settings2, Plus,
 } from 'lucide-react'
 import { useToast, confirmDialog } from '@/components/ui/Toast'
 import DateInput from '@/components/ui/DateInput'
@@ -39,6 +39,7 @@ import { PERIOD_BY_N } from '@/lib/periods'
 import { PUBLIC_BASE, viberText as linkText } from '@/lib/ores-links'
 import { generateOresReport } from '@/lib/ores-report'
 import { kidsWithForm } from '@/lib/ores-day'
+import { Banner, MenuItem, Tabs, DayStream, SideStats, Inbox, Drawer, Avatar, type TabKey } from './RoomShell'
 
 const MAX_MB = 20
 const MEET_KEY = 'ores-meet-link'
@@ -46,8 +47,8 @@ const isQuestion = (k: string) => k === 'unclear' || k === 'resend' || k === 'te
 const LABEL: Record<string, string> = { ...MSG_LABEL, done: 'Направихме го', joined: 'Влязохме в часа на живо' }
 const perLabel = (n: number | null, date?: string | null) => { if (n == null) return date ? 'целия ден' : ''; const p = PERIOD_BY_N[n]; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
 
-type Room = { id: string; classId: string; coud?: boolean; regime?: Regime; regimeReady?: boolean; yearId: string; className: string; from: string; to: string; reason: string | null; closedAt: string | null; toBeforeClose: string | null }
-type Member = { id: string; studentId: string; ifo?: boolean; token: string; revokedAt: string | null; link: string | null; linkRevoked: boolean; firstName: string; name: string; active: boolean; guardians: { name: string; relation: string; phone: string | null }[] }
+type Room = { id: string; classId: string; teacher?: string; coud?: boolean; regime?: Regime; regimeReady?: boolean; yearId: string; className: string; from: string; to: string; reason: string | null; closedAt: string | null; toBeforeClose: string | null }
+type Member = { id: string; studentId: string; ifo?: boolean; token: string; revokedAt: string | null; link: string | null; linkRevoked: boolean; firstName: string; name: string; active: boolean; guardians: { name: string; relation: string; phone: string | null }[]; sentAt?: string | null }
 type Post = { id: string; student_id: string | null; author_id: string | null; subject: string | null; body: string | null; link_url: string | null; file_path: string | null; file_name: string | null; material_id: string | null; created_at: string; hidden_at: string | null; hidden_by: string | null; lesson_date: string | null; period: number | null; live_url: string | null
   publish_at?: string | null; topic?: string | null; batch_id?: string | null }
 type Day = { date: string; lessons: Lesson[] }
@@ -74,7 +75,11 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
   const canPost = live || upcoming
   const label = roomLabel({ coud: room.coud, name: room.className })
   const whole = room.coud ? 'цялата група' : 'цялата паралелка'
-  const [tab, setTab] = useState<'posts' | 'plan' | 'links'>('posts')
+  const [tab, setTab] = useState<TabKey>('today')
+  const [sheet, setSheet] = useState(false)                       // панелът за публикуване
+  const [edit, setEdit] = useState<'to' | 'regime' | 'meet' | null>(null)   // управление (от „⋯“)
+  const [day, setDay] = useState<string | null>(days[0]?.date || null)      // денят в „Днес“
+  const [flash, setFlash] = useState<string | null>(null)        // публикацията, към която се скролва
   const [planReady, setPlanReady] = useState(true)               // SQL-ът за плана (тема, насрочване) е пуснат
   const [weekDays, setWeekDays] = useState<WeekDay[]>([])        // седмицата, избрана в „План“ — за формата
   const [editing, setEditing] = useState<Post[] | null>(null)    // насрочена публикация за поправка
@@ -87,10 +92,16 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [lesson, setLesson] = useState(initialLesson)          // към кой час е новата публикация
-  const composerRef = useRef<HTMLDivElement>(null)
-  const pickLesson = (k: string) => { setLesson(k); setTimeout(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
-  // отворено за конкретен час (от „Моите часове днес“ / „Моят план“) — право към формата
-  useEffect(() => { if (initialLesson) setTimeout(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // избран час → панелът за публикуване се отваря точно за него
+  const pickLesson = (k: string) => { setLesson(k); setSheet(true) }
+  // отворено за конкретен час (от „Моят ден“ / „План“) — право към панела
+  useEffect(() => { if (initialLesson && (live || upcoming)) setSheet(true) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const closeSheet = useCallback(() => { setSheet(false); setEditing(null); setReuse(null) }, [])
+  // „Отвори“ на час → публикацията в лентата отдолу (за кратко се осветява)
+  const openPost = (id: string) => {
+    setTab('today')
+    setTimeout(() => { document.getElementById(`post-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setFlash(id); setTimeout(() => setFlash(null), 2200) }, 60)
+  }
   const pickFromPlan = (k: string, wd: WeekDay[]) => { setWeekDays(wd); setEditing(null); pickLesson(k) }
   // дните за формата: близките (по разписание) + седмицата от „План“
   const formDays = useMemo(() => {
@@ -241,186 +252,154 @@ export default function ClassRoomClient({ room, live, upcoming, meId, isManager,
 
   const unreadTotal = msgs.filter(m => m.from_parent && !m.read_at && isQuestion(m.kind)).length
 
-  return (
-    <div className="space-y-4">
-      <Header room={room} live={live} upcoming={upcoming} isManager={isManager} busy={busy} exporting={exporting} classMeet={classMeet}
-        onRegime={(r: any) => act(() => setRoomRegime(room.id, r), r ? 'Режимът на деня е запазен' : 'Обичайното разписание')}
-        onMeet={(url: string) => act(() => setClassMeet(room.classId, url, `/rooms/${room.id}`), url ? 'Линкът за Meet е запазен' : 'Линкът за Meet е махнат')}
-        hasPosts={(posts || []).length > 0} onExport={exportChronology} onReport={exportReport}
-        onClose={async () => await confirmDialog('Да се затвори ли стаята днес? Линковете на родителите спират веднага. Хронологията остава.') && act(() => closeClassRoom(room.id), 'Стаята е затворена')}
-        onReopen={async () => await confirmDialog('Да се отвори ли стаята отново? Линковете ще работят пак.') && act(() => reopenClassRoom(room.id), 'Стаята е отворена отново')}
-        onExtend={(to: string) => act(() => extendClassRoom(room.id, to), 'Крайната дата е променена')}
-        onDelete={async () => {
-          if (!await confirmDialog('Да се изтрие ли стаята? Само ако е отворена по грешка — в нея няма публикации.')) return
-          setBusy(true); const r: any = await deleteEmptyRoom(room.id); setBusy(false)
-          if (r?.error) { toast(r.error, 'error'); return }
-          toast('Стаята е изтрита'); router.push('/rooms')
-        }} />
+  const editPost = (b: Post[]) => { setReuse(null); setEditing(b); setLesson(b[0].lesson_date ? (b[0].period == null ? wholeDayKey(b[0].lesson_date, b[0].author_id || meId, b[0].student_id) : `${b[0].lesson_date}|${b[0].period}|${b[0].student_id || ''}|`) : ''); setSheet(true) }
+  const reusePost = (p: Post) => { setEditing(null); setReuse(p); setLesson(''); setSheet(true) }
+  const reply = async (p: Post, memberId: string, text: string) => {
+    const { error } = await supabase.from('class_room_messages').insert({ post_id: p.id, room_id: room.id, member_id: memberId, from_parent: false, author_id: meId, kind: 'text', body: text.slice(0, 500) })
+    if (error) { toast('Грешка: ' + error.message, 'error'); return false }
+    load(); return true
+  }
+  const questionsN = new Set(msgs.filter(m => m.from_parent && isQuestion(m.kind)).map(m => `${m.post_id}|${m.member_id}`)).size
+  const closedText = room.closedAt ? `затворена ${when(room.closedAt)}` : 'приключила'
+  const feedProps = {
+    whole, msgs, names, visits, members, memberById, memberByStudent, targetsOf, live, canPost, meId, isManager, roomId: room.id, onChange: load,
+    onEdit: editPost, onReuse: reusePost, flash,
+  }
+  const sheetTitle = editing ? 'Промяна на насрочена публикация' : reuse ? 'Повтори — изберете часа' : 'Нов материал'
 
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl w-fit">
-        {([['posts', 'Материали', posts?.length], ['plan', 'План', undefined], ['links', 'Родители и линкове', linkMembers.length]] as const).filter(([k]) => k !== 'plan' || canPost).map(([k, l, n]) => (
-          <button key={k} type="button" onClick={() => setTab(k)}
-            className={`px-4 py-1.5 rounded-lg text-[13px] transition-all ${tab === k ? 'bg-white text-[#0f2240] shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-700'}`}>
-            {k === 'plan' && <CalendarRange size={13} className="inline -mt-0.5 mr-1" />}{l}{typeof n === 'number' ? ` (${n})` : ''}{k === 'posts' && unreadTotal > 0 ? ` · ${unreadTotal} нови въпроса` : ''}
+  return (
+    <div className="space-y-5">
+      <Banner title={label} teacher={room.teacher || ''} coud={!!room.coud} from={room.from} to={room.to} reason={room.reason}
+        regime={room.regime} live={live} upcoming={upcoming} closedText={closedText} meet={classMeet || null}
+        members={members} previewBase={PUBLIC_BASE}
+        menu={<>
+          <MenuItem icon={exporting ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />} onClick={exportChronology} disabled={exporting}>Хронология (Word)</MenuItem>
+          {(posts || []).length > 0 && <MenuItem icon={<FileSpreadsheet size={15} />} onClick={exportReport} disabled={exporting}>Отчет (Excel)</MenuItem>}
+          <MenuItem icon={<QrCode size={15} />} onClick={() => { window.location.href = `/rooms/${room.id}/print` }}>Лист с QR кодове</MenuItem>
+          {isManager && (live || upcoming) && <>
+            <div className="my-1 border-t border-slate-200" />
+            {!room.coud && room.regimeReady && <MenuItem icon={<Settings2 size={15} />} onClick={() => setEdit('regime')}>Дневен режим</MenuItem>}
+            {!room.coud && classMeet !== null && <MenuItem icon={<Video size={15} />} onClick={() => setEdit('meet')}>{classMeet ? 'Линк за Meet' : 'Добави линк за Meet'}</MenuItem>}
+            <MenuItem icon={<CalendarDays size={15} />} onClick={() => setEdit('to')}>Крайна дата</MenuItem>
+          </>}
+          {isManager && live && <MenuItem icon={<Square size={14} />} danger disabled={busy}
+            onClick={async () => await confirmDialog('Да се затвори ли стаята днес? Линковете на родителите спират веднага. Хронологията остава.') && act(() => closeClassRoom(room.id), 'Стаята е затворена')}>Затвори стаята</MenuItem>}
+          {isManager && !live && !upcoming && room.closedAt && <MenuItem icon={<RotateCcw size={15} />} disabled={busy}
+            onClick={async () => await confirmDialog('Да се отвори ли стаята отново? Линковете ще работят пак.') && act(() => reopenClassRoom(room.id), 'Стаята е отворена отново')}>Отвори отново</MenuItem>}
+          {isManager && !(posts || []).length && <MenuItem icon={<Trash2 size={15} />} danger disabled={busy}
+            onClick={async () => {
+              if (!await confirmDialog('Да се изтрие ли стаята? Само ако е отворена по грешка — в нея няма публикации.')) return
+              setBusy(true); const r: any = await deleteEmptyRoom(room.id); setBusy(false)
+              if (r?.error) { toast(r.error, 'error'); return }
+              toast('Стаята е изтрита'); router.push('/rooms')
+            }}>Изтрий (отворена по грешка)</MenuItem>}
+        </>} />
+
+      {edit && (
+        <Header room={room} busy={busy} classMeet={classMeet} edit={edit} onDone={() => setEdit(null)}
+          onRegime={(r: any) => act(() => setRoomRegime(room.id, r), r ? 'Режимът на деня е запазен' : 'Обичайното разписание')}
+          onMeet={(url: string) => act(() => setClassMeet(room.classId, url, `/rooms/${room.id}`), url ? 'Линкът за Meet е запазен' : 'Линкът за Meet е махнат')}
+          onExtend={(to: string) => act(() => extendClassRoom(room.id, to), 'Крайната дата е променена')} />
+      )}
+
+      <div className="flex items-end gap-3">
+        <div className="flex-1 min-w-0">
+          <Tabs tab={tab} onTab={setTab} items={[
+            { k: 'today', label: room.coud ? 'Материали' : 'Днес' },
+            ...(canPost ? [{ k: 'plan' as const, label: 'План' }] : []),
+            { k: 'questions', label: 'Въпроси', n: unreadTotal || questionsN, alert: unreadTotal > 0 },
+            { k: 'people', label: <><span className="sm:hidden">Деца</span><span className="hidden sm:inline">Деца и линкове</span></>, n: linkMembers.length },
+          ]} />
+        </div>
+        {canPost && (
+          <button type="button" onClick={() => { setEditing(null); setReuse(null); setSheet(true) }}
+            className="shrink-0 mb-1.5 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 text-white text-[14px] shadow-sm hover:bg-violet-700 transition-colors">
+            <Plus size={16} /> <span className="hidden sm:inline">Материал</span>
           </button>
-        ))}
+        )}
       </div>
 
-      {tab === 'plan' ? (
+      {!planReady && <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm rounded-2xl px-4 py-3">За тема и насрочване пуснете SQL файла 2026-12-15_ores_plan.sql.</div>}
+
+      {tab === 'today' ? (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px] items-start">
+          <div className="min-w-0 space-y-5 order-2 lg:order-1">
+            {days.length > 0 && (
+              <DayStream days={days} today={today} day={day} onDay={setDay} posts={(posts || []) as any} msgs={msgs} visits={visits} members={members as any}
+                meId={meId} canPost={canPost} names={names} targetsOf={targetsOf} coud={!!room.coud}
+                onPrepare={pickLesson} onOpenPost={openPost} onEdit={p => editPost(batchOf(p as Post, posts || []))} />
+            )}
+            <section aria-label="Всички материали">
+              <h2 className="text-[13px] text-slate-600 mb-2">{days.length ? 'Всички материали' : 'Материали'}</h2>
+              <Feed {...feedProps} posts={posts} />
+            </section>
+          </div>
+          <div className="order-1 lg:order-2 lg:sticky lg:top-4">
+            <SideStats days={days} day={day} posts={(posts || []) as any} members={members as any} visits={visits} unread={unreadTotal}
+              onQuestions={() => setTab('questions')} meet={classMeet || null} coud={!!room.coud} today={today} />
+          </div>
+        </div>
+      ) : tab === 'plan' ? (
         <>
-          {!planReady && <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-2xl px-4 py-3">За тема и насрочване пуснете SQL файла 2026-12-15_ores_plan.sql.</div>}
           <PlanBoard roomId={room.id} from={room.from} to={room.to} today={today} meId={meId} isManager={isManager} coud={!!room.coud}
             posts={posts || []} onPick={pickFromPlan} kidName={sid => memberByStudent[sid]?.name || null} staffName={id => names[id] || ''} />
-          <div ref={composerRef} className="scroll-mt-4">
-            <Composer key="plan" isTherapist={!!isTherapist} whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
-              days={formDays} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} planReady={planReady}
-              editing={editing} onEditDone={() => setEditing(null)} reuse={reuse} onReuseDone={() => setReuse(null)} planMode />
-          </div>
-          <Feed whole={whole} posts={(posts || []).filter(p => !isOut(p))} scheduledOnly msgs={msgs} names={names} visits={visits} members={members} memberById={memberById} memberByStudent={memberByStudent}
-            targetsOf={targetsOf} live={live} canPost={canPost} meId={meId} isManager={isManager} roomId={room.id} onChange={load}
-            onEdit={b => { setReuse(null); setEditing(b); pickLesson(b[0].lesson_date ? (b[0].period == null ? wholeDayKey(b[0].lesson_date, b[0].author_id || meId, b[0].student_id) : `${b[0].lesson_date}|${b[0].period}|${b[0].student_id || ''}|`) : '') }}
-            onReuse={p => { setEditing(null); setReuse(p); pickLesson('') }} />
+          <Feed {...feedProps} posts={(posts || []).filter(p => !isOut(p))} scheduledOnly />
         </>
-      ) : tab === 'posts' ? (
-        <>
-          {canPost && days.length > 0 && (
-            <DayBoard days={days} today={today} posts={posts || []} meId={meId} roomKind="class" onPick={pickLesson}
-              kidName={sid => memberByStudent[sid]?.name || null}
-              staffName={id => names[id] || ''}
-              stats={list => {
-                const ids = new Set(list.map(p => p.id))
-                const by = (k: string) => new Set(msgs.filter(m => m.from_parent && m.kind === k && ids.has(m.post_id)).map(m => m.member_id)).size
-                return { done: by('done'), joined: by('joined'), of: new Set(list.flatMap(p => targetsOf(p))).size }
-              }} />
-          )}
-          {canPost && (
-            <div ref={composerRef} className="scroll-mt-4">
-              <Composer key="posts" isTherapist={!!isTherapist} whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming} onDone={load}
-                days={formDays} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} planReady={planReady}
-                editing={editing} onEditDone={() => setEditing(null)} reuse={reuse} onReuseDone={() => setReuse(null)} />
-            </div>
-          )}
-          <Feed whole={whole} posts={posts} msgs={msgs} names={names} visits={visits} members={members} memberById={memberById} memberByStudent={memberByStudent}
-            targetsOf={targetsOf} live={live} canPost={canPost} meId={meId} isManager={isManager} roomId={room.id} onChange={load}
-            onEdit={b => { setReuse(null); setEditing(b); pickLesson(b[0].lesson_date ? (b[0].period == null ? wholeDayKey(b[0].lesson_date, b[0].author_id || meId, b[0].student_id) : `${b[0].lesson_date}|${b[0].period}|${b[0].student_id || ''}|`) : '') }}
-            onReuse={p => { setEditing(null); setReuse(p); pickLesson('') }} />
-        </>
+      ) : tab === 'questions' ? (
+        <Inbox msgs={msgs} posts={(posts || []) as any} memberById={memberById as any} names={names}
+          renderThread={(p, mid, list) => <Thread who={memberById[mid]?.firstName || '—'} msgs={list as Msg[]} names={names} canReply={live && !p.hidden_at} onReply={t => reply(p as Post, mid, t)} />} />
       ) : (
-        <Links room={room} members={members} visits={visits} canManage={canManage} canLinks={canLinks ?? canManage} live={live || upcoming} missing={missing}
+        <Links room={room} members={members} visits={visits} msgs={msgs} canManage={canManage} canLinks={canLinks ?? canManage} live={live || upcoming} missing={missing}
           onStop={async (m) => await confirmDialog(`Да се спре ли линкът на ${m.name}? Родителят няма да може да влиза, докато не го пуснете отново или не дадете нов.`) && act(() => m.link ? setStudentLink(m.studentId, 'stop', `/rooms/${room.id}`) : stopLink(m.id, room.id), 'Линкът е спрян')}
           onResume={async (m) => act(() => setStudentLink(m.studentId, 'resume', `/rooms/${room.id}`), 'Линкът работи отново')}
           onNew={async (m) => await confirmDialog(`Нов линк за ${m.name}? Старият спира да работи навсякъде — изпратете новия на родителя.`) && act(() => m.link ? setStudentLink(m.studentId, 'renew', `/rooms/${room.id}`) : newLink(m.id, room.id), 'Готово — изпратете новия линк')}
           onSync={() => act(() => syncMembers(room.id), 'Новите деца са добавени')} />
       )}
+
+      <Drawer open={sheet && canPost} title={sheetTitle} onClose={closeSheet}>
+        <Composer bare isTherapist={!!isTherapist} whole={whole} room={room} roomId={room.id} meId={meId} members={members} subjects={subjects} upcoming={upcoming}
+          onDone={() => { load(); setSheet(false) }}
+          days={formDays} today={today} lesson={lesson} setLesson={setLesson} roomMeet={roomMeet} planReady={planReady}
+          editing={editing} onEditDone={() => setEditing(null)} reuse={reuse} onReuseDone={() => setReuse(null)} planMode={tab === 'plan'} />
+      </Drawer>
     </div>
   )
 }
 
-// ── Заглавие: период, състояние, хронология, управление ──
-function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, onExport, onReport, onClose, onReopen, onExtend, onDelete, classMeet, onMeet, onRegime }: any) {
-  const [editTo, setEditTo] = useState(false)
-  const [editReg, setEditReg] = useState(false)
+// ── Управление (от „⋯“): дневен режим, линк за Meet, крайна дата — панел под шапката ──
+function Header({ room, busy, classMeet, edit, onDone, onExtend, onMeet, onRegime }: any) {
   const [reg, setReg] = useState(regimeFromRoom(room.regime))
   const [to, setTo] = useState(room.to)
-  const [editMeet, setEditMeet] = useState(false)
   const [meetVal, setMeetVal] = useState(classMeet || '')
+  const save = 'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-[13.5px] disabled:opacity-50'
+  const cancel = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-[13.5px] text-slate-700 hover:border-slate-500'
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <MonitorSmartphone size={18} className={live ? 'text-sky-600' : 'text-slate-400'} />
-        <h1 className="text-xl font-light text-[#0f2240]">{roomLabel({ coud: room.coud, name: room.className })} · онлайн стая</h1>
-        {live ? <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">отворена</span>
-          : upcoming ? <span className="text-[11px] px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200">предстои — може да подготвите материали</span>
-          : <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">{room.closedAt ? `затворена ${when(room.closedAt)}` : 'приключила'} — само преглед</span>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 mt-2">
-        <span className="text-[13px] text-slate-600">{fmt(room.from)} – {fmt(room.to)}{room.reason ? ` · ${room.reason}` : ''}</span>
-        {!room.coud && room.regimeReady && (room.regime?.dayStart || isManager) && (
-          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500">
-            <Clock size={13} className={room.regime?.dayStart ? 'text-violet-600' : 'text-slate-400'} />
-            {room.regime?.dayStart ? `Режим за ОРЕС: ${regimeText(room.regime)}` : 'обичайното разписание'}
-            {isManager && (live || upcoming) && !editReg && <button type="button" onClick={() => { setReg(regimeFromRoom(room.regime)); setEditReg(true) }} className="text-slate-400 hover:text-slate-700 underline underline-offset-2">промени</button>}
-          </span>
-        )}
-        {classMeet !== null && (classMeet || isManager) && (
-          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500">
-            <Video size={13} className={classMeet ? 'text-emerald-600' : 'text-slate-400'} />
-            {classMeet
-              ? <a href={classMeet} target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline" title="Линкът за часове на живо на паралелката">{classMeet.replace('https://', '')}</a>
-              : <span>няма линк за Meet</span>}
-            {isManager && !editMeet && <button type="button" onClick={() => { setMeetVal(classMeet || ''); setEditMeet(true) }} className="text-slate-400 hover:text-slate-700 underline underline-offset-2">{classMeet ? 'промени' : 'добави'}</button>}
-          </span>
-        )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onExport} disabled={exporting}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
-            {exporting ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />} Хронология
-          </button>
-          {hasPosts && (
-            <button type="button" onClick={onReport} disabled={exporting} title="Excel: участие на децата по дни, часовете по разписание и с какво са покрити, по учител"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
-              <FileSpreadsheet size={13} /> Отчет
-            </button>
-          )}
-          {isManager && (live || upcoming) && !editTo && (
-            <button type="button" onClick={() => setEditTo(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240]">
-              <CalendarDays size={13} /> Крайна дата
-            </button>
-          )}
-          {isManager && live && (
-            <button type="button" onClick={onClose} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 text-[13px] text-rose-700 hover:bg-rose-50 disabled:opacity-50">
-              <Square size={12} /> Затвори стаята
-            </button>
-          )}
-          {isManager && !live && !upcoming && room.closedAt && (
-            <button type="button" onClick={onReopen} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240] disabled:opacity-50">
-              <RotateCcw size={13} /> Отвори отново
-            </button>
-          )}
-          {isManager && !hasPosts && (
-            <button type="button" onClick={onDelete} disabled={busy} title="Само за стая, отворена по грешка — без публикации"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[13px] text-slate-400 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-50">
-              <Trash2 size={13} /> Изтрий
-            </button>
-          )}
+    <div className="bg-white rounded-2xl border border-slate-300 shadow-sm px-5 py-4 space-y-3">
+      {edit === 'regime' && <>
+        <div className="text-[14px] text-[#0f2240] flex items-center gap-1.5"><Settings2 size={15} className="text-slate-500" /> Дневен режим — часовете, които виждат колегите и родителите</div>
+        <RegimeFields value={reg} onChange={setReg} />
+        <div className="flex items-center gap-2">
+          <button type="button" disabled={busy} onClick={async () => { if (await onRegime(regimeToInput(reg))) onDone() }} className={save} style={{ backgroundColor: '#0f2240' }}><Check size={14} /> Запази</button>
+          <button type="button" onClick={onDone} className={cancel}>Отказ</button>
         </div>
-      </div>
-      {editReg && (
-        <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
-          <div className="text-[12px] text-slate-500 flex items-center gap-1.5"><Settings2 size={13} /> Дневен режим — часовете, които виждат колегите и родителите</div>
-          <RegimeFields value={reg} onChange={setReg} />
-          <div className="flex items-center gap-2">
-            <button type="button" disabled={busy} onClick={async () => { if (await onRegime(regimeToInput(reg))) setEditReg(false) }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-[13px] disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
-              <Check size={13} /> Запази
-            </button>
-            <button type="button" onClick={() => setEditReg(false)} aria-label="Отказ" className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X size={15} /></button>
-          </div>
+      </>}
+      {edit === 'meet' && <>
+        <div className="text-[14px] text-[#0f2240] flex items-center gap-1.5"><Video size={15} className="text-slate-500" /> Линк за Meet на паралелката</div>
+        <input value={meetVal} onChange={e => setMeetVal(e.target.value)} placeholder="https://meet.google.com/…" aria-label="Линк за Meet на паралелката"
+          className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-[14px] bg-white hover:border-slate-400 focus:outline-none focus:border-[#0f2240] focus:ring-4 focus:ring-[#0f2240]/10" />
+        <div className="flex items-center gap-2">
+          <button type="button" disabled={busy || (!!meetVal.trim() && !/^https:\/\//i.test(meetVal.trim()))} onClick={async () => { if (await onMeet(meetVal.trim())) onDone() }} className={save} style={{ backgroundColor: '#0f2240' }}><Check size={14} /> Запази</button>
+          <button type="button" onClick={onDone} className={cancel}>Отказ</button>
         </div>
-      )}
-      {editMeet && (
-        <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
-          <span className="text-[12px] text-slate-500">Линк за Meet на паралелката</span>
-          <input value={meetVal} onChange={e => setMeetVal(e.target.value)} placeholder="https://meet.google.com/…" aria-label="Линк за Meet на паралелката"
-            className="flex-1 min-w-[240px] px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:border-[#0f2240]" />
-          <button type="button" disabled={busy || (!!meetVal.trim() && !/^https:\/\//i.test(meetVal.trim()))} onClick={async () => { if (await onMeet(meetVal.trim())) setEditMeet(false) }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-[13px] disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
-            <Check size={13} /> Запази
-          </button>
-          <button type="button" onClick={() => setEditMeet(false)} aria-label="Отказ" className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X size={15} /></button>
-        </div>
-      )}
-      {editTo && (
-        <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
-          <span className="text-[12px] text-slate-500">Нова крайна дата</span>
+      </>}
+      {edit === 'to' && <>
+        <div className="text-[14px] text-[#0f2240] flex items-center gap-1.5"><CalendarDays size={15} className="text-slate-500" /> Нова крайна дата</div>
+        <div className="flex flex-wrap items-center gap-2">
           <DateInput value={to} onChange={setTo} min={room.from} />
-          <button type="button" disabled={busy || !to} onClick={async () => { if (await onExtend(to)) setEditTo(false) }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-[13px] disabled:opacity-50" style={{ backgroundColor: '#0f2240' }}>
-            <Check size={13} /> Запази
-          </button>
-          <button type="button" onClick={() => setEditTo(false)} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X size={15} /></button>
+          <button type="button" disabled={busy || !to} onClick={async () => { if (await onExtend(to)) onDone() }} className={save} style={{ backgroundColor: '#0f2240' }}><Check size={14} /> Запази</button>
+          <button type="button" onClick={onDone} className={cancel}>Отказ</button>
         </div>
-      )}
+      </>}
     </div>
   )
 }
@@ -429,10 +408,11 @@ function Header({ room, live, upcoming, isManager, busy, exporting, hasPosts, on
 // „Покажи на родителя“: веднага · в деня на часа (в началото на деня по режима, иначе 8:30) · друг ден и час.
 // Насрочената стои в лилаво; авторът я поправя (тук), мести или трие, докато не е излязла.
 type When = 'now' | 'day' | 'custom'
-function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet, planReady, editing, onEditDone, reuse, onReuseDone, planMode }: {
+function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, upcoming, onDone, days, today, lesson, setLesson, roomMeet, planReady, editing, onEditDone, reuse, onReuseDone, planMode, bare }: {
   isTherapist: boolean; whole: string; room: Room; roomId: string; meId: string; members: Member[]; subjects: string[]; upcoming: boolean; onDone: () => void
   days: Day[]; today: string; lesson: string; setLesson: (k: string) => void; roomMeet: string; planReady: boolean
   editing: Post[] | null; onEditDone: () => void; reuse: Post | null; onReuseDone: () => void; planMode?: boolean
+  bare?: boolean   // в панела отдясно/отдолу — без собствена рамка и заглавие (заглавието е на панела)
 }) {
   const supabase = createClient()
   const { toast } = useToast()
@@ -638,8 +618,8 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
   const willSchedule = !!pa.at
   const title = editMode ? 'Промяна на насрочена публикация' : reuse ? 'Повтори — изберете часа' : planMode ? 'Подготви' : 'Нова публикация'
   return (
-    <div className={`bg-white rounded-2xl border shadow-sm ${editMode ? 'border-violet-300' : forKid ? 'border-violet-200' : 'border-slate-200'}`}>
-      <div className="flex flex-wrap items-center gap-2 px-5 pt-3.5 pb-2.5 border-b border-slate-100">
+    <div className={bare ? 'bg-white rounded-2xl border border-slate-300' : `bg-white rounded-2xl border shadow-sm ${editMode ? 'border-violet-300' : forKid ? 'border-violet-300' : 'border-slate-300'}`}>
+      <div className={`flex flex-wrap items-center gap-2 px-5 pt-3.5 pb-2.5 border-b border-slate-300 ${bare && !upcoming ? 'hidden' : ''}`}>
         {editMode ? <Pencil size={15} className="text-violet-600" /> : reuse ? <Repeat2 size={15} className="text-violet-600" /> : <Send size={15} className="text-sky-600" />}
         <span className="text-[14px] text-[#0f2240]">{title}</span>
         {upcoming && !editMode && <span className="text-[12px] text-violet-700">· стаята още не е започнала — родителите ще виждат от първия ден</span>}
@@ -649,6 +629,7 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
       </div>
       <div className="px-5 py-4 space-y-3">
         {/* към кой час */}
+        {allLessons.length > 0 && <div className="text-[12.5px] text-slate-700 -mb-1.5">За кой час</div>}
         {allLessons.length > 0 && (
           <LessonSelect id={`lesson-pick-${planMode ? 'plan' : 'posts'}`} days={days} today={today} meId={meId} roomKind="class" value={L ? lessonKey(L) : wholeDate ? lesson : ''} onChange={setLesson}
             kidName={sid => members.find(m => m.studentId === sid)?.name || null} />
@@ -670,9 +651,9 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
         )}
         <div className="flex flex-wrap items-center gap-2">
           {/* за кого: плъзгащ превключвател „Цялата паралелка | Едно дете“ */}
-          <div className="flex items-center p-1 bg-slate-100 rounded-xl">
+          <div className="flex items-center p-1 bg-slate-50 border border-slate-300 rounded-xl">
             <button type="button" onClick={() => { setTarget(''); setKidPick(false) }} disabled={!!L?.studentId}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${!kidOn ? 'bg-white text-[#0f2240] shadow-sm ring-1 ring-slate-200' : 'text-slate-500'}`}>
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] transition-all disabled:opacity-40 ${!kidOn ? 'bg-white text-[#0f2240] shadow-sm ring-1 ring-slate-400' : 'text-slate-500'}`}>
               <Users size={13} /> {whole.charAt(0).toUpperCase() + whole.slice(1)}
             </button>
             <button type="button" onClick={() => { setKidPick(true); if (!target && !isTherapist) setTarget(kids[0]?.studentId || '') }} disabled={!kids.length || (!!L && !L.studentId)}
@@ -688,17 +669,19 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
             </select>
           )}
           <input value={subject} onChange={e => setSubject(e.target.value)} list="class-room-subjects" placeholder="Предмет / дейност"
-            className="flex-1 min-w-[180px] px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:border-[#0f2240]" />
+            className="flex-1 min-w-[180px] px-3 py-1.5 border border-slate-300 rounded-xl text-[13px] hover:border-slate-400 focus:outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
           <datalist id="class-room-subjects">{subjects.map(s => <option key={s} value={s} />)}</datalist>
         </div>
+        {planReady && <div className="text-[12.5px] text-slate-700 -mb-1.5">Тема на урока</div>}
         {planReady && (
-          <input value={topic} onChange={e => setTopic(e.target.value.slice(0, 160))} placeholder="Тема на урока — напр. „Звук и буква Ш“"
+          <input value={topic} onChange={e => setTopic(e.target.value.slice(0, 160))} placeholder="напр. „Звук и буква Ш“"
             aria-label="Тема на урока"
-            className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0f2240]" />
+            className="w-full px-3 py-2 border border-slate-300 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
         )}
-        <textarea value={body} onChange={e => setBody(e.target.value)} rows={3}
+        <div className="text-[12.5px] text-slate-700 -mb-1.5">{forKid ? `Указания за родителя на ${forKid.firstName}` : 'Указания за родителите'}</div>
+        <textarea value={body} onChange={e => setBody(e.target.value)} rows={bare ? 5 : 3}
           placeholder={isLive ? 'Какво да приготвят за часа (по желание)…' : wholeDate ? 'Задачите за деня — по ред, с колко време за всяка…' : forKid ? `Указания само за родителя на ${forKid.firstName}…` : 'Указания за родителите — какво да направят, как, колко време…'}
-          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0f2240] resize-y" />
+          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-[14px] text-slate-800 placeholder:text-slate-400 hover:border-slate-400 focus:outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100 resize-y" />
         {/* час на живо — рядко; по подразбиране свито */}
         {isLive ? (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
@@ -716,7 +699,7 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 flex-1 min-w-[220px] px-3 py-2 border border-slate-200 rounded-xl focus-within:border-[#0f2240]">
+          <div className="flex items-center gap-2 flex-1 min-w-[220px] px-3 py-2 border border-slate-300 rounded-xl focus-within:border-[#0f2240]">
             <Link2 size={14} className="text-slate-400 shrink-0" />
             <input value={link} onChange={e => setLink(e.target.value)} placeholder="Линк (клип, файл в Drive) — по желание"
               className="flex-1 min-w-0 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none" />
@@ -730,7 +713,7 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
             </span>
           ))}
           {files.map((f, i) => (
-            <span key={f.name + f.size} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[13px] text-slate-700 max-w-[260px]">
+            <span key={f.name + f.size} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-[13px] text-slate-700 max-w-[260px]">
               <Paperclip size={13} /> <span className="truncate">{f.name}</span>
               <button type="button" onClick={() => setFiles(cur => cur.filter((_, j) => j !== i))} aria-label="Махни файла" className="text-slate-400 hover:text-slate-700"><X size={13} /></button>
             </span>
@@ -754,11 +737,11 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
         </div>
       </div>
       {/* кога родителят го вижда + бутонът */}
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-slate-300 bg-slate-50 rounded-b-2xl">
         {planReady && (
           <>
             <span className="text-[12.5px] text-slate-500">Покажи на родителя</span>
-            <div role="radiogroup" aria-label="Кога родителят вижда публикацията" className="inline-flex p-0.5 rounded-xl bg-white ring-1 ring-slate-200 text-[12.5px]">
+            <div role="radiogroup" aria-label="Кога родителят вижда публикацията" className="inline-flex gap-0.5 p-0.5 rounded-xl bg-white border border-slate-300 text-[12.5px]">
               {([
                 ['now', 'Веднага', true],
                 ['day', `В деня на часа · ${pubTime.replace(/^0/, '')}`, dayOk],
@@ -772,7 +755,7 @@ function Composer({ isTherapist, whole, room, roomId, meId, members, subjects, u
               <div className="inline-flex items-center gap-1.5">
                 <DateInput value={cDate} onChange={setCDate} min={today} />
                 <input type="time" value={cTime} onChange={e => setCTime(e.target.value)} aria-label="Час"
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-xl text-[13px] bg-white focus:outline-none focus:border-[#0f2240]" />
+                  className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-[13px] bg-white hover:border-slate-400 focus:outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
               </div>
             )}
           </>
@@ -796,12 +779,13 @@ const dayLabelShort = (d: string, today: string) => {
 }
 
 // ── Лентата с публикациите ──
-function Feed({ whole, posts, msgs, names, visits, members, memberById, memberByStudent, targetsOf, live, canPost, meId, isManager, roomId, onChange, onEdit, onReuse, scheduledOnly }: {
+function Feed({ whole, posts, msgs, names, visits, members, memberById, memberByStudent, targetsOf, live, canPost, meId, isManager, roomId, onChange, onEdit, onReuse, scheduledOnly, flash }: {
   whole: string; posts: Post[] | null; msgs: Msg[]; names: Record<string, string>; visits: Record<string, string[]>; members: Member[]
   memberById: Record<string, Member>; memberByStudent: Record<string, Member>; targetsOf: (p: Post) => string[]
   live: boolean; canPost: boolean; meId: string; isManager: boolean; roomId: string; onChange: () => void
   onEdit?: (batch: Post[]) => void; onReuse?: (p: Post) => void
   scheduledOnly?: boolean   // в „План“ — само насрочените
+  flash?: string | null     // осветената публикация (дошли от „Отвори“ на час)
 }) {
   const supabase = createClient()
   const { toast } = useToast()
@@ -890,7 +874,7 @@ function Feed({ whole, posts, msgs, names, visits, members, memberById, memberBy
   return (
     <div className="space-y-3">
       {sched.length > 0 && (
-        <section className="bg-white rounded-2xl border border-violet-200 shadow-sm" aria-label="Насрочени публикации">
+        <section className="bg-white rounded-2xl border border-violet-300" aria-label="Насрочени публикации">
           <button type="button" onClick={() => setOpenSched(o => !o)} aria-expanded={openSched}
             className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
             <Clock size={15} className="text-violet-600" />
@@ -899,18 +883,18 @@ function Feed({ whole, posts, msgs, names, visits, members, memberById, memberBy
             <span className="text-[12px] text-slate-500">— родителите още не ги виждат</span>
             <span className="ml-auto text-[12px] text-slate-400">{openSched ? 'скрий' : 'покажи'}</span>
           </button>
-          {openSched && <div className="divide-y divide-slate-100 border-t border-violet-100">{sched.map(schedRow)}</div>}
+          {openSched && <div className="divide-y divide-slate-200 border-t border-violet-200">{sched.map(schedRow)}</div>}
         </section>
       )}
       {!scheduledOnly && (usedSubjects.length > 1 || members.length > 1) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {usedSubjects.length > 1 && <>
-            <button type="button" onClick={() => setSubj('')} className={`px-2.5 py-1 rounded-full text-[12px] border ${!subj ? 'border-[#0f2240] text-[#0f2240] bg-white' : 'border-slate-200 text-slate-500'}`}>Всички предмети</button>
+            <button type="button" onClick={() => setSubj('')} className={`px-2.5 py-1 rounded-full text-[12px] border ${!subj ? 'border-[#0f2240] text-[#0f2240] bg-white' : 'border-slate-300 text-slate-600'}`}>Всички предмети</button>
             {usedSubjects.map(s => (
-              <button key={s} type="button" onClick={() => setSubj(s === subj ? '' : s)} className={`px-2.5 py-1 rounded-full text-[12px] border ${subj === s ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-200 text-slate-500 hover:border-slate-300'}`}>{s}</button>
+              <button key={s} type="button" onClick={() => setSubj(s === subj ? '' : s)} className={`px-2.5 py-1 rounded-full text-[12px] border ${subj === s ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-300 text-slate-600 hover:border-slate-300'}`}>{s}</button>
             ))}
           </>}
-          <select value={kid} onChange={e => setKid(e.target.value)} className="ml-auto px-3 py-1 border border-slate-200 rounded-xl text-[12px] text-slate-600 bg-white">
+          <select value={kid} onChange={e => setKid(e.target.value)} className="ml-auto px-3 py-1.5 border border-slate-300 rounded-xl text-[12.5px] text-slate-700 bg-white">
             <option value="">Всички деца</option>
             {members.map(m => <option key={m.studentId} value={m.studentId}>{m.name}</option>)}
           </select>
@@ -930,50 +914,58 @@ function Feed({ whole, posts, msgs, names, visits, members, memberById, memberBy
         const joinedN = new Set(th.filter(m => m.from_parent && m.kind === 'joined').map(m => m.member_id)).size
         const showReuse = canPost && p.author_id === meId && !p.hidden_at && !!onReuse && (!p.batch_id || batchOf(p, posts)[0].id === p.id)
         return (
-          <div key={p.id} className={`border rounded-2xl px-5 py-3.5 shadow-[0_1px_4px_rgba(15,34,64,0.06)] ${p.hidden_at ? 'bg-slate-50 border-slate-200 opacity-70' : fresh ? 'bg-white border-amber-300' : forKid ? 'bg-white border-violet-200' : 'bg-white border-slate-200'}`}>
-            <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-500 mb-1">
-              <span>{when(shownAt(p))}</span>
-              <span className="text-slate-300">·</span>
-              <span>{(p.author_id && names[p.author_id]) || '—'}</span>
-              {p.lesson_date && <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${p.period == null ? 'bg-sky-50 text-sky-800' : 'bg-slate-100 text-slate-700'}`}>{p.period == null && <Sun size={11} />}{fmt(p.lesson_date).slice(0, 5)}, {perLabel(p.period, p.lesson_date)}</span>}
-              {p.subject && <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-100">{p.subject}</span>}
-              {p.live_url && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-100"><Video size={11} /> на живо{joinedN ? ` · влезли ${joinedN}` : ''}</span>}
-              {forKid
-                ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-100"><User size={11} /> само за {forKid.name}</span>
-                : <span className="inline-flex items-center gap-1 text-slate-400"><Users size={11} /> {whole}</span>}
-              {p.hidden_at
-                ? <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">скрита {when(p.hidden_at)}{p.hidden_by && names[p.hidden_by] ? ` · ${names[p.hidden_by]}` : ''}</span>
-                : <button type="button" onClick={() => setOpenSeen(openSeen === p.id ? null : p.id)}
-                    className={`inline-flex items-center gap-1 hover:underline ${seen.length && seen.length === t.length ? 'text-emerald-700' : seen.length ? 'text-slate-600' : 'text-slate-400'}`}>
-                    <CircleCheck size={12} /> {forKid ? (seen.length ? 'видяно' : 'още не е видяно') : `видели ${seen.length} от ${t.length}`}
-                  </button>}
-              {!p.hidden_at && doneN > 0 && <span className="text-emerald-700" title="Родители, отбелязали „Направихме го“">✓ направили {forKid ? '' : `${doneN} от ${t.length}`}</span>}
+          <div key={p.id} id={`post-${p.id}`} className={`scroll-mt-24 border rounded-2xl px-5 py-4 transition-shadow duration-500 ${flash === p.id ? 'ring-4 ring-violet-200 border-violet-500' : ''} ${p.hidden_at ? 'bg-slate-50 border-slate-300 opacity-70' : fresh ? 'bg-white border-emerald-400' : forKid ? 'bg-white border-violet-300' : 'bg-white border-slate-300'}`}>
+            {/* кой и кога + действията */}
+            <div className="flex items-center gap-2.5">
+              <Avatar name={(p.author_id && names[p.author_id]) || '—'} size={34} />
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] text-slate-900 truncate">{(p.author_id && names[p.author_id]) || '—'}</div>
+                <div className="text-[12px] text-slate-500">{when(shownAt(p))}{p.hidden_at ? <span className="text-slate-600"> · скрита {when(p.hidden_at)}{p.hidden_by && names[p.hidden_by] ? ` · ${names[p.hidden_by]}` : ''}</span> : null}</div>
+              </div>
               {showReuse && (
                 <button type="button" onClick={() => onReuse(p)} title="Нова публикация по този образец — за друг час"
-                  className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-400 hover:text-violet-800 hover:bg-violet-50">
-                  <Repeat2 size={13} /> повтори
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-600 hover:text-violet-800 hover:border-violet-400">
+                  <Repeat2 size={13} /> <span className="hidden sm:inline">повтори</span>
                 </button>
               )}
               {canPost && (p.author_id === meId || isManager) && (
                 <button type="button" onClick={() => toggleHidden(p)} title={p.hidden_at ? 'Покажи отново на родителите' : 'Скрий от родителите (остава в хронологията)'}
-                  className={`${showReuse ? '' : 'ml-auto '}inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100`}>
-                  {p.hidden_at ? <><Eye size={13} /> покажи</> : <><EyeOff size={13} /> скрий</>}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[12px] text-slate-600 hover:text-slate-900 hover:border-slate-500">
+                  {p.hidden_at ? <><Eye size={13} /> <span className="hidden sm:inline">покажи</span></> : <><EyeOff size={13} /> <span className="hidden sm:inline">скрий</span></>}
                 </button>
               )}
             </div>
-            {openSeen === p.id && !forKid && (
-              <div className="text-[12px] mb-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 leading-relaxed">
-                <span className="text-emerald-700">Видели: </span>{seen.map(id => memberById[id]?.name).join(', ') || '—'}
-                <br /><span className="text-slate-500">Още не: </span>{t.filter(id => !seenSet.has(id)).map(id => memberById[id]?.name).join(', ') || '—'}
-              </div>
-            )}
-            {p.topic && <p className="text-[15px] text-[#0f2240] leading-snug mb-0.5">{p.topic}</p>}
+            {/* за кой час, предмет, за кого */}
+            <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-[12px]">
+              {p.lesson_date && <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${p.period == null ? 'bg-sky-50 border-sky-300 text-sky-800' : 'bg-slate-50 border-slate-300 text-slate-700'}`}>{p.period == null && <Sun size={11} />}{fmt(p.lesson_date).slice(0, 5)}, {perLabel(p.period, p.lesson_date)}</span>}
+              {p.subject && <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-300">{p.subject}</span>}
+              {p.live_url && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300"><Video size={11} /> на живо{joinedN ? ` · влезли ${joinedN}` : ''}</span>}
+              {forKid
+                ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-300"><User size={11} /> само за {forKid.name}</span>
+                : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-300 text-slate-600"><Users size={11} /> {whole}</span>}
+            </div>
+            {p.topic && <p className="text-[16px] text-[#0f2240] leading-snug mt-1 mb-0.5">{p.topic}</p>}
             {p.body && <p className="text-[14px] text-slate-800 whitespace-pre-line leading-relaxed">{p.body}</p>}
             <div className="flex flex-wrap gap-2 mt-1.5">
               {p.live_url && <a href={p.live_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[13px] text-emerald-700 hover:underline max-w-full"><Video size={13} /> <span className="truncate">{p.live_url}</span></a>}
               {p.link_url && <a href={p.link_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[13px] text-sky-700 hover:underline max-w-full"><ExternalLink size={13} /> <span className="truncate">{p.link_url}</span></a>}
               {(p.file_path || p.material_id) && <button type="button" onClick={() => openFile(p)} className="inline-flex items-center gap-1 text-[13px] text-sky-700 hover:underline"><Paperclip size={13} /> {p.file_name || 'файл'}</button>}
             </div>
+            {!p.hidden_at && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 pt-2.5 border-t border-slate-200 text-[12.5px]">
+                <button type="button" onClick={() => setOpenSeen(openSeen === p.id ? null : p.id)}
+                  className={`inline-flex items-center gap-1 hover:underline ${seen.length && seen.length === t.length ? 'text-emerald-700' : seen.length ? 'text-slate-700' : 'text-slate-500'}`}>
+                  <Eye size={13} /> {forKid ? (seen.length ? 'видяно' : 'още не е видяно') : `видели ${seen.length} от ${t.length}`}
+                </button>
+                <span className={`inline-flex items-center gap-1 ${doneN ? 'text-emerald-700' : 'text-slate-500'}`} title="Родители, отбелязали „Направихме го“"><CircleCheck size={13} /> {forKid ? (doneN ? 'направено' : 'още не е направено') : `направили ${doneN} от ${t.length}`}</span>
+              </div>
+            )}
+            {openSeen === p.id && !forKid && (
+              <div className="text-[12.5px] my-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 leading-relaxed">
+                <span className="text-emerald-700">Видели: </span>{seen.map(id => memberById[id]?.name).join(', ') || '—'}
+                <br /><span className="text-slate-500">Още не: </span>{t.filter(id => !seenSet.has(id)).map(id => memberById[id]?.name).join(', ') || '—'}
+              </div>
+            )}
             {Object.keys(byMember).length > 0 && (
               <div className="mt-2.5 space-y-2">
                 {Object.entries(byMember).filter(([, list]) => list.some(m => m.kind !== 'done' && m.kind !== 'joined')).map(([mid, list]) => (
@@ -995,17 +987,17 @@ function Thread({ who, msgs, names, canReply, onReply }: { who: string; msgs: Ms
   const [busy, setBusy] = useState(false)
   const hasParent = msgs.some(m => m.from_parent && isQuestion(m.kind))
   return (
-    <div className="pl-3 border-l-2 border-slate-100 space-y-1.5">
+    <div className="pl-3 border-l-2 border-slate-300 space-y-1.5">
       <div className="text-[11px] uppercase tracking-widest text-slate-400">Родителят на {who}</div>
       {msgs.map(m => (
-        <div key={m.id} className={`text-[13px] px-3 py-2 rounded-xl ${m.from_parent ? (isQuestion(m.kind) ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900') : 'bg-sky-50 text-slate-800'}`}>
+        <div key={m.id} className={`text-[13px] px-3 py-2 rounded-xl ${m.from_parent ? (isQuestion(m.kind) ? 'bg-amber-50 border border-amber-300 text-amber-950' : 'bg-emerald-50 border border-emerald-300 text-emerald-950') : 'bg-sky-50 border border-sky-300 text-slate-800'}`}>
           <span className="text-[11.5px] opacity-70">{m.from_parent ? 'Родител' : ((m.author_id && names[m.author_id]) || 'Учител')} · {when(m.created_at)}{m.from_parent && !m.read_at && isQuestion(m.kind) ? ' · ново' : ''}</span>
           <div className="whitespace-pre-line">{[LABEL[m.kind], m.body].filter(Boolean).join(' — ')}</div>
         </div>
       ))}
       {canReply && hasParent && (
         <div className="flex gap-2">
-          <div className="flex items-center gap-2 flex-1 min-w-0 px-3 py-1.5 border border-slate-200 rounded-xl focus-within:border-[#0f2240]">
+          <div className="flex items-center gap-2 flex-1 min-w-0 px-3 py-2 bg-white border border-slate-300 rounded-xl hover:border-slate-400 focus-within:border-violet-500 focus-within:ring-4 focus-within:ring-violet-100">
             <MessageCircle size={13} className="text-slate-400 shrink-0" />
             <input value={text} onChange={e => setText(e.target.value.slice(0, 500))} placeholder={`Отговор само към родителя на ${who}…`}
               className="flex-1 min-w-0 text-[13px] focus:outline-none" />
@@ -1021,8 +1013,8 @@ function Thread({ who, msgs, names, canReply, onReply }: { who: string; msgs: Ms
 }
 
 // ── Родители и линкове ──
-function Links({ room, members, visits, canManage, canLinks, live, missing, onStop, onResume, onNew, onSync }: {
-  room: Room; members: Member[]; visits: Record<string, string[]>; canManage: boolean; canLinks: boolean; live: boolean; missing: number
+function Links({ room, members, visits, msgs, canManage, canLinks, live, missing, onStop, onResume, onNew, onSync }: {
+  room: Room; members: Member[]; visits: Record<string, string[]>; msgs: Msg[]; canManage: boolean; canLinks: boolean; live: boolean; missing: number
   onStop: (m: Member) => void; onResume: (m: Member) => void; onNew: (m: Member) => void; onSync: () => void
 }) {
   const { toast } = useToast()
@@ -1039,7 +1031,7 @@ function Links({ room, members, visits, canManage, canLinks, live, missing, onSt
 
   return (
     <div className="space-y-3">
-      <div className="bg-sky-50/60 border border-sky-100 rounded-2xl px-4 py-3 text-[13px] text-slate-700 leading-relaxed">
+      <div className="bg-sky-50 border border-sky-300 rounded-2xl px-4 py-3 text-[13px] text-slate-700 leading-relaxed">
         Всяко дете има <b className="font-medium">един линк</b> — същият за тази стая, за личната ОРЕС стая и за всяка следваща. Родител, който вече го има, не получава нов.
         Изпращайте го <b className="font-medium">лично</b> (Viber, SMS), не в обща група. Ако линк попадне при чужд човек — „Нов линк“ само за това дете.
       </div>
@@ -1055,22 +1047,30 @@ function Links({ room, members, visits, canManage, canLinks, live, missing, onSt
         )}
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm divide-y divide-slate-100">
-        {members.map((m, i) => {
+      <div className="bg-white rounded-2xl border border-slate-300 overflow-hidden divide-y divide-slate-200">
+        {members.map(m => {
           const v = visits[m.id] || []
+          const doneN = new Set(msgs.filter(x => x.member_id === m.id && x.from_parent && x.kind === 'done').map(x => x.post_id)).size
           return (
-            <div key={m.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${i % 2 ? 'bg-slate-50/40' : ''} ${stopped(m) ? 'opacity-60' : ''}`}>
+            <div key={m.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${stopped(m) ? 'opacity-60' : ''}`}>
+              <Avatar name={m.name} size={36} />
               <div className="min-w-[180px] flex-1">
-                <div className="text-[14px] text-slate-800">{m.name}{!m.active && <span className="text-[11px] text-slate-400"> · неактивно</span>}</div>
+                <div className="text-[14.5px] text-slate-900 flex flex-wrap items-center gap-1.5">{m.name}
+                  {m.ifo && <span className="text-[11px] px-1.5 py-px rounded-md border border-violet-300 text-violet-800">ИФО</span>}
+                  {!m.active && <span className="text-[11px] text-slate-400">неактивно</span>}
+                </div>
                 <div className="text-[12px] text-slate-500 flex flex-wrap gap-x-3">
                   {m.guardians.length ? m.guardians.map((g, k) => (
                     <span key={k} className="inline-flex items-center gap-1">{g.relation} {g.name}{g.phone && <a href={`tel:${g.phone.replace(/\s/g, '')}`} className="inline-flex items-center gap-0.5 text-emerald-800 hover:underline tabular-nums"><Phone size={11} /> {g.phone}</a>}</span>
                   )) : <span className="text-slate-400">няма въведен родител</span>}
                 </div>
               </div>
-              <div className="text-[12px] text-slate-500 w-40">
-                {stopped(m) ? <span className="text-rose-700">линкът е спрян</span>
-                  : v.length ? <>отворил {v.length} пъти<br />последно {when(v[v.length - 1])}</> : <span className="text-slate-400">още не е отварял</span>}
+              <div className="flex flex-wrap gap-1.5 text-[12px] w-full sm:w-auto sm:max-w-[300px]">
+                {stopped(m) ? <span className="px-2 py-0.5 rounded-full border border-rose-300 bg-rose-50 text-rose-800">линкът е спрян</span> : <>
+                  {m.sentAt !== undefined && <span className={`px-2 py-0.5 rounded-full border ${m.sentAt ? 'border-violet-300 bg-violet-50 text-violet-800' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>{m.sentAt ? 'изпратен' : 'не е изпратен'}</span>}
+                  <span className={`px-2 py-0.5 rounded-full border ${v.length ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-300 text-slate-500'}`} title={v.length ? `последно ${when(v[v.length - 1])}` : ''}>{v.length ? `влизал ${v.length} пъти · ${when(v[v.length - 1])}` : 'не е влизал'}</span>
+                  {doneN > 0 && <span className="px-2 py-0.5 rounded-full border border-emerald-300 bg-emerald-50 text-emerald-800">направени {doneN}</span>}
+                </>}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {!stopped(m) && live && <>

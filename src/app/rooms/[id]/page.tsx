@@ -33,11 +33,16 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   // обикновените ми замествания в периода на стаята — часовете на отсъстващия стават мои за тези дни
   const covers = await coversFor(act, (room as any).from_date, (room as any).to_date)
   let coudName = ''
+  let teacher = ''   // класният ръководител / учителят ЦОУД — в шапката на стаята
   let canManage = isManager
   if (coudId) {
     // стаята на ЦОУД група: учителят ЦОУД на групата (и ръководството)
     const { data: g } = await supabase.from('coud_groups').select('name, teacher_id').eq('id', coudId).maybeSingle()
     coudName = (g as any)?.name || ''
+    if ((g as any)?.teacher_id) {
+      const { data: t } = await supabase.from('staff_profiles').select('first_name, last_name').eq('id', (g as any).teacher_id).maybeSingle()
+      teacher = t ? `${(t as any).first_name || ''} ${(t as any).last_name || ''}`.trim() : ''
+    }
     const mineG = !!g && act.includes((g as any).teacher_id)
     if (!isManager && !mineG) redirect('/rooms')
     canManage = isManager || mineG
@@ -48,6 +53,10 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
     }
     const { data: ct } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).in('staff_id', act).limit(1)
     canManage = isManager || (ct || []).length > 0
+    const { data: cts } = await supabase.from('class_teacher_assignments').select('staff_id').eq('class_id', room.class_id).eq('academic_year_id', yearId)
+    const ctIds = ((cts || []) as any[]).map(c => c.staff_id).filter(Boolean)
+    const { data: ctNames } = ctIds.length ? await supabase.from('staff_profiles').select('first_name, last_name').in('id', ctIds) : { data: [] as any[] }
+    teacher = ((ctNames || []) as any[]).map(t => `${t.first_name || ''} ${t.last_name || ''}`.trim()).filter(Boolean).join(', ')
   }
 
   const { data: mem } = await supabase.from('class_room_members')
@@ -60,6 +69,10 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   ;(guardians || []).forEach((g: any) => { (gBy[g.student_id] = gBy[g.student_id] || []).push({ name: g.full_name, relation: g.relation, phone: g.phone }) })
   // единственият линк на всяко дете (null = SQL-ът за ОРЕС v2 още не е пуснат → старите линкове по стая)
   const links = await getStudentLinks(supabase, studentIds)
+  // изпратен ли е линкът на родителя (без SQL файла 2026-12-14_parent_links_sent.sql — няма данни)
+  const { data: sentRows } = studentIds.length ? await supabase.from('student_links').select('student_id, sent_at').in('student_id', studentIds) : { data: [] as any[] }
+  const sentBy: Record<string, string | null> = {}
+  ;((sentRows || []) as any[]).forEach(r => { sentBy[r.student_id] = r.sent_at || null })
   // ИФО децата (в стаята на паралелката): общите публикации за паралелката не са за тях — не се броят във „видели“
   const ifoSet = new Set<string>()
   if (!coudId && yearId && studentIds.length) {
@@ -71,7 +84,7 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
     id: m.id as string, studentId: m.student_id as string, token: m.token as string, revokedAt: m.revoked_at as string | null,
     link: links?.[m.student_id]?.token || null, linkRevoked: !!links?.[m.student_id]?.revoked,
     firstName: m.student?.first_name || '', name: `${m.student?.first_name || ''} ${m.student?.last_name || ''}`.trim(),
-    active: m.student?.status === 'active', guardians: gBy[m.student_id] || [],
+    active: m.student?.status === 'active', guardians: gBy[m.student_id] || [], sentAt: sentBy[m.student_id] || null,
   })).sort((a, b) => a.name.localeCompare(b.name, 'bg'))
 
   // деца, записани в паралелката след отварянето (за бутона „Добави новите деца“)
@@ -116,12 +129,12 @@ export default async function ClassRoomPage({ params, searchParams }: { params: 
   }
 
   return (
-    <div className="p-4 md:p-8 max-w-5xl">
+    <div className="p-4 md:p-8 max-w-6xl">
       <BackButton fallback="/rooms" />
       <ClassRoomClient
         room={{
           id: room.id, classId: room.class_id, coud: !!coudId, regime: regimeOf(room), regimeReady: 'day_start' in (room as any), yearId, className: coudId ? coudName : (room as any).class?.name || '—', from: room.from_date, to: room.to_date,
-          reason: room.reason, closedAt: room.closed_at, toBeforeClose: (room as any).to_date_before_close || null,
+          reason: room.reason, closedAt: room.closed_at, toBeforeClose: (room as any).to_date_before_close || null, teacher,
         }}
         live={live}
         upcoming={upcoming}
