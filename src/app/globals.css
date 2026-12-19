@@ -491,3 +491,4 @@ html[data-theme="dark"] .skel::after { background: linear-gradient(90deg, transp
 .pop-in { animation: popScale .35s ease-out both }
 .fade-in { animation: fadeIn .2s ease-out both }
 .no-scrollbar { scrollbar-width: none } .no-scrollbar::-webkit-scrollbar { display: none }
+.sheet-up { animation: sheetUp .28s cubic-bezier(.2,.8,.2,1) both }
