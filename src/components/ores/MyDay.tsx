@@ -90,7 +90,7 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
             {range && <div className="text-[12.5px] text-violet-700 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-violet-500" /> Онлайн обучение · {range}</div>}
             <h2 className="text-[22px] md:text-[24px] font-light text-[#0f2240] leading-tight">{mode === 'day' ? 'Моят ден' : 'Моята седмица'}</h2>
           </div>
-          <div className="ml-auto hidden md:inline-flex p-1 rounded-xl border border-slate-300 bg-white text-[13px]" role="tablist" aria-label="Изглед">
+          <div className="ml-auto inline-flex p-1 rounded-xl border border-slate-300 bg-white text-[13px]" role="tablist" aria-label="Изглед">
             {([['day', 'Ден', CalendarDays], ['week', 'Седмица', CalendarRange]] as const).map(([v, l, I]) => (
               <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => setMode(v)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl transition-all ${mode === v ? 'bg-[#0f2240] text-white' : 'text-slate-600 hover:text-slate-900'}`}>
@@ -223,7 +223,7 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
       </section>
 
       {/* долно меню — само на телефон */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/90 backdrop-blur-md border-t border-slate-200 pb-[env(safe-area-inset-bottom)]" aria-label="Онлайн обучение">
+      <nav className="myday-bar md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/90 backdrop-blur-md border-t border-slate-200 pb-[env(safe-area-inset-bottom)]" aria-label="Онлайн обучение">
         <div className={`grid ${showLinks ? 'grid-cols-4' : 'grid-cols-3'}`}>
           {([['day', 'Ден', CalendarDays], ['week', 'Седмица', CalendarRange]] as const).map(([v, l, I]) => (
             <button key={v} type="button" onClick={() => go(v)} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] ${mode === v ? 'text-violet-700' : 'text-slate-500'}`}>
