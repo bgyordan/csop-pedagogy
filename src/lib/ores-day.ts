@@ -19,7 +19,8 @@ const nm = (p: any) => (p ? `${p.first_name} ${p.last_name}` : '')
 const NONE = '00000000-0000-0000-0000-000000000000'
 // Ключ на час: дата|час|дете|учител (учителят — за часове, разделени на групи между двама). Стари ключове без учител също се четат.
 // Час 0 = „Целият ден“ — една публикация за всичките часове на учителя в този ден.
-export const WHOLE_DAY = 0
+// Час -1 = „Целият ден“ (само в ключа; в базата публикацията е без час). Не 0: 0 е ГМ (голямото междучасие) при терапевтите.
+export const WHOLE_DAY = -1
 export const lessonKey = (l: { date: string; period: number; studentId: string | null; staffId?: string | null }) => `${l.date}|${l.period}|${l.studentId || ''}|${l.staffId || ''}`
 export const wholeDayKey = (date: string, staffId: string, studentId: string | null = null) => `${date}|${WHOLE_DAY}|${studentId || ''}|${staffId}`
 export const parseLessonKey = (k: string) => {
@@ -57,9 +58,16 @@ export async function schoolDaysFrom(db: SupabaseClient, from: string, to: strin
   return out
 }
 
+// Час 0 = ГМ (голямото междучасие, 9:50–10:20) — терапевтите имат часове и тогава
+export const GM_PERIOD = 0
+const GM_DEF = { n: 0, label: 'ГМ', time: '9:50–10:20', start: 9 * 60 + 50, end: 10 * 60 + 20, afternoon: false }
+export const periodDef = (n: number | null | undefined) => (n === GM_PERIOD ? GM_DEF : n == null ? undefined : PERIOD_BY_N[n])
+// „3 час“, „ИФО 2“, „ГМ“
+export const periodLabel = (n: number | null | undefined) => { const p = periodDef(n); return p ? (p.afternoon || p.n === GM_PERIOD ? p.label : `${p.label} час`) : '' }
+
 function mk(date: string, period: number, subject: string, staffId: string | null, staffName: string, studentId: string | null, kind: Lesson['kind']): Lesson {
-  const p = PERIOD_BY_N[period]
-  return { date, period, time: p?.time || '', start: p?.start ?? period * 60, label: p ? (p.afternoon ? p.label : `${p.label} час`) : `${period}`, subject, staffId, staffName, studentId, kind }
+  const p = periodDef(period)
+  return { date, period, time: p?.time || '', start: p?.start ?? period * 60, label: p ? periodLabel(period) : `${period}`, subject, staffId, staffName, studentId, kind }
 }
 
 type Kid = { studentId: string; ifo: boolean }
@@ -103,7 +111,7 @@ export async function classProgram(db: SupabaseClient, p: { classId: string; yea
   }
   ;(ifo || []).forEach((s: any) => out.push(mk(p.date, s.period, s.subject?.name || 'ИФО', s.teacher_id, nm(s.teacher), s.student_id, 'ifo')))
   ;(ther || []).forEach((s: any) => out.push(mk(p.date, s.period, 'Терапия', s.schedule?.staff_id || null, nm(s.schedule?.staff), s.student_id, 'therapy')))
-  return out.sort((a, b) => byStartTime(a.period, b.period) || a.subject.localeCompare(b.subject, 'bg'))
+  return out.sort((a, b) => a.start - b.start || byStartTime(a.period, b.period) || a.subject.localeCompare(b.subject, 'bg'))
 }
 
 // Децата на паралелката с формата им (ИФО или дневна) — за изброените ученици
@@ -187,6 +195,12 @@ const toMin = (s: string) => { const [h, m] = s.split(':').map(Number); return h
 
 // часът на сутрешен час по режима (или null — обичайният)
 export function regimeSlot(r: Regime | null | undefined, period: number): { time: string; start: number } | null {
+  if (r?.dayStart && period === GM_PERIOD) {
+    // ГМ — както в обичайния ден: след 2-ри час, преди 3-ти (при 8:30 / 20 / 10 → 9:20–9:30)
+    const len = r.lessonMin || 30, gap = r.breakMin ?? 10
+    const start = toMin(r.dayStart) + 2 * len + gap
+    return { time: `${hm(start)}–${hm(start + (gap || 10))}`, start }
+  }
   const p = PERIOD_BY_N[period]
   if (!r?.dayStart || !p || p.afternoon) return null
   const len = r.lessonMin || 30

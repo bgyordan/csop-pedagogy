@@ -18,7 +18,7 @@ import { useToast, confirmDialog } from '@/components/ui/Toast'
 import { generateOresChronology } from '@/lib/docx-ores'
 import { isOresActive, todaySofia } from '@/lib/ores'
 import { deleteTestOres } from './actions'
-import { childProgram, schoolDaysFrom, lessonKey, parseLessonKey, findLesson, WHOLE_DAY, wholeDayKey, type Lesson } from '@/lib/ores-day'
+import { childProgram, schoolDaysFrom, lessonKey, parseLessonKey, findLesson, WHOLE_DAY, wholeDayKey, periodLabel, type Lesson } from '@/lib/ores-day'
 import DayBoard from '@/components/ores/DayBoard'
 import LessonSelect from '@/components/ores/LessonSelect'
 import DateInput from '@/components/ui/DateInput'
@@ -31,7 +31,7 @@ const MAX_MB = 20
 const MEET_KEY = 'ores-meet-link'
 const MSG_LABEL: Record<string, string> = { ok: 'Разбрахме', done: 'Направихме го', joined: 'Влязохме в часа на живо', unclear: 'Не разбирам — моля, обяснете', resend: 'Моля, изпратете материала отново', text: '' }
 const isQuestion = (k: string) => k === 'unclear' || k === 'resend' || k === 'text'
-const perLabel = (n: number | null, date?: string | null) => { if (n == null) return date ? 'целия ден' : ''; const p = PERIOD_BY_N[n]; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
+const perLabel = (n: number | null, date?: string | null) => (n == null ? (date ? 'целия ден' : '') : periodLabel(n))
 
 export type OresRow = { id: string; from_date: string; to_date: string | null; reason: string | null; room_token?: string | null; room_closed_at?: string | null; to_date_before_close?: string | null }
 type Post = { id: string; author_id: string | null; body: string | null; link_url: string | null; file_path: string | null; file_name: string | null; created_at: string; hidden_at: string | null; hidden_by: string | null; material_id: string | null; subject: string | null; lesson_date: string | null; period: number | null; live_url: string | null }
@@ -258,7 +258,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       body: i === 0 ? body.trim() || null : null, link_url: i === 0 ? url || null : null,
       file_path: u?.path || null, file_name: u?.name || null,
       subject: L ? (L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject) : wholeDate ? 'За целия ден' : null,
-      lesson_date: L?.date || wholeDate || null, period: L?.period || null, live_url: i === 0 ? liveUrl || null : null,
+      lesson_date: L?.date || wholeDate || null, period: L?.period ?? null, live_url: i === 0 ? liveUrl || null : null,
     }))
     // записват се отзад напред, за да излезе публикацията с указанията най-отгоре (часът го слага базата)
     let error: { message: string } | null = null
@@ -282,7 +282,7 @@ function Room({ studentId, studentName, ores, live, meId, isManager, isAdmin }: 
       ores_id: ores.id, student_id: studentId, author_id: meId,
       body: body.trim() || [m.title, m.description].filter(Boolean).join(' — '), link_url: null,
       file_path: null, file_name: m.file_name, material_id: m.id,
-      subject: L ? (L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject) : wholeDate ? 'За целия ден' : null, lesson_date: L?.date || wholeDate || null, period: L?.period || null,
+      subject: L ? (L.kind === 'therapy' ? `Терапия — ${L.staffName}` : L.subject) : wholeDate ? 'За целия ден' : null, lesson_date: L?.date || wholeDate || null, period: L?.period ?? null,
     })
     if (error) { toast('Грешка: ' + error.message, 'error'); return }
     setBody(''); setPicker(false); setLesson('')

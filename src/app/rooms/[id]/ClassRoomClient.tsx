@@ -38,14 +38,14 @@ import { plannedCoverage, weekdaysBetween } from '@/lib/ores-coverage'
 import { PERIOD_BY_N } from '@/lib/periods'
 import { PUBLIC_BASE, viberText as linkText } from '@/lib/ores-links'
 import { generateOresReport } from '@/lib/ores-report'
-import { kidsWithForm } from '@/lib/ores-day'
+import { kidsWithForm, periodLabel } from '@/lib/ores-day'
 import { Banner, MenuItem, Tabs, DayStream, SideStats, Inbox, Drawer, Avatar, type TabKey } from './RoomShell'
 
 const MAX_MB = 20
 const MEET_KEY = 'ores-meet-link'
 const isQuestion = (k: string) => k === 'unclear' || k === 'resend' || k === 'text'
 const LABEL: Record<string, string> = { ...MSG_LABEL, done: 'Направихме го', joined: 'Влязохме в часа на живо' }
-const perLabel = (n: number | null, date?: string | null) => { if (n == null) return date ? 'целия ден' : ''; const p = PERIOD_BY_N[n]; return p ? (p.afternoon ? p.label : `${p.label} час`) : '' }
+const perLabel = (n: number | null, date?: string | null) => (n == null ? (date ? 'целия ден' : '') : periodLabel(n))
 
 type Room = { id: string; classId: string; teacher?: string; coud?: boolean; regime?: Regime; regimeReady?: boolean; yearId: string; className: string; from: string; to: string; reason: string | null; closedAt: string | null; toBeforeClose: string | null }
 type Member = { id: string; studentId: string; ifo?: boolean; token: string; revokedAt: string | null; link: string | null; linkRevoked: boolean; firstName: string; name: string; active: boolean; guardians: { name: string; relation: string; phone: string | null }[]; sentAt?: string | null }

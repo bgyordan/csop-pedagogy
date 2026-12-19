@@ -253,10 +253,13 @@ export default async function RoomsPage({ searchParams }: { searchParams: Promis
       )}
 
       {!isManager && active.length > 0 && (
-        <section id="rooms" className="mt-10 scroll-mt-20">
-          <div className="flex flex-wrap items-center gap-3 mb-3">
-            <h2 className="text-[15px] text-slate-800">{isManager ? 'Отворени сега' : 'Моите стаи'} <span className="text-slate-400 tabular-nums">{active.length}</span></h2>
-          </div>
+        <details id="rooms" open={!showMyDay || active.length <= 6} className="group mt-10 scroll-mt-20">
+          {/* при много стаи (терапевти — по една за всяко дете) — свити; часовете са в „Моят ден“ */}
+          <summary className="list-none cursor-pointer select-none flex flex-wrap items-center gap-2 mb-3 [&::-webkit-details-marker]:hidden">
+            <h2 className="text-[15px] text-slate-800">Моите стаи <span className="text-slate-400 tabular-nums">{active.length}</span></h2>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[12px] text-slate-600 group-open:hidden">покажи</span>
+            <span className="hidden group-open:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[12px] text-slate-600">скрий</span>
+          </summary>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {active.map(r => {
               const s = stats[r.id]
@@ -290,7 +293,7 @@ export default async function RoomsPage({ searchParams }: { searchParams: Promis
               )
             })}
           </div>
-        </section>
+        </details>
       )}
 
       {isManager && view === 'campaign' && oresCover.length > 0 && (
@@ -307,18 +310,26 @@ export default async function RoomsPage({ searchParams }: { searchParams: Promis
         </section>
       )}
 
-      {!isManager && upcoming.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-[15px] text-slate-800 mb-3">{isManager ? 'Предстоящи' : 'Моите стаи — предстоят'} <span className="text-slate-400 tabular-nums">{upcoming.length}</span></h2>
-          <div className="flex flex-wrap gap-2">
-            {upcoming.map(r => (
-              <Link key={r.id} href={`/rooms/${r.id}`} className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-[13px] text-slate-700 hover:border-[#0f2240]">
-                {nameOf(r)} · от {fmt(r.from_date)}
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      {!isManager && upcoming.length > 0 && (() => {
+        // всички от един и същи ден → датата веднъж, в заглавието
+        const sameFrom = upcoming.every(r => r.from_date === upcoming[0].from_date)
+        return (
+          <details open={!showMyDay || upcoming.length <= 6} className="group mt-8">
+            <summary className="list-none cursor-pointer select-none flex flex-wrap items-center gap-2 mb-3 [&::-webkit-details-marker]:hidden">
+              <h2 className="text-[15px] text-slate-800">Моите стаи{sameFrom ? ` · от ${fmt(upcoming[0].from_date)}` : ' — предстоят'} <span className="text-slate-400 tabular-nums">{upcoming.length}</span></h2>
+              <span className="inline-flex items-center px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[12px] text-slate-600 group-open:hidden">покажи</span>
+              <span className="hidden group-open:inline-flex items-center px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[12px] text-slate-600">скрий</span>
+            </summary>
+            <div className="flex flex-wrap gap-2">
+              {upcoming.map(r => (
+                <Link key={r.id} href={`/rooms/${r.id}`} className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-[13px] text-slate-700 hover:border-[#0f2240]">
+                  {nameOf(r)}{sameFrom ? '' : ` · от ${fmt(r.from_date)}`}
+                </Link>
+              ))}
+            </div>
+          </details>
+        )
+      })()}
 
       {active.length === 0 && upcoming.length === 0 && (view === 'campaign' || !isManager) && (
         <div className="mt-6 bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center text-sm text-slate-500 font-light">
