@@ -90,10 +90,10 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
             {range && <div className="text-[12.5px] text-violet-700 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-violet-500" /> Онлайн обучение · {range}</div>}
             <h2 className="text-[22px] md:text-[24px] font-light text-[#0f2240] leading-tight">{mode === 'day' ? 'Моят ден' : 'Моята седмица'}</h2>
           </div>
-          <div className="ml-auto hidden md:inline-flex p-1 rounded-2xl bg-slate-100 text-[13px]" role="tablist" aria-label="Изглед">
+          <div className="ml-auto hidden md:inline-flex p-1 rounded-xl border border-slate-300 bg-white text-[13px]" role="tablist" aria-label="Изглед">
             {([['day', 'Ден', CalendarDays], ['week', 'Седмица', CalendarRange]] as const).map(([v, l, I]) => (
               <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => setMode(v)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl transition-all ${mode === v ? 'bg-white text-[#0f2240] shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl transition-all ${mode === v ? 'bg-[#0f2240] text-white' : 'text-slate-600 hover:text-slate-900'}`}>
                 <I size={14} /> {l}
               </button>
             ))}
@@ -114,7 +114,7 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
                   const full = list.length > 0 && ok === list.length
                   return (
                     <button key={d} type="button" onClick={() => { setDay(d); setMode('day') }} aria-pressed={sel}
-                      className={`shrink-0 min-w-[78px] flex-1 max-w-[150px] px-3 py-2 rounded-2xl text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 ${sel ? 'bg-[#0f2240] text-white shadow-md' : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-400'}`}>
+                      className={`shrink-0 min-w-[78px] flex-1 max-w-[150px] px-3 py-2 rounded-2xl text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 ${sel ? 'bg-[#0f2240] text-white shadow-md' : 'bg-white border border-slate-300 text-slate-700 hover:border-slate-500'}`}>
                       <div className={`text-[11.5px] ${sel ? 'text-white/70' : d === today ? 'text-sky-700' : 'text-slate-400'}`}>{d === today ? 'днес' : dayName(d, today)}</div>
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-[17px] tabular-nums">{dm(d)}</span>
@@ -136,7 +136,7 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
                 <div>
                   {/* напредък */}
                   {dayCells.length > 0 && (
-                    <div className="mb-4 bg-white rounded-2xl border border-slate-200 px-4 py-3">
+                    <div className="mb-4 bg-white rounded-2xl border border-slate-300 px-4 py-3">
                       <div className="flex items-center gap-2 text-[13px]">
                         {ready === dayCells.length
                           ? <span className="inline-flex items-center gap-1.5 text-emerald-700"><Sparkles size={15} /> Всичко за {dayName(day!, today) === 'днес' ? 'днес' : dayName(day!, today, true)} е готово</span>
@@ -178,8 +178,8 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
 
           {/* отстрани: въпроси + линкове */}
           <aside className="space-y-3">
-            <div id="questions" className="scroll-mt-20 md:scroll-mt-4 bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-100">
+            <div id="questions" className="scroll-mt-20 md:scroll-mt-4 bg-white rounded-2xl border border-slate-300 overflow-hidden">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-200">
                 <MessageCircle size={16} className={unread ? 'text-emerald-600' : 'text-slate-400'} />
                 <span className="text-[14px] text-[#0f2240]">Въпроси от родители</span>
                 {unread > 0 && <span className="ml-auto text-[12px] px-2 py-0.5 rounded-full bg-emerald-500 text-white tabular-nums">{unread}</span>}
@@ -263,10 +263,10 @@ export default function MyDay({ today, start, meId, questions, showLinks }: {
 function LessonCard({ c, today, onOpen }: { c: MyPlanCell; today: string; onOpen: () => void }) {
   const past = c.date < today
   const at = c.at ? isoToSofia(c.at) : null
-  const tone = c.status === 'scheduled' ? 'bg-violet-50 border-violet-200 hover:border-violet-400'
-    : c.status === 'published' ? 'bg-emerald-50/70 border-emerald-200 hover:border-emerald-400'
+  const tone = c.status === 'scheduled' ? 'bg-violet-50 border-violet-300 hover:border-violet-500'
+    : c.status === 'published' ? 'bg-emerald-50/70 border-emerald-300 hover:border-emerald-500'
     : past ? 'bg-white border-dashed border-slate-200 opacity-70'
-    : 'bg-white border-dashed border-slate-300 hover:border-violet-400 hover:bg-violet-50/30'
+    : 'bg-white border-dashed border-slate-400 hover:border-violet-500 hover:bg-violet-50/30'
   return (
     <li>
       <button type="button" onClick={onOpen}

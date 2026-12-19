@@ -373,7 +373,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       )
     }
     return (
-      <article id={c.id} className={`scroll-mt-4 bg-white rounded-[22px] px-5 py-5 shadow-[0_1px_2px_rgba(15,34,64,0.04),0_8px_24px_rgba(15,34,64,0.05)] ring-1 ${now ? 'ring-2 ring-emerald-300' : 'ring-[#E3E9F0]'}`}>
+      <article id={c.id} className={`scroll-mt-4 bg-white rounded-[22px] px-5 py-5 shadow-[0_1px_2px_rgba(15,34,64,0.04),0_8px_24px_rgba(15,34,64,0.05)] ring-1 ${now ? 'ring-2 ring-emerald-300' : 'ring-[#D5DEE8]'}`}>
         <div className="flex items-center gap-2 mb-2 text-[13px] text-slate-500">
           {c.whole ? <Sun size={14} className="text-[#174F86]" /> : c.time ? <Clock size={13} /> : null}
           <span className="truncate">{c.whole ? <><span className="text-[#174F86]">За целия ден</span> · {c.teacher}</> : meta}</span>
@@ -410,7 +410,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             const sel = d === showDate
             return (
               <Link key={d} href={d === today ? `/room/${token}` : `/room/${token}?d=${d}`} scroll={false} aria-current={sel ? 'date' : undefined}
-                className={`shrink-0 px-4 py-2 rounded-2xl text-[14.5px] transition-colors ${sel ? 'bg-[#0F2240] text-white shadow-md' : 'bg-white text-slate-600 ring-1 ring-[#E3E9F0] hover:ring-slate-300'}`}>
+                className={`shrink-0 px-4 py-2 rounded-2xl text-[14.5px] transition-colors ${sel ? 'bg-[#0F2240] text-white shadow-md' : 'bg-white text-slate-600 ring-1 ring-[#D5DEE8] hover:ring-slate-300'}`}>
                 {chipLabel(d, today)} <span className={`tabular-nums ${sel ? 'text-white/70' : 'text-slate-400'}`}>{d.slice(8)}.{d.slice(5, 7)}</span>
               </Link>
             )
@@ -422,7 +422,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
 
       {/* напредъкът */}
       {allCards.length > 0 && (
-        <div className="mt-3 flex items-center gap-3.5 bg-white rounded-[22px] ring-1 ring-[#E3E9F0] px-4 py-3">
+        <div className="mt-3 flex items-center gap-3.5 bg-white rounded-[22px] ring-1 ring-[#D5DEE8] px-4 py-3">
           <svg width="48" height="48" viewBox="0 0 48 48" className="shrink-0 -rotate-90" aria-hidden>
             <circle cx="24" cy="24" r={R} fill="none" stroke="#EEEDFE" strokeWidth="6" />
             <circle cx="24" cy="24" r={R} fill="none" stroke={pct === 1 ? '#0E7A55' : '#534AB7'} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${C * pct} ${C}`} />
@@ -447,7 +447,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <summary className="list-none cursor-pointer text-center text-[13.5px] text-slate-500 py-2 select-none [&::-webkit-details-marker]:hidden">
             {cards.length ? 'Още' : 'Днес'} {empty.length === 1 ? '1 час' : `${empty.length} часа`} без материал{showDate > today ? ' — материалите излизат в деня на часа' : ''} <ChevronDown size={14} className="inline -mt-0.5 group-open:rotate-180 transition-transform" />
           </summary>
-          <ul className="mt-1 bg-white/70 rounded-[18px] ring-1 ring-[#E3E9F0] divide-y divide-[#EEF2F6]">
+          <ul className="mt-1 bg-white/70 rounded-[18px] ring-1 ring-[#D5DEE8] divide-y divide-[#EEF2F6]">
             {empty.map(({ l, id }) => (
               <li key={id} className="flex items-center gap-3 px-4 py-2.5 text-[14px]">
                 <span className="w-11 tabular-nums text-slate-500">{startOf(l)}</span>
@@ -468,7 +468,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       )}
 
       {!allCards.length && (
-        <div className="mt-6 bg-white rounded-[22px] ring-1 ring-[#E3E9F0] px-6 py-8 text-center">
+        <div className="mt-6 bg-white rounded-[22px] ring-1 ring-[#D5DEE8] px-6 py-8 text-center">
           <p className="text-[16px] text-[#14233D]">{showDate > today ? 'Материалите излизат в деня на часа' : 'Още няма материали за този ден'}</p>
           <p className="text-[14px] text-slate-500 mt-1">{showDate > today ? 'Отворете линка сутринта — всичко ще е тук.' : 'Страницата се опреснява сама.'}</p>
         </div>
