@@ -492,3 +492,10 @@ html[data-theme="dark"] .skel::after { background: linear-gradient(90deg, transp
 .fade-in { animation: fadeIn .2s ease-out both }
 .no-scrollbar { scrollbar-width: none } .no-scrollbar::-webkit-scrollbar { display: none }
 .sheet-up { animation: sheetUp .28s cubic-bezier(.2,.8,.2,1) both }
+
+/* Мобилният изглед (лента долу) — само на телефон; отстъп отдолу, за да не закрива лентата съдържанието */
+@media (max-width: 767px) {
+  html[data-mnav="1"] { --mnav-h: calc(60px + env(safe-area-inset-bottom)); }
+  html[data-mnav="1"] body { padding-bottom: var(--mnav-h); }
+  html[data-mnav="1"] .myday-bar { display: none; }
+}

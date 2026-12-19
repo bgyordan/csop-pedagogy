@@ -18,6 +18,7 @@ import ThemeToggle from './ThemeToggle'
 import NavModeToggle from './NavModeToggle'
 import TopNav, { type TopEntry } from './TopNav'
 import { useFavorites, rememberVisit, type NavEntry } from './nav-memory'
+import MobileNav, { useMobileNav, MobileNavSwitchOn, type MobileTab, type MobileGroup } from './MobileNav'
 import { cn } from '@/lib/utils'
 const SIDEBAR_BG = 'var(--sb-bg)'
 const SIDEBAR_HOVER = 'var(--sb-hover)'
@@ -587,6 +588,59 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
   const divider = <div className="my-3 mx-5 border-t border-[rgba(15,34,64,0.10)]" />
   // Менюто на профила — едно и също отляво (отваря се нагоре) и в горната лента (отваря се надолу)
   const closeMenus = () => { setUserMenuOpen(false); setTopUserOpen(false); setMobileOpen(false) }
+  // ── Мобилният изглед: 4 раздела според ролята (+ „Още“) и всичко останало по групи ──
+  const { on: mnav } = useMobileNav()
+  const canOpen = (h: string) => h === '/dashboard' || pageEntries.some(p => p.href === h)
+  const TABS: Record<string, MobileTab[]> = {
+    teacher: [
+      { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard /> }, { href: '/my-schedule', label: 'Разписание', icon: <CalendarDays /> },
+      { href: '/students', label: 'Ученици', icon: <Users /> }, { href: '/rooms', label: 'Онлайн', icon: <MonitorSmartphone /> },
+    ],
+    therapist: [
+      { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard /> }, { href: '/my-activities', label: 'Терапии', icon: <HeartPulse /> },
+      { href: '/students', label: 'Ученици', icon: <Users /> }, { href: '/rooms', label: 'Онлайн', icon: <MonitorSmartphone /> },
+    ],
+    mgmt: [
+      { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard /> }, { href: '/substitutions', label: 'Замествания', icon: <UserX /> },
+      { href: '/students', label: 'Ученици', icon: <Users /> }, { href: '/correspondence', label: 'Регистър', icon: <Inbox /> },
+    ],
+    secretary: [
+      { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard /> }, { href: '/correspondence', label: 'Регистър', icon: <Inbox /> },
+      { href: '/orders', label: 'Заповеди', icon: <ClipboardList /> }, { href: '/substitutions', label: 'Замествания', icon: <UserX /> },
+    ],
+    other: [
+      { href: '/dashboard', label: 'Начало', icon: <LayoutDashboard /> }, { href: '/students', label: 'Ученици', icon: <Users /> },
+      { href: '/rooms', label: 'Онлайн', icon: <MonitorSmartphone /> }, { href: '/materials', label: 'Материали', icon: <Library /> },
+    ],
+  }
+  const tabKind = isSecretary ? 'secretary' : isMgmt ? 'mgmt'
+    : ['class_teacher', 'teacher', 'educator'].includes(userRole) ? 'teacher'
+    : ['psychologist', 'speech_therapist', 'rehabilitator'].includes(userRole) ? 'therapist' : 'other'
+  // само това, което човекът вижда; празните места — от любимите
+  const mTabs: MobileTab[] = (() => {
+    const base = TABS[tabKind].filter(t => canOpen(t.href))
+    for (const f of favorites) {
+      if (base.length >= 4) break
+      if (!base.some(t => t.href === f.href)) base.push({ href: f.href, label: f.label.split(' ')[0], icon: iconByHref.get(f.href) || <Star /> })
+    }
+    return base.slice(0, 4)
+  })()
+  const mGroups: MobileGroup[] = (() => {
+    const out: MobileGroup[] = []
+    const loose = (it: NavItem) => ({ href: it.href, label: it.label, icon: it.icon })
+    for (const it of visibleItems) {
+      if (it.href === '/dashboard' || it.href === '/profile' || it.section) continue
+      // група с една страница — направо страницата
+      if (it.children && it.children.length === 1) out.push({ label: it.children[0].label, icon: it.children[0].icon, items: [loose(it.children[0])] })
+      else if (it.children) out.push({ label: it.label, icon: it.icon, items: it.children.map(loose) })
+      else out.push({ label: it.label, icon: it.icon, items: [loose(it)] })
+    }
+    if (deloItems.length) out.push({ label: 'Деловодство', icon: <Inbox />, items: deloItems.map(loose) })
+    if (settingsItems.length) out.push({ label: 'Други', icon: <ListChecks />, items: settingsItems.map(loose) })
+    out.push({ label: 'Календар', icon: <CalendarDays />, items: [{ href: '/calendar', label: 'Календар', icon: <CalendarDays /> }] })
+    return out
+  })()
+
   const userMenuBody = (<>
     <div className="px-3 py-2 border-b border-slate-100 mb-1">
       <div className="text-xs font-semibold truncate" style={{ color: TEXT_PRIMARY }}>{userName}</div>
@@ -607,6 +661,7 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
       className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }}>
       <Settings size={14} /> Вход и парола
     </Link>
+    <MobileNavSwitchOn className="md:hidden w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50 text-[#0f2240]" />
     <InstallApp onDone={() => { setUserMenuOpen(false); setTopUserOpen(false) }}
       className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs hover:bg-slate-50" style={{ color: TEXT_SECONDARY }} />
     <button onClick={handleLogout}
@@ -779,11 +834,11 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         <button onClick={() => setPaletteOpen(true)} className="p-1.5 rounded-lg" style={{ color: TEXT_SECONDARY }} aria-label="Търсене">
           <Search size={20} />
         </button>
-        <button onClick={() => setMobileOpen(prev => !prev)}
+        {!mnav && <button onClick={() => setMobileOpen(prev => !prev)}
           className="p-1.5 rounded-lg transition-colors"
           style={{ color: TEXT_SECONDARY }} aria-label="Меню">
           {mobileOpen ? <X size={22} /> : <Menu size={22} />}
-        </button>
+        </button>}
         </div>
       </div>
       {mobileOpen && (
@@ -796,6 +851,16 @@ export function Sidebar({ userRole, userName, userEmail, isCoordinator = false, 
         {sidebarContent}
       </div>
       <div className="md:hidden h-14 flex-shrink-0" />
+      <MobileNav tabs={mTabs} groups={mGroups} favorites={favorites} iconOf={h => iconByHref.get(h) || <Star />} pathname={pathname}
+        userName={userName} userSub={`${userPosition || ROLE_LABELS[userRole]}${isCoordinator ? ' · Координатор' : ''}`}
+        onSearch={() => setPaletteOpen(true)} onLogout={handleLogout}
+        extra={<>
+          <Link href="/my-files" className="flex items-center gap-3 px-4 py-3 text-[14.5px] text-slate-800"><FolderOpen size={18} className="text-slate-500" /> Моите документи</Link>
+          <div className="flex items-center gap-3 px-4 py-3 text-[14.5px] text-slate-800">
+            <span className="flex-1">Светла / тъмна тема</span>
+            <ThemeToggle size={18} className="p-2 rounded-xl border border-slate-300 text-[#0f2240]" />
+          </div>
+        </>} />
       <WhatsNewModal />
       <NavProgress />
       <CommandPalette pages={pageEntries} canSearchStaff={isMgmt} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
