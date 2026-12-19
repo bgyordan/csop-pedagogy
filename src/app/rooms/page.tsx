@@ -15,17 +15,22 @@ import { oresLessonsToday, type RoomCoverage, type TodayLesson } from '@/lib/ore
 import { lessonKey, wholeDayKey } from '@/lib/ores-day'
 import { coverMatch } from '@/lib/covers'
 import MyDay from '@/components/ores/MyDay'
+import CampaignBoard from './CampaignBoard'
+import { loadCampaign } from './campaign'
 export const dynamic = 'force-dynamic'
 
 const fmt = (d: string) => d.split('-').reverse().join('.')
 
-export default async function RoomsPage() {
+export default async function RoomsPage({ searchParams }: { searchParams: Promise<{ view?: string; day?: string }> }) {
+  const sp = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
   const { data: profile } = await supabase.from('staff_profiles').select('id, role').eq('user_id', user.id).single()
   if (!profile || ['secretary', 'support'].includes(profile.role)) redirect('/dashboard')
   const isManager = isManagerRole(profile.role)
+  // ръководството: „Кампания“ (всички стаи) или „Моят ден“ (своите часове)
+  const view: 'campaign' | 'mine' = isManager && sp.view !== 'mine' ? 'campaign' : 'mine'
   const { data: year } = await supabase.from('academic_years').select('id, name').eq('is_current', true).single()
 
   const { data: classes } = await supabase.from('classes').select('id, name, outreach_location').eq('academic_year_id', year?.id).order('name')
@@ -100,8 +105,14 @@ export default async function RoomsPage() {
   day.coverage.forEach(c => { cover[c.room.id] = c })
   const oresCover = day.coverage.filter(c => c.room.kind === 'ores')
   // ЦОУД стаите — след паралелките
-  const active = rooms.filter(r => isClassRoomActive(r, today)).sort((a, b) => (Number(!!a.coud_group_id) - Number(!!b.coud_group_id)) || nameOf(a).localeCompare(nameOf(b), 'bg', { numeric: true }))
-  const upcoming = rooms.filter(r => !r.closed_at && r.from_date > today)
+  // подредба: паралелките по номер → изнесените → ЦОУД групите по номер
+  const outreachOf: Record<string, string | null> = {}
+  ;(classes || []).forEach((c: any) => { outreachOf[c.id] = c.outreach_location || null })
+  const rankOf = (r: any) => (r.coud_group_id ? 2 : outreachOf[r.class_id] ? 1 : 0)
+  const rawName = (r: any) => (r.coud_group_id ? coudName[r.coud_group_id] : className[r.class_id]) || ''
+  const byRoom = (a: any, b: any) => rankOf(a) - rankOf(b) || rawName(a).localeCompare(rawName(b), 'bg', { numeric: true })
+  const active = rooms.filter(r => isClassRoomActive(r, today)).sort(byRoom)
+  const upcoming = rooms.filter(r => !r.closed_at && r.from_date > today).sort(byRoom)
   const past = rooms.filter(r => !active.includes(r) && !upcoming.includes(r))
 
   // отчет за днес по активните стаи
@@ -129,13 +140,20 @@ export default async function RoomsPage() {
     ;(msgs || []).forEach((m: any) => { stats[m.room_id].unread++ })
   }
   const weekday = day.schoolDay
-  const quiet = active.filter(r => weekday && stats[r.id].postsToday === 0 && !cover[r.id]?.covered)
   // „Моят ден“ — за всеки с часове в отворени (или предстоящи) стаи на паралелките
   const planRooms = rooms.filter(r => r.class_id && !r.closed_at && r.to_date >= today)
-  const showMyDay = planRooms.length > 0 && (!isManager || myLessons.length > 0)
+  const showMyDay = view === 'mine' && planRooms.length > 0
   const questions = active.filter(r => stats[r.id].unread > 0).map(r => ({ roomId: r.id, name: nameOf(r), unread: stats[r.id].unread }))
   // „Моят ден“ покрива часовете в стаите на паралелките; отделно остават само личните ОРЕС стаи
-  const listLessons = showMyDay ? myLessons.filter(l => l.room.kind !== 'class') : myLessons
+  const listLessons = view === 'campaign' ? [] : showMyDay ? myLessons.filter(l => l.room.kind !== 'class') : myLessons
+  // кампанията — текущите и предстоящите стаи на всички паралелки и ЦОУД групи
+  const campaign = view === 'campaign' && year?.id
+    ? await loadCampaign(supabase, {
+        yearId: year.id, today, askedDay: sp.day, rooms: rooms.filter(r => !r.closed_at && r.to_date >= today),
+        className, outreach: outreachOf, coudGroups: ((coudGroups || []) as any[]).map(g => ({ id: g.id, name: g.name, teacher_id: g.teacher_id || null })),
+        todayCoverage: day.coverage,
+      })
+    : null
 
   // за „Отвори стаи“: стаите, които още важат (за застъпване по период), и броят деца по паралелка
   const openRooms = (roomsRaw || []).filter((r: any) => !r.closed_at && r.to_date >= today).map((r: any) => ({ class_id: r.class_id, coud_group_id: r.coud_group_id || null, from_date: r.from_date, to_date: r.to_date }))
@@ -159,14 +177,24 @@ export default async function RoomsPage() {
 
   return (
     <div className="p-4 md:p-8 pb-28 md:pb-10 max-w-6xl">
-      <div className={showMyDay ? 'mb-3' : 'mb-6'}>
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${showMyDay || campaign ? 'mb-4' : 'mb-6'}`}>
         <h1 className="text-[13px] md:text-sm text-slate-500 flex items-center gap-1.5"><MonitorSmartphone size={16} className="text-sky-600" /> Онлайн стаи</h1>
-        {!showMyDay && (
+        {isManager && (
+          <nav aria-label="Изглед" className="inline-flex p-1 rounded-xl border border-slate-300 bg-white">
+            {([['campaign', 'Кампания', '/rooms'], ['mine', 'Моят ден', '/rooms?view=mine']] as const).map(([v, l, href]) => (
+              <Link key={v} href={href} aria-current={view === v ? 'page' : undefined}
+                className={`px-3.5 py-1.5 rounded-lg text-[13px] transition-colors ${view === v ? 'bg-[#0f2240] text-white' : 'text-slate-600 hover:text-slate-900'}`}>{l}</Link>
+            ))}
+          </nav>
+        )}
+        {!showMyDay && !campaign && (
           <p className="text-sm text-slate-500 mt-1 max-w-3xl font-light">
             Една стая за паралелката за целия период. Часовете идват от седмичното разписание. Родителят има един личен линк за всичко.
           </p>
         )}
       </div>
+
+      {campaign && <CampaignBoard c={campaign} today={today} />}
 
       {showMyDay && <MyDay today={today} start={planRooms.map(r => r.from_date).sort()[0]} meId={profile.id} questions={questions} showLinks={showLinks} />}
 
@@ -183,7 +211,7 @@ export default async function RoomsPage() {
         </div>
       )}
 
-      {showLinks && !showMyDay && (
+      {showLinks && !showMyDay && !campaign && (
         <Link href="/rooms/links"
           className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 rounded-2xl border border-violet-200 bg-violet-50/50 text-[13.5px] text-slate-700 hover:border-violet-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
           <Link2 size={16} className="text-violet-700" />
@@ -192,7 +220,7 @@ export default async function RoomsPage() {
         </Link>
       )}
 
-      {isManager && <div className={showMyDay ? 'mt-8' : ''}><OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass}
+      {isManager && view === 'campaign' && <div className={campaign ? 'mt-6' : ''}><OpenRoomsPanel classes={(classes || []) as any} rooms={openRooms} kids={kidsByClass}
         coud={coudReady ? ((coudGroups || []) as any[]).map(g => ({ id: g.id, name: coudLabel(g.name) })) : []} coudKids={kidsByCoud} /></div>}
 
       {listLessons.length > 0 && (
@@ -224,15 +252,10 @@ export default async function RoomsPage() {
         </section>
       )}
 
-      {active.length > 0 && (
+      {!isManager && active.length > 0 && (
         <section id="rooms" className="mt-10 scroll-mt-20">
           <div className="flex flex-wrap items-center gap-3 mb-3">
             <h2 className="text-[15px] text-slate-800">{isManager ? 'Отворени сега' : 'Моите стаи'} <span className="text-slate-400 tabular-nums">{active.length}</span></h2>
-            {isManager && quiet.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 text-[12px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                <CircleAlert size={13} /> Без публикация за днес: {quiet.map(r => nameOf(r)).join(', ')}
-              </span>
-            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {active.map(r => {
@@ -270,7 +293,7 @@ export default async function RoomsPage() {
         </section>
       )}
 
-      {isManager && oresCover.length > 0 && (
+      {isManager && view === 'campaign' && oresCover.length > 0 && (
         <section className="mt-8">
           <h2 className="text-[15px] text-slate-800 mb-3">Лични стаи (индивидуален ОРЕС)</h2>
           <div className="flex flex-wrap gap-2">
@@ -284,9 +307,9 @@ export default async function RoomsPage() {
         </section>
       )}
 
-      {upcoming.length > 0 && (
+      {!isManager && upcoming.length > 0 && (
         <section className="mt-8">
-          <h2 className="text-[15px] text-slate-800 mb-3">Предстоящи <span className="text-slate-400 tabular-nums">{upcoming.length}</span></h2>
+          <h2 className="text-[15px] text-slate-800 mb-3">{isManager ? 'Предстоящи' : 'Моите стаи — предстоят'} <span className="text-slate-400 tabular-nums">{upcoming.length}</span></h2>
           <div className="flex flex-wrap gap-2">
             {upcoming.map(r => (
               <Link key={r.id} href={`/rooms/${r.id}`} className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-[13px] text-slate-700 hover:border-[#0f2240]">
@@ -297,14 +320,14 @@ export default async function RoomsPage() {
         </section>
       )}
 
-      {active.length === 0 && upcoming.length === 0 && (
+      {active.length === 0 && upcoming.length === 0 && (view === 'campaign' || !isManager) && (
         <div className="mt-6 bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center text-sm text-slate-500 font-light">
           {isManager ? 'Няма отворени стаи. Отворете от „Отвори стаи“ — например при грипна ваканция.' : 'Няма отворени стаи за вашите паралелки. Отварят се от ръководството — например при грипна ваканция.'}
         </div>
       )}
 
       {/* Приключилите — само за ръководството (хронология, отчет), свити; колегите виждат само текущите и предстоящите */}
-      {isManager && past.length > 0 && (
+      {isManager && view === 'campaign' && past.length > 0 && (
         <details className="mt-8 group">
           <summary className="list-none cursor-pointer text-[15px] text-slate-800 mb-3 select-none">
             <span className="inline-block w-4 text-slate-400 group-open:rotate-90 transition-transform">›</span>
