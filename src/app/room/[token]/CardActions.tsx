@@ -13,9 +13,10 @@ const MSG_LABEL: Record<string, string> = { ok: 'Разбрахме', unclear: '
 
 export type ThreadMsg = { id: string; fromParent: boolean; who: string; when: string; kind: string; text: string | null }
 
-export default function CardActions({ token, postRef, done, thread, teacher, title, soft }: {
+export default function CardActions({ token, postRef, done, thread, teacher, title, soft, preview }: {
   token: string; postRef: string; done: boolean; thread: ThreadMsg[]; teacher: string; title: string
   soft?: boolean   // часът е на живо — „Влез в часа“ е главното, „Направихме го“ е по-тихо
+  preview?: boolean  // „Виж като родител“ — нищо не се изпраща
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -26,6 +27,7 @@ export default function CardActions({ token, postRef, done, thread, teacher, tit
   const replies = thread.filter(m => !m.fromParent).length
 
   async function send(kind: string) {
+    if (preview) { setOpen(o => o); setMsg({ ok: true, t: 'Преглед — тук родителят изпраща. Нищо не е записано.' }); if (kind === 'done') { setCheer(true); setTimeout(() => setCheer(false), 1500) } return }
     setBusy(kind); setMsg(null)
     const r: any = await sendParentMessage(token, postRef, kind, kind === 'text' ? text : '')
     setBusy(null)
