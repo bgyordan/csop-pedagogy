@@ -5,6 +5,8 @@
 //  • Учителят ЦОУД: децата от своята ЦОУД група (същите линкове) — праща и отмята „Изпратен“; Нов линк / Спри — не.
 //  • Останалите колеги: линкове не пращат — виждат само кратко обяснение.
 
+import { classTeacherNames } from '@/lib/class-teachers'
+import { todaySofia } from '@/lib/ores'
 import { redirect } from 'next/navigation'
 import { actingFor } from '@/lib/acting'
 import { createClient } from '@/lib/supabase/server'
@@ -50,6 +52,8 @@ export default async function ParentLinksPage() {
 
   // децата (активни) по паралелки и по ЦОУД групи
   const classIds = (classes || []).map((c: any) => c.id as string)
+  // класните (с „по образец“) — до името на паралелката
+  const teacherOf = await classTeacherNames(supabase, classIds, year?.id || '', todaySofia())
   const [{ data: enr }, { data: cenr }] = await Promise.all([
     classIds.length
       ? supabase.from('student_enrollments').select('class_id, student_id, student:students(first_name, last_name, status)')
@@ -109,7 +113,7 @@ export default async function ParentLinksPage() {
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'bg')
   const list: LinkClass[] = [
     ...((classes || []) as any[]).map(c => ({
-      id: c.id, name: c.name, outreach: !!c.outreach_location, coud: false, canLinks: true,
+      id: c.id, name: c.name, outreach: !!c.outreach_location, coud: false, canLinks: true, teacher: teacherOf[c.id] || '',
       kids: kids.filter(e => e.class_id === c.id).map(kidOf).sort(byName),
     }))
       .sort((a, b) => (Number(a.outreach) - Number(b.outreach)) || a.name.localeCompare(b.name, 'bg', { numeric: true })),
